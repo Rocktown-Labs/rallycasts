@@ -3,6 +3,8 @@ import path from "node:path";
 
 import postgres from "postgres";
 
+import { requireLocalTestDatabase } from "./database-url";
+
 const DEFAULT_DATABASE_URL =
   "postgres://postgres:postgres@127.0.0.1:5432/rallycasts_test";
 
@@ -12,7 +14,9 @@ const DEFAULT_DATABASE_URL =
  * tables, so this stays fast.
  */
 export default async function setup() {
-  const databaseUrl = process.env.DATABASE_URL ?? DEFAULT_DATABASE_URL;
+  const databaseUrl = requireLocalTestDatabase(
+    process.env.DATABASE_URL ?? DEFAULT_DATABASE_URL
+  );
   const client = postgres(databaseUrl, { max: 1, prepare: false });
 
   try {

@@ -132,12 +132,14 @@ cd apps/server
 DATABASE_URL="$DATABASE_URL" bunx vitest run
 ```
 
-The test harness drops/recreates the public schema once per run and truncates tables before each test. It expects a dedicated test database.
+The test harness drops/recreates the public schema once per run and truncates tables before each test. It expects a dedicated test database and refuses to run unless the URL is local (`127.0.0.1`, `localhost`, or `::1`) and the database name ends with `_test`. This prevents a copied production `DATABASE_URL` from destroying real data.
+
+CI runs the server tests against a `pgvector/pgvector:pg17` service and passes `DATABASE_URL` through Turbo. The migration is applied by the test global setup.
 
 ## Production cutover runbook
 
 1. **Freeze writes** or schedule a maintenance window. At 0 users this is trivial; after launch, use a short read-only window.
-2. **Export D1** if it contains data worth preserving: `wrangler d1 export <db> --remote --output=d1-backup.sql`. The current app has no production data, so this is a safety step, not a data migration.
+2. **Inventory and export D1** before cutover. Do not assume production is empty. Export every table that contains data worth preserving: `wrangler d1 export <db> --remote --output=d1-backup.sql`. Record row counts and decide which tables need a data transfer versus a fresh start.
 3. **Apply the Postgres migration** to the PlanetScale branch and validate the schema.
 4. **Deploy** with `DATABASE_URL` and the Hyperdrive binding. Confirm `/health` returns 200 and auth sign-up/sign-in works.
 5. **Backfill embeddings**: call `POST /api/v1/search/backfill` as an admin, or run the existing backfill job, until `search_document.embedding_status` has no pending rows. Search falls back to keyword mode while embeddings are pending.
@@ -151,7 +153,10 @@ The application rollback is a deploy of the previous Worker version, which still
 ## Remaining work / blockers
 
 - **Credentials:** PlanetScale database/branch/role and Cloudflare Hyperdrive creation were not available in this environment. The config is in place; the provisioning commands above are the manual step.
-- **CI:** add a Postgres service (or PlanetScale branch) to CI and run `drizzle-kit migrate` before `vitest`. The current local harness is ready for that switch.
+- **CI:** the server test job now uses a PostgreSQL 17 + pgvector service and the harness applies the baseline automatically. Confirm the workflow on the PR before merging.
+- **Production data:** inventory D1, decide what must be transferred, and rehearse the transfer/backfill on a staging PlanetScale branch. Do not assume production is empty.
+- **Staging cutover/rollback:** validate the cutover and rollback on staging before touching production.
+- **Deployment workflow:** update any deploy workflow that still assumes D1 (`wrangler d1 migrations apply`) to use the Postgres migration workflow.
 - **Monitoring:** add PlanetScale Query Insights tags and review slow queries after launch. Consider Traffic Control for analytics/backfill jobs if they share the primary database.
 - **Search tuning:** HNSW parameters and `topK` should be tuned with real data. The current index uses pgvector defaults.
 - **D1 decommission:** export and delete the D1 database only after the production rollback window closes.

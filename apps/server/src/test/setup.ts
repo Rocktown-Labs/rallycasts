@@ -3,6 +3,7 @@ import postgres from "postgres";
 import { beforeEach } from "vitest";
 
 import { D1Compat } from "./d1-compat";
+import { requireLocalTestDatabase } from "./database-url";
 
 const testEnv = env as unknown as {
   DATABASE_URL?: string;
@@ -10,8 +11,9 @@ const testEnv = env as unknown as {
   HYPERDRIVE: { connectionString: string };
 };
 
-const connectionString =
-  testEnv.DATABASE_URL ?? testEnv.HYPERDRIVE.connectionString;
+const connectionString = requireLocalTestDatabase(
+  testEnv.DATABASE_URL ?? testEnv.HYPERDRIVE.connectionString
+);
 const client = postgres(connectionString, { max: 1, prepare: false });
 
 // Route tests still seed with the D1-style prepare/bind API. Point that at the
