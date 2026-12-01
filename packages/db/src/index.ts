@@ -14,9 +14,11 @@ const schema = {
 export type PostgresClient = ReturnType<typeof postgres>;
 
 const clientOptions = {
-  idle_timeout: 5,
+  // Close idle per-request clients quickly. Hyperdrive pools the origin
+  // connections; the Workers test runner otherwise exhausts max_connections.
+  idle_timeout: 0.05,
   max: 1,
-  max_lifetime: 60,
+  max_lifetime: 30,
   prepare: false,
 } as const;
 

@@ -42,6 +42,13 @@ export default defineConfig({
     exclude: ["dist/**", "node_modules/**"],
     fileParallelism: false,
     globalSetup: ["./src/test/global-setup.ts"],
+    onUnhandledError(error) {
+      // postgres.js's Cloudflare socket polyfill emits this when an idle
+      // connection is closed; it is not a test failure.
+      if (error.message?.includes("Stream was cancelled")) {
+        return false;
+      }
+    },
     setupFiles: ["./src/test/setup.ts"],
     testTimeout: 60_000,
   },

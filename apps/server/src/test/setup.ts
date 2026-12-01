@@ -15,7 +15,6 @@ const connectionString = requireLocalTestDatabase(
   testEnv.DATABASE_URL ?? testEnv.HYPERDRIVE.connectionString
 );
 const client = postgres(connectionString, { max: 1, prepare: false });
-
 // Route tests still seed with the D1-style prepare/bind API. Point that at the
 // real Postgres test database; production code always uses HYPERDRIVE.
 testEnv.DB = new D1Compat(client);
