@@ -1,6 +1,6 @@
 import type { createDb } from "@rallycaststv/db";
 import { venue } from "@rallycaststv/db/schema/domain";
-import { eq, like, or } from "drizzle-orm";
+import { eq, ilike, or } from "drizzle-orm";
 
 import { syncVenueGeofence } from "./geofence-sync";
 import { createGooglePlacesClient } from "./google-places";
@@ -148,7 +148,7 @@ export const findVenueByIdOrSlug = async ({
       .select()
       .from(venue)
       .where(
-        firstWord.length >= 2 ? like(venue.name, `%${firstWord}%`) : undefined
+        firstWord.length >= 2 ? ilike(venue.name, `%${firstWord}%`) : undefined
       )
       .limit(100);
 

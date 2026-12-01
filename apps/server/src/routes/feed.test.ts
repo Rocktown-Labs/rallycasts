@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import app from "../index";
+import { testEmbeddingJson, testEmbeddingResponse } from "../test/embeddings";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -68,26 +69,15 @@ describe("home feed API", () => {
         "insert into event (id, organizer_user_id, name, description, starts_at, status, venue_id) values (?, ?, 'Advanced doubles ladder', 'Competitive local ladder night', ?, 'published', ?)"
       ).bind(eventId, organizer.id, Date.now() + 86_400_000, venueId),
       env.DB.prepare(
-        "insert into search_document (id, entity_id, entity_type, title, content, embedding_status) values (?, ?, 'event', 'Advanced doubles ladder', 'Competitive local ladder night', 'ready')"
-      ).bind(eventDocumentId, eventId),
+        "insert into search_document (id, entity_id, entity_type, title, content, embedding, embedding_status) values (?, ?, 'event', 'Advanced doubles ladder', 'Competitive local ladder night', ?::vector, 'ready')"
+      ).bind(eventDocumentId, eventId, testEmbeddingJson()),
     ]);
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      Response.json({ embedding: { values: [0.1, 0.2] } })
-    );
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(testEmbeddingResponse());
 
     const response = await app.request(
       "/api/v1/feed/home",
       { headers: { Cookie: viewer.cookie } },
-      {
-        ...env,
-        SEARCH_INDEX: {
-          query: () =>
-            Promise.resolve({
-              matches: [{ id: eventDocumentId, score: 0.96 }],
-            }),
-          upsert: () => Promise.resolve(),
-        },
-      }
+      env
     );
 
     expect(response.status).toBe(200);

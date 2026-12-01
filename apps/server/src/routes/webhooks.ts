@@ -190,7 +190,7 @@ export const webhooksRouter = new Hono<AppEnv>()
 
     const events =
       parsed.data.data ?? (parsed.data.event ? [parsed.data.event] : []);
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     let queued = 0;
     let failed = 0;
 
@@ -295,7 +295,7 @@ export const webhooksRouter = new Hono<AppEnv>()
       );
     }
 
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const webhook = await recordWebhook(db, {
       eventType: parsedEvent.data.type,
       payloadJson: payload.raw,

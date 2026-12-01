@@ -23,7 +23,7 @@ export const organizerAnalyticsRouter = new Hono<AppEnv>().get(
   "/",
   requireAuth,
   async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user } = c.var.authSession;
 
     const memberships = await db

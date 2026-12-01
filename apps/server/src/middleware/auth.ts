@@ -11,7 +11,9 @@ export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
     ReturnType<ReturnType<typeof createAuth>["api"]["getSession"]>
   > = null;
   try {
-    authSession = await createAuth(c.env.DB).api.getSession({
+    authSession = await createAuth(
+      c.env.HYPERDRIVE.connectionString
+    ).api.getSession({
       headers: c.req.raw.headers,
     });
   } catch {
@@ -28,7 +30,9 @@ export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
 
 export const optionalAuth = createMiddleware<AppEnv>(async (c, next) => {
   try {
-    const authSession = await createAuth(c.env.DB).api.getSession({
+    const authSession = await createAuth(
+      c.env.HYPERDRIVE.connectionString
+    ).api.getSession({
       headers: c.req.raw.headers,
     });
     if (authSession) {

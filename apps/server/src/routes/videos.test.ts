@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import app from "../index";
+import { testEmbeddingJson, testEmbeddingResponse } from "../test/embeddings";
 
 const signUp = async (name: string) => {
   const username = `${name.toLowerCase().replaceAll(" ", "")}${crypto.randomUUID().slice(0, 8)}`;
@@ -303,31 +304,21 @@ describe("videos API", () => {
         "insert into video (id, owner_user_id, title, status, visibility) values (?, ?, ?, 'ready', 'public')"
       ).bind(videoId, owner.id, "Third shot reset masterclass"),
       env.DB.prepare(
-        "insert into search_document (id, entity_id, entity_type, title, content, embedding_status) values (?, ?, 'video', ?, ?, 'ready')"
+        "insert into search_document (id, entity_id, entity_type, title, content, embedding, embedding_status) values (?, ?, 'video', ?, ?, ?::vector, 'ready')"
       ).bind(
         documentId,
         videoId,
         "Third shot reset masterclass",
-        "Advanced transition-zone strategy"
+        "Advanced transition-zone strategy",
+        testEmbeddingJson()
       ),
     ]);
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      Response.json({ embedding: { values: [0.1, 0.2] } })
-    );
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(testEmbeddingResponse());
 
     const response = await app.request(
       "/api/v1/search?q=soft%20game%20strategy&type=videos",
       {},
-      {
-        ...env,
-        SEARCH_INDEX: {
-          query: () =>
-            Promise.resolve({
-              matches: [{ id: documentId, score: 0.92 }],
-            }),
-          upsert: () => Promise.resolve(),
-        },
-      }
+      env
     );
 
     expect(response.status).toBe(200);
@@ -347,34 +338,24 @@ describe("videos API", () => {
         "insert into video (id, owner_user_id, title, status, visibility) values (?, ?, ?, 'ready', 'public')"
       ).bind(videoId, owner.id, "Advanced doubles transition strategy"),
       env.DB.prepare(
-        "insert into search_document (id, entity_id, entity_type, title, content, embedding_status) values (?, ?, 'video', ?, ?, 'ready')"
+        "insert into search_document (id, entity_id, entity_type, title, content, embedding, embedding_status) values (?, ?, 'video', ?, ?, ?::vector, 'ready')"
       ).bind(
         documentId,
         videoId,
         "Advanced doubles transition strategy",
-        "Competitive pickleball match analysis"
+        "Competitive pickleball match analysis",
+        testEmbeddingJson()
       ),
       env.DB.prepare(
         "insert into user_profile (user_id, bio, skill_level, onboarding_status) values (?, ?, 'advanced', 'complete') on conflict(user_id) do update set bio = excluded.bio, skill_level = excluded.skill_level"
       ).bind(viewer.id, "Competitive doubles and match analysis"),
     ]);
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      Response.json({ embedding: { values: [0.1, 0.2] } })
-    );
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(testEmbeddingResponse());
 
     const response = await app.request(
       "/api/v1/videos/feed",
       { headers: { Cookie: viewer.cookie } },
-      {
-        ...env,
-        SEARCH_INDEX: {
-          query: () =>
-            Promise.resolve({
-              matches: [{ id: documentId, score: 0.95 }],
-            }),
-          upsert: () => Promise.resolve(),
-        },
-      }
+      env
     );
 
     expect(response.status).toBe(200);

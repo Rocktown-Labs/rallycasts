@@ -6,7 +6,7 @@ import app from "../index";
 
 describe("Better Auth configuration", () => {
   it("enables account linking with trusted providers", () => {
-    const auth = createAuth(env.DB);
+    const auth = createAuth(env.HYPERDRIVE.connectionString);
     const accountLinking = auth.options.account?.accountLinking;
 
     expect(accountLinking?.enabled).toBe(true);
@@ -174,7 +174,7 @@ describe("Better Auth configuration", () => {
       // Capture the verification link the same way the email sender would,
       // so the test can open the exact URL a real user receives.
       let verificationUrl = "";
-      const auth = createAuth(env.DB, {
+      const auth = createAuth(env.HYPERDRIVE.connectionString, {
         sendVerificationEmail: ({ url }) => {
           verificationUrl = url;
           return Promise.resolve();
@@ -331,7 +331,7 @@ describe("Better Auth configuration", () => {
 
     // Create an agent key server-side on the owner's behalf, the way the
     // settings UI does through the auth endpoints.
-    const auth = createAuth(env.DB);
+    const auth = createAuth(env.HYPERDRIVE.connectionString);
     const key = await auth.api.createApiKey({
       body: { name: "Test agent", userId: body.user?.id ?? "" },
     });

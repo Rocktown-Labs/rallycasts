@@ -5,13 +5,12 @@ import {
   friendship,
   post,
   postLike,
-  searchDocument,
   userProfile,
   venue,
   video,
   videoLike,
 } from "@rallycaststv/db/schema/domain";
-import { and, desc, eq, inArray, like, or, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import * as HttpStatusCodes from "stoker/http-status-codes";
 
@@ -23,6 +22,10 @@ import {
 import { generateEmbedding } from "../lib/embeddings";
 import { haversineDistance } from "../lib/geo";
 import { toPublicVenue, toPublicVideo } from "../lib/public-data";
+import {
+  semanticSearchDocuments,
+  similarityFromDistance,
+} from "../lib/search-vectors";
 import { DEFAULT_SHOWCASE_VIDEO } from "../lib/showcase-videos";
 import type { AppEnv } from "../lib/types";
 import { requireAuth } from "../middleware/auth";
@@ -164,7 +167,7 @@ const getSemanticScores = async (
 ) => {
   const scores = new Map<string, number>();
 
-  if (!(env.SEARCH_INDEX && env.GOOGLE_GENERATIVE_AI_API_KEY)) {
+  if (!env.GOOGLE_GENERATIVE_AI_API_KEY) {
     return scores;
   }
 
@@ -173,32 +176,17 @@ const getSemanticScores = async (
     return scores;
   }
 
-  const matches = await env.SEARCH_INDEX.query(embedding.values, {
-    topK: FEED_CANDIDATE_LIMIT,
+  const documents = await semanticSearchDocuments({
+    db,
+    limit: FEED_CANDIDATE_LIMIT * 2,
+    vector: embedding.values,
   });
-  const documentIds = matches.matches.map((match) => match.id);
-  if (documentIds.length === 0) {
-    return scores;
-  }
 
-  const documents = await db
-    .select({
-      entityId: searchDocument.entityId,
-      entityType: searchDocument.entityType,
-      id: searchDocument.id,
-    })
-    .from(searchDocument)
-    .where(inArray(searchDocument.id, documentIds));
-  const documentById = new Map(documents.map((row) => [row.id, row]));
-
-  for (const match of matches.matches) {
-    const document = documentById.get(match.id);
-    if (document) {
-      scores.set(
-        `${document.entityType}:${document.entityId}`,
-        clampScore(match.score ?? 0)
-      );
-    }
+  for (const document of documents) {
+    scores.set(
+      `${document.entityType}:${document.entityId}`,
+      clampScore(similarityFromDistance(document.distance))
+    );
   }
 
   return scores;
@@ -208,7 +196,7 @@ export const feedRouter = new Hono<AppEnv>().get(
   "/home",
   requireAuth,
   async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     const [profile] = await db
       .select()
@@ -272,7 +260,7 @@ export const feedRouter = new Hono<AppEnv>().get(
           const matching = await db
             .select()
             .from(venue)
-            .where(like(venue.name, `%${profile.homeCourtName}%`))
+            .where(ilike(venue.name, `%${profile.homeCourtName}%`))
             .limit(5);
           for (const v of matching) {
             candidateVenues.set(v.id, v);
@@ -369,7 +357,7 @@ export const feedRouter = new Hono<AppEnv>().get(
       videoIds.length > 0
         ? db
             .select({
-              count: sql<number>`count(*)`,
+              count: sql<number>`count(*)::int`,
               videoId: videoLike.videoId,
             })
             .from(videoLike)
@@ -379,7 +367,7 @@ export const feedRouter = new Hono<AppEnv>().get(
       postIds.length > 0
         ? db
             .select({
-              count: sql<number>`count(*)`,
+              count: sql<number>`count(*)::int`,
               postId: postLike.postId,
             })
             .from(postLike)

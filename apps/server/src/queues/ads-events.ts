@@ -11,12 +11,12 @@ export interface AdsEnv {
       indexes?: string[];
     }) => Promise<unknown> | unknown;
   };
-  DB: D1Database;
+  HYPERDRIVE: Hyperdrive;
 }
 
 export default {
   async queue(batch: MessageBatch<AdEventMessage>, env: AdsEnv): Promise<void> {
-    const db = createDb(env.DB);
+    const db = createDb(env.HYPERDRIVE.connectionString);
     try {
       await aggregateAdEvents(
         db,

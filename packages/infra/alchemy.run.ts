@@ -9,7 +9,7 @@ import { config } from "dotenv";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import type * as Redacted from "effect/Redacted";
+import * as Redacted from "effect/Redacted";
 
 config({ path: "./.env" });
 config({ path: "../../apps/web/.env" });
@@ -40,6 +40,21 @@ const plainBinding = <const N extends string>(
 const physicalName = (base: string, isProd: boolean, stage: string): string =>
   isProd ? base : `${base}-${stage}`;
 
+const parsePostgresOrigin = (value: string) => {
+  const url = new URL(value);
+  const scheme: "postgres" | "postgresql" =
+    url.protocol === "postgres:" ? "postgres" : "postgresql";
+
+  return {
+    database: url.pathname.replace(/^\//u, "") || "postgres",
+    host: url.hostname,
+    password: Redacted.make(decodeURIComponent(url.password)),
+    port: url.port ? Number(url.port) : 5432,
+    scheme,
+    user: decodeURIComponent(url.username),
+  };
+};
+
 const observabilityFor = (isProd: boolean) => ({
   enabled: true,
   headSamplingRate: 1,
@@ -56,23 +71,6 @@ const observabilityFor = (isProd: boolean) => ({
   },
 });
 
-// Structural mirror of apps/server/src/lib/types.ts VectorizeBinding (kept
-// here because packages/env cannot import from apps/). Keep in sync.
-interface VectorizeBindingShape {
-  deleteByIds?: (ids: string[]) => Promise<unknown>;
-  query: (
-    vector: number[],
-    options: { topK: number }
-  ) => Promise<{ matches: { id: string; score?: number }[] }>;
-  upsert: (
-    vectors: {
-      id: string;
-      metadata?: Record<string, unknown>;
-      values: number[];
-    }[]
-  ) => Promise<unknown>;
-}
-
 // Exact worker-env shape for packages/env type inference. Keys mirror the
 // bindings declared on the server Worker below; keep in sync when adding
 // bindings (a missing key fails loudly at the use site).
@@ -86,7 +84,7 @@ export interface ServerEnv {
   BETTER_AUTH_URL: string;
   CHAT_ROOMS: DurableObjectNamespace;
   CORS_ORIGIN: string;
-  DB: D1Database;
+  HYPERDRIVE: Hyperdrive;
   E2E_SEED_TOKEN: string;
   EVENT_ACTIVITY_QUEUE: Queue;
   EVENT_COORDINATOR: DurableObjectNamespace;
@@ -114,7 +112,6 @@ export interface ServerEnv {
   RATE_LIMITER_STRICT: RateLimit;
   RESEND_API_KEY: string;
   RESEND_WEBHOOK_SECRET: string;
-  SEARCH_INDEX: VectorizeBindingShape;
   SENTRY_DSN: string;
   STRIPE_SECRET_KEY: string;
   STRIPE_WEBHOOK_SECRET: string;
@@ -135,6 +132,7 @@ export default Alchemy.Stack(
     providers: Layer.mergeAll(Cloudflare.providers(), GitHub.providers()),
     state: Cloudflare.state(),
   },
+  // oxlint-disable-next-line complexity -- explicit stack wiring is intentional
   Effect.gen(function* props() {
     const rawStage: string = yield* Stage;
     const stage = rawStage === "ubuntu" ? "prod" : (rawStage ?? "dev");
@@ -153,24 +151,24 @@ export default Alchemy.Stack(
     const observability = observabilityFor(isProd);
     const r2BucketName = process.env.R2_BUCKET_NAME?.trim() || undefined;
 
-    // NOTE: no `migrations` prop — schema changes ship via
-    // `wrangler d1 migrations apply` in CI (deploy + e2e-staging
-    // workflows). The v2 layout validator rejects our drizzle-kit
-    // 0.31 meta/ directory, and converting it would break the
-    // vitest pool's migration reader. Revisit together with a
-    // drizzle-kit/test-harness upgrade.
-    // Retain in prod only: preview DBs must still tear down with PR
-    // stages, but nothing may ever auto-delete the production database.
-    const db = yield* Cloudflare.D1.Database("database", {
-      name: physicalName("rallycaststv-db", isProd, stage),
-    }).pipe(RemovalPolicy.retain(isProd));
+    const databaseUrl =
+      process.env.DATABASE_URL?.trim() ??
+      process.env.LOCAL_DATABASE_URL?.trim() ??
+      "postgres://postgres:postgres@127.0.0.1:5432/rallycasts";
+    const localDatabaseUrl =
+      process.env.LOCAL_DATABASE_URL?.trim() ?? databaseUrl;
 
-    // Retain in prod only (preview indexes tear down with PR stages).
-    const searchIndex = yield* Cloudflare.Vectorize.Index("search-index", {
-      description: "RallyCasts semantic search index",
-      dimensions: 768,
-      metric: "cosine",
-      name: isProd ? "rallycasts-search-v2" : `rallycasts-search-${stage}`,
+    if (isProd && !process.env.DATABASE_URL?.trim()) {
+      throw new Error("DATABASE_URL is required for production deploys");
+    }
+
+    const hyperdrive = yield* Cloudflare.Hyperdrive.Connection("database", {
+      dev: {
+        ...parsePostgresOrigin(localDatabaseUrl),
+        sslmode: "disable",
+      },
+      name: physicalName("rallycaststv-pg", isProd, stage),
+      origin: parsePostgresOrigin(databaseUrl),
     }).pipe(RemovalPolicy.retain(isProd));
 
     // Unconditional retain: this is ONE physical bucket shared by every
@@ -222,7 +220,7 @@ export default Alchemy.Stack(
         ...secretBinding("BETTER_AUTH_SECRET"),
         BETTER_AUTH_URL: serverWorkerUrl,
         CORS_ORIGIN: corsOrigin,
-        DB: db,
+        HYPERDRIVE: hyperdrive,
         ...(isProd ? {} : secretBinding("E2E_SEED_TOKEN")),
         EVENT_ACTIVITY_QUEUE: eventActivityQueue,
         ...secretBinding("EXPO_ACCESS_TOKEN"),
@@ -255,7 +253,6 @@ export default Alchemy.Stack(
         }),
         ...secretBinding("RESEND_API_KEY"),
         ...secretBinding("RESEND_WEBHOOK_SECRET"),
-        SEARCH_INDEX: searchIndex,
         ...secretBinding("SENTRY_DSN"),
         ...secretBinding("STRIPE_SECRET_KEY"),
         ...secretBinding("STRIPE_WEBHOOK_SECRET"),
@@ -283,7 +280,7 @@ export default Alchemy.Stack(
         ADS_ANALYTICS: Cloudflare.AnalyticsEngine.Dataset("ads-analytics", {
           dataset: isProd ? "rallycasts_ads" : `rallycasts_ads_${stage}`,
         }),
-        DB: db,
+        HYPERDRIVE: hyperdrive,
       },
       main: "../../apps/server/src/queues/ads-events.ts",
       name: physicalName("rallycasts-ads-events", isProd, stage),
@@ -295,8 +292,8 @@ export default Alchemy.Stack(
       {
         ...workerDefaults,
         env: {
-          DB: db,
           GEOFENCE_EVENTS: geofenceQueue,
+          HYPERDRIVE: hyperdrive,
           VENUE_PRESENCE: Cloudflare.DurableObject("venue-presence", {
             className: "VenuePresence",
             scriptName: physicalName("rallycasts-server", isProd, stage),
@@ -313,12 +310,12 @@ export default Alchemy.Stack(
       {
         ...workerDefaults,
         env: {
-          DB: db,
           EVENT_ACTIVITY_QUEUE: eventActivityQueue,
           EVENT_COORDINATOR: Cloudflare.DurableObject("event-coordinator", {
             className: "EventCoordinator",
             scriptName: physicalName("rallycasts-server", isProd, stage),
           }),
+          HYPERDRIVE: hyperdrive,
           ...secretBinding("EXPO_ACCESS_TOKEN"),
           ...secretBinding("RESEND_API_KEY"),
           USER_NOTIFICATIONS: Cloudflare.DurableObject("user-notifications", {
@@ -338,7 +335,7 @@ export default Alchemy.Stack(
       ...workerDefaults,
       crons: ["0 * * * *"],
       env: {
-        DB: db,
+        HYPERDRIVE: hyperdrive,
         ...secretBinding("EXPO_ACCESS_TOKEN"),
       },
       main: "../../apps/server/src/cron/maintenance.ts",
@@ -352,7 +349,6 @@ export default Alchemy.Stack(
         ...secretBinding("BETTER_AUTH_SECRET"),
         BETTER_AUTH_URL: serverWorkerUrl,
         CORS_ORIGIN: corsOrigin,
-        DB: db,
         ...plainBinding("GITHUB_CLIENT_ID"),
         ...secretBinding("GITHUB_CLIENT_SECRET"),
         ...plainBinding("GOOGLE_CLIENT_ID"),

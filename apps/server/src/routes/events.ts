@@ -10,7 +10,7 @@ import {
   userProfile,
 } from "@rallycaststv/db/schema/domain";
 import { and, asc, desc, eq, gte, inArray, ne, or } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
+import { alias } from "drizzle-orm/pg-core";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import * as HttpStatusCodes from "stoker/http-status-codes";
@@ -596,7 +596,7 @@ async function seedDemoTournamentData(
     name?: string | null;
     username?: string | null;
   },
-  env?: { DB: D1Database; RESEND_API_KEY?: string }
+  env?: { HYPERDRIVE: Hyperdrive; RESEND_API_KEY?: string }
 ) {
   const playerIds = await seedDemoUsers(db, playerCount, authUser);
 
@@ -658,7 +658,7 @@ async function seedDemoTournamentData(
 
 async function advanceDemoQuarterfinals(
   db: ReturnType<typeof createDb>,
-  env: { DB: D1Database; RESEND_API_KEY?: string },
+  env: { HYPERDRIVE: Hyperdrive; RESEND_API_KEY?: string },
   eventId: string,
   authUser: { id: string },
   currentMatch: typeof eventMatch.$inferSelect
@@ -776,7 +776,7 @@ async function advanceDemoQuarterfinals(
 
 async function advanceDemoSemifinals(
   db: ReturnType<typeof createDb>,
-  env: { DB: D1Database; RESEND_API_KEY?: string },
+  env: { HYPERDRIVE: Hyperdrive; RESEND_API_KEY?: string },
   eventId: string,
   authUser: { id: string },
   currentMatch: typeof eventMatch.$inferSelect
@@ -858,7 +858,7 @@ async function advanceDemoSemifinals(
 
 async function advanceDemoFinals(
   db: ReturnType<typeof createDb>,
-  env: { DB: D1Database; RESEND_API_KEY?: string },
+  env: { HYPERDRIVE: Hyperdrive; RESEND_API_KEY?: string },
   eventId: string,
   authUser: {
     displayUsername?: string | null;
@@ -906,7 +906,7 @@ const isOrganizerUser = (db: ReturnType<typeof createDb>, userId: string) =>
 
 export const eventsRouter = new Hono<AppEnv>()
   .get("/", async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     // Discovery lists upcoming events only; without a date guard a stale
     // event would linger here for days after it ended.
     const upcomingCutoff = new Date(Date.now() - EVENT_LIST_GRACE_MS);
@@ -922,7 +922,7 @@ export const eventsRouter = new Hono<AppEnv>()
     return c.json({ events }, HttpStatusCodes.OK);
   })
   .get("/mine", requireAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user } = c.var.authSession;
     const memberships = await db
       .select({ organizationId: organizationMember.organizationId })
@@ -948,7 +948,7 @@ export const eventsRouter = new Hono<AppEnv>()
     return c.json({ events }, HttpStatusCodes.OK);
   })
   .post("/", requireAuth, zValidator("json", eventSchema), async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user } = c.var.authSession;
     const data = c.req.valid("json");
     const { branding, googlePlaceId, ...eventData } = data;
@@ -1026,7 +1026,7 @@ export const eventsRouter = new Hono<AppEnv>()
     return c.json({ event: record }, HttpStatusCodes.CREATED);
   })
   .get("/:id", optionalAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const [record] = await db
       .select()
       .from(event)
@@ -1065,7 +1065,7 @@ export const eventsRouter = new Hono<AppEnv>()
     );
   })
   .post("/:id/join", requireAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     const id = c.req.param("id");
     const [record] = await db
@@ -1109,7 +1109,7 @@ export const eventsRouter = new Hono<AppEnv>()
     return c.json({ registration: result.registration }, HttpStatusCodes.OK);
   })
   .delete("/:id/join", requireAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     const id = c.req.param("id");
 
@@ -1126,7 +1126,7 @@ export const eventsRouter = new Hono<AppEnv>()
     return c.json({ joined: false }, HttpStatusCodes.OK);
   })
   .get("/:id/players", optionalAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const id = c.req.param("id");
     // Managers see the full lifecycle picture: unpaid (pending payment)
     // registrations that hold capacity, plus completed and cancelled
@@ -1172,7 +1172,7 @@ export const eventsRouter = new Hono<AppEnv>()
     return c.json({ players }, HttpStatusCodes.OK);
   })
   .get("/:id/live", async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const id = c.req.param("id");
     const [publishedEvent] = await db
       .select({ id: event.id })
@@ -1190,7 +1190,7 @@ export const eventsRouter = new Hono<AppEnv>()
     return c.json({ snapshot }, HttpStatusCodes.OK);
   })
   .get("/:id/bracket", optionalAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const id = c.req.param("id");
     const [record] = await db
       .select({ id: event.id, status: event.status })
@@ -1259,7 +1259,7 @@ export const eventsRouter = new Hono<AppEnv>()
     requireAuth,
     zValidator("json", generateBracketSchema),
     async (c) => {
-      const db = createDb(c.env.DB);
+      const db = createDb(c.env.HYPERDRIVE.connectionString);
       const { user: authUser } = c.var.authSession;
       const id = c.req.param("id");
       const { force } = c.req.valid("json");
@@ -1377,7 +1377,7 @@ export const eventsRouter = new Hono<AppEnv>()
       z.object({ playerCount: z.number().int().min(2).max(64).default(8) })
     ),
     async (c) => {
-      const db = createDb(c.env.DB);
+      const db = createDb(c.env.HYPERDRIVE.connectionString);
       const { user: authUser } = c.var.authSession;
       // Demo seeding generates fake competitor rosters; platform admins
       // only, on every environment (prod included), so organizers can test
@@ -1417,7 +1417,7 @@ export const eventsRouter = new Hono<AppEnv>()
     }
   )
   .post("/:id/test-notification", requireAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     const id = c.req.param("id");
     const record = await getManageableEvent(db, id, authUser.id);
@@ -1461,7 +1461,7 @@ export const eventsRouter = new Hono<AppEnv>()
     );
   })
   .post("/:id/advance-demo-round", requireAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     if (!(await isPlatformAdminUser(db, authUser.id))) {
       return c.json(
@@ -1549,7 +1549,7 @@ export const eventsRouter = new Hono<AppEnv>()
     requireAuth,
     zValidator("json", updateRegistrationSchema),
     async (c) => {
-      const db = createDb(c.env.DB);
+      const db = createDb(c.env.HYPERDRIVE.connectionString);
       const { user: authUser } = c.var.authSession;
       const id = c.req.param("id");
       const record = await getManageableEvent(db, id, authUser.id);
@@ -1614,7 +1614,7 @@ export const eventsRouter = new Hono<AppEnv>()
     requireAuth,
     zValidator("json", updateMatchSchema),
     async (c) => {
-      const db = createDb(c.env.DB);
+      const db = createDb(c.env.HYPERDRIVE.connectionString);
       const { user: authUser } = c.var.authSession;
       const id = c.req.param("id");
       const matchId = c.req.param("matchId");
@@ -1665,7 +1665,7 @@ export const eventsRouter = new Hono<AppEnv>()
     requireAuth,
     zValidator("json", updateEventSchema),
     async (c) => {
-      const db = createDb(c.env.DB);
+      const db = createDb(c.env.HYPERDRIVE.connectionString);
       const { user } = c.var.authSession;
       const id = c.req.param("id");
       const data = c.req.valid("json");

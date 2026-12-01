@@ -1,10 +1,12 @@
 import { createAuth } from "@rallycaststv/auth";
+import { createDb } from "@rallycaststv/db";
 import {
   renderOtpEmail,
   renderResetPasswordEmail,
   renderWelcomeEmail,
 } from "@rallycaststv/email/render";
 import { sentry } from "@sentry/hono/cloudflare";
+import { sql } from "drizzle-orm";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -174,7 +176,7 @@ const routes = app
   )
   .get("/health", async (c) => {
     try {
-      await c.env.DB.prepare("select 1 as ok").first();
+      await createDb(c.env.HYPERDRIVE.connectionString).execute(sql`select 1`);
       return c.json({ status: "ok" }, HttpStatusCodes.OK);
     } catch (error) {
       console.error(
@@ -218,7 +220,7 @@ const routes = app
       c.env.BETTER_AUTH_URL.includes("localhost") ||
       c.env.BETTER_AUTH_URL.includes("127.0.0.1");
 
-    const auth = createAuth(c.env.DB, {
+    const auth = createAuth(c.env.HYPERDRIVE.connectionString, {
       sendOtp: async ({ email, otp, type }) => {
         if (!resend) {
           if (isLocalAuth) {

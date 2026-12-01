@@ -8,7 +8,7 @@ import {
   venue,
   video,
 } from "@rallycaststv/db/schema/domain";
-import { and, desc, eq, inArray, like, or } from "drizzle-orm";
+import { and, desc, eq, ilike, inArray, or } from "drizzle-orm";
 import { Hono } from "hono";
 import * as HttpStatusCodes from "stoker/http-status-codes";
 
@@ -21,6 +21,7 @@ import {
 import { generateEmbedding } from "../lib/embeddings";
 import { toPublicVenue, toPublicVideo } from "../lib/public-data";
 import { backfillSearchDocuments } from "../lib/search-backfill";
+import { semanticSearchDocuments } from "../lib/search-vectors";
 import type { AppEnv } from "../lib/types";
 import { optionalAuth, requireAuth } from "../middleware/auth";
 
@@ -43,7 +44,7 @@ const mergeById = <RecordType extends { id: string }>(
 export const searchRouter = new Hono<AppEnv>()
   // oxlint-disable-next-line complexity -- Search intentionally fans out across supported entity types.
   .get("/", optionalAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const query = c.req.query("q") ?? "";
     const type = c.req.query("type") ?? "all";
     const pattern = searchPattern(query);
@@ -68,7 +69,6 @@ export const searchRouter = new Hono<AppEnv>()
         !(
           semanticType.has(type) &&
           c.env.GOOGLE_GENERATIVE_AI_API_KEY &&
-          c.env.SEARCH_INDEX &&
           shouldSearch
         )
       ) {
@@ -83,41 +83,28 @@ export const searchRouter = new Hono<AppEnv>()
         return [];
       }
 
-      const vectorResults = await c.env.SEARCH_INDEX.query(vector, {
-        topK: 10,
+      const rows = await semanticSearchDocuments({
+        db,
+        limit: 10,
+        vector,
       });
-      const ids = vectorResults.matches.map((match) => match.id);
 
-      if (ids.length === 0) {
-        return [];
-      }
-
-      const rows = await db
-        .select()
-        .from(searchDocument)
-        .where(inArray(searchDocument.id, ids))
-        .limit(10);
-
-      const rowById = new Map(rows.map((row) => [row.id, row]));
-      const ordered = ids
-        .map((id) => rowById.get(id))
-        .filter((row): row is (typeof rows)[number] => row !== undefined);
       if (type === "videos") {
-        return ordered.filter((row) => row.entityType === "video");
+        return rows.filter((row) => row.entityType === "video");
       }
       if (type === "posts") {
-        return ordered.filter((row) => row.entityType === "post");
+        return rows.filter((row) => row.entityType === "post");
       }
       if (type === "events") {
-        return ordered.filter((row) => row.entityType === "event");
+        return rows.filter((row) => row.entityType === "event");
       }
       if (type === "parks") {
-        return ordered.filter((row) => row.entityType === "venue");
+        return rows.filter((row) => row.entityType === "venue");
       }
       if (type === "players") {
-        return ordered.filter((row) => row.entityType === "profile");
+        return rows.filter((row) => row.entityType === "profile");
       }
-      return ordered;
+      return rows;
     })();
 
     if (!shouldSearch) {
@@ -146,8 +133,8 @@ export const searchRouter = new Hono<AppEnv>()
               .from(searchDocument)
               .where(
                 or(
-                  like(searchDocument.title, pattern),
-                  like(searchDocument.content, pattern)
+                  ilike(searchDocument.title, pattern),
+                  ilike(searchDocument.content, pattern)
                 )
               )
               .orderBy(desc(searchDocument.updatedAt))
@@ -190,7 +177,10 @@ export const searchRouter = new Hono<AppEnv>()
               and(
                 eq(video.status, "ready"),
                 eq(video.visibility, "public"),
-                or(like(video.title, pattern), like(video.description, pattern))
+                or(
+                  ilike(video.title, pattern),
+                  ilike(video.description, pattern)
+                )
               )
             )
             .limit(6)
@@ -238,7 +228,7 @@ export const searchRouter = new Hono<AppEnv>()
             })
             .from(post)
             .innerJoin(user, eq(post.userId, user.id))
-            .where(like(post.content, pattern))
+            .where(ilike(post.content, pattern))
             .limit(6)
         : [];
     const semanticPostIds = semanticDocuments
@@ -293,7 +283,7 @@ export const searchRouter = new Hono<AppEnv>()
             .where(
               and(
                 eq(userProfile.onboardingStatus, "complete"),
-                or(like(user.name, pattern), like(user.username, pattern))
+                or(ilike(user.name, pattern), ilike(user.username, pattern))
               )
             )
             .limit(6)
@@ -345,7 +335,10 @@ export const searchRouter = new Hono<AppEnv>()
             .where(
               and(
                 eq(event.status, "published"),
-                or(like(event.name, pattern), like(event.description, pattern))
+                or(
+                  ilike(event.name, pattern),
+                  ilike(event.description, pattern)
+                )
               )
             )
             .limit(6)
@@ -413,9 +406,9 @@ export const searchRouter = new Hono<AppEnv>()
             .from(venue)
             .where(
               or(
-                like(venue.name, pattern),
-                like(venue.city, pattern),
-                like(venue.state, pattern)
+                ilike(venue.name, pattern),
+                ilike(venue.city, pattern),
+                ilike(venue.state, pattern)
               )
             )
             .limit(6)
@@ -457,9 +450,7 @@ export const searchRouter = new Hono<AppEnv>()
           embeddingModel:
             semanticDocuments.length > 0 ? semanticEmbeddingModel : null,
           mode: semanticDocuments.length > 0 ? "semantic" : "keyword",
-          vectorReady: Boolean(
-            c.env.SEARCH_INDEX && c.env.GOOGLE_GENERATIVE_AI_API_KEY
-          ),
+          vectorReady: Boolean(c.env.GOOGLE_GENERATIVE_AI_API_KEY),
         },
         casters: [],
         documents: publicDocuments,
@@ -473,7 +464,7 @@ export const searchRouter = new Hono<AppEnv>()
     );
   })
   .post("/backfill", requireAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     if (
       !authUser.emailVerified ||

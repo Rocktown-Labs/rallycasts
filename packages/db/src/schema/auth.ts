@@ -1,32 +1,35 @@
 import { relations, sql } from "drizzle-orm";
 import {
+  boolean,
   index,
   integer,
-  sqliteTable,
+  pgTable,
   text,
+  timestamp as pgTimestamp,
   uniqueIndex,
-} from "drizzle-orm/sqlite-core";
+} from "drizzle-orm/pg-core";
 
-export const user = sqliteTable(
+export const user = pgTable(
   "user",
   {
-    banExpires: integer("ban_expires", { mode: "timestamp_ms" }),
+    banExpires: pgTimestamp("ban_expires", {
+      mode: "date",
+      withTimezone: true,
+    }),
     banReason: text("ban_reason"),
-    banned: integer("banned", { mode: "boolean" }).default(false),
-    createdAt: integer("created_at", { mode: "timestamp_ms" })
-      .default(sql`(cast(unixepoch('subsecond') * 1000 as integer))`)
+    banned: boolean("banned").default(false),
+    createdAt: pgTimestamp("created_at", { mode: "date", withTimezone: true })
+      .defaultNow()
       .notNull(),
     displayUsername: text("display_username"),
     email: text("email").notNull().unique(),
-    emailVerified: integer("email_verified", { mode: "boolean" })
-      .default(false)
-      .notNull(),
+    emailVerified: boolean("email_verified").default(false).notNull(),
     id: text("id").primaryKey(),
     image: text("image"),
     name: text("name").notNull(),
     role: text("role").default("user"),
-    updatedAt: integer("updated_at", { mode: "timestamp_ms" })
-      .default(sql`(cast(unixepoch('subsecond') * 1000 as integer))`)
+    updatedAt: pgTimestamp("updated_at", { mode: "date", withTimezone: true })
+      .defaultNow()
       .$onUpdate(() => new Date())
       .notNull(),
     username: text("username"),
@@ -34,17 +37,20 @@ export const user = sqliteTable(
   (table) => [uniqueIndex("user_username_unique").on(table.username)]
 );
 
-export const session = sqliteTable(
+export const session = pgTable(
   "session",
   {
-    createdAt: integer("created_at", { mode: "timestamp_ms" })
-      .default(sql`(cast(unixepoch('subsecond') * 1000 as integer))`)
+    createdAt: pgTimestamp("created_at", { mode: "date", withTimezone: true })
+      .defaultNow()
       .notNull(),
-    expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+    expiresAt: pgTimestamp("expires_at", {
+      mode: "date",
+      withTimezone: true,
+    }).notNull(),
     id: text("id").primaryKey(),
     ipAddress: text("ip_address"),
     token: text("token").notNull().unique(),
-    updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+    updatedAt: pgTimestamp("updated_at", { mode: "date", withTimezone: true })
       .$onUpdate(() => new Date())
       .notNull(),
     userAgent: text("user_agent"),
@@ -55,27 +61,29 @@ export const session = sqliteTable(
   (table) => [index("session_userId_idx").on(table.userId)]
 );
 
-export const account = sqliteTable(
+export const account = pgTable(
   "account",
   {
     accessToken: text("access_token"),
-    accessTokenExpiresAt: integer("access_token_expires_at", {
-      mode: "timestamp_ms",
+    accessTokenExpiresAt: pgTimestamp("access_token_expires_at", {
+      mode: "date",
+      withTimezone: true,
     }),
     accountId: text("account_id").notNull(),
-    createdAt: integer("created_at", { mode: "timestamp_ms" })
-      .default(sql`(cast(unixepoch('subsecond') * 1000 as integer))`)
+    createdAt: pgTimestamp("created_at", { mode: "date", withTimezone: true })
+      .defaultNow()
       .notNull(),
     id: text("id").primaryKey(),
     idToken: text("id_token"),
     password: text("password"),
     providerId: text("provider_id").notNull(),
     refreshToken: text("refresh_token"),
-    refreshTokenExpiresAt: integer("refresh_token_expires_at", {
-      mode: "timestamp_ms",
+    refreshTokenExpiresAt: pgTimestamp("refresh_token_expires_at", {
+      mode: "date",
+      withTimezone: true,
     }),
     scope: text("scope"),
-    updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+    updatedAt: pgTimestamp("updated_at", { mode: "date", withTimezone: true })
       .$onUpdate(() => new Date())
       .notNull(),
     userId: text("user_id")
@@ -85,28 +93,32 @@ export const account = sqliteTable(
   (table) => [index("account_userId_idx").on(table.userId)]
 );
 
-export const apikey = sqliteTable(
+export const apikey = pgTable(
   "apikey",
   {
     configId: text("config_id")
       .default(sql`'default'`)
       .notNull(),
-    createdAt: integer("created_at", { mode: "timestamp_ms" })
-      .default(sql`(cast(unixepoch('subsecond') * 1000 as integer))`)
+    createdAt: pgTimestamp("created_at", { mode: "date", withTimezone: true })
+      .defaultNow()
       .notNull(),
-    enabled: integer("enabled", { mode: "boolean" }).default(true).notNull(),
-    expiresAt: integer("expires_at", { mode: "timestamp_ms" }),
+    enabled: boolean("enabled").default(true).notNull(),
+    expiresAt: pgTimestamp("expires_at", { mode: "date", withTimezone: true }),
     id: text("id").primaryKey(),
     key: text("key").notNull(),
-    lastRefillAt: integer("last_refill_at", { mode: "timestamp_ms" }),
-    lastRequest: integer("last_request", { mode: "timestamp_ms" }),
+    lastRefillAt: pgTimestamp("last_refill_at", {
+      mode: "date",
+      withTimezone: true,
+    }),
+    lastRequest: pgTimestamp("last_request", {
+      mode: "date",
+      withTimezone: true,
+    }),
     metadata: text("metadata"),
     name: text("name"),
     permissions: text("permissions"),
     prefix: text("prefix"),
-    rateLimitEnabled: integer("rate_limit_enabled", { mode: "boolean" })
-      .default(true)
-      .notNull(),
+    rateLimitEnabled: boolean("rate_limit_enabled").default(true).notNull(),
     rateLimitMax: integer("rate_limit_max"),
     rateLimitTimeWindow: integer("rate_limit_time_window"),
     referenceId: text("reference_id")
@@ -117,7 +129,7 @@ export const apikey = sqliteTable(
     remaining: integer("remaining"),
     requestCount: integer("request_count"),
     start: text("start"),
-    updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+    updatedAt: pgTimestamp("updated_at", { mode: "date", withTimezone: true })
       .$onUpdate(() => new Date())
       .notNull(),
   },
@@ -127,17 +139,20 @@ export const apikey = sqliteTable(
   ]
 );
 
-export const verification = sqliteTable(
+export const verification = pgTable(
   "verification",
   {
-    createdAt: integer("created_at", { mode: "timestamp_ms" })
-      .default(sql`(cast(unixepoch('subsecond') * 1000 as integer))`)
+    createdAt: pgTimestamp("created_at", { mode: "date", withTimezone: true })
+      .defaultNow()
       .notNull(),
-    expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+    expiresAt: pgTimestamp("expires_at", {
+      mode: "date",
+      withTimezone: true,
+    }).notNull(),
     id: text("id").primaryKey(),
     identifier: text("identifier").notNull(),
-    updatedAt: integer("updated_at", { mode: "timestamp_ms" })
-      .default(sql`(cast(unixepoch('subsecond') * 1000 as integer))`)
+    updatedAt: pgTimestamp("updated_at", { mode: "date", withTimezone: true })
+      .defaultNow()
       .$onUpdate(() => new Date())
       .notNull(),
     value: text("value").notNull(),
@@ -145,14 +160,14 @@ export const verification = sqliteTable(
   (table) => [index("verification_identifier_idx").on(table.identifier)]
 );
 
-export const passkey = sqliteTable(
+export const passkey = pgTable(
   "passkey",
   {
     aaguid: text("aaguid"),
-    backedUp: integer("backed_up", { mode: "boolean" }).notNull(),
+    backedUp: boolean("backed_up").notNull(),
     counter: integer("counter").notNull(),
-    createdAt: integer("created_at", { mode: "timestamp_ms" })
-      .default(sql`(cast(unixepoch('subsecond') * 1000 as integer))`)
+    createdAt: pgTimestamp("created_at", { mode: "date", withTimezone: true })
+      .defaultNow()
       .notNull(),
     credentialID: text("credential_id").notNull(),
     deviceType: text("device_type").notNull(),

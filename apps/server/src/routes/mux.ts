@@ -350,7 +350,7 @@ export const muxRouter = new Hono<AppEnv>()
         HttpStatusCodes.BAD_REQUEST
       );
     }
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const data = getRecord(value, "data");
     const { muxAssetId, muxUploadId } = getMuxObjectIds(eventType, data);
     const playbackIds = data?.playback_ids;

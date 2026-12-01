@@ -7,7 +7,7 @@ import {
   video,
 } from "@rallycaststv/db/schema/domain";
 import { and, desc, eq, gte, inArray, isNotNull, lte } from "drizzle-orm";
-import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
+import type { PgColumn } from "drizzle-orm/pg-core";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import * as HttpStatusCodes from "stoker/http-status-codes";
@@ -79,8 +79,8 @@ const locationBounds = (
   lat: number,
   lng: number,
   radiusMiles: number,
-  latitudeColumn: SQLiteColumn,
-  longitudeColumn: SQLiteColumn
+  latitudeColumn: PgColumn,
+  longitudeColumn: PgColumn
 ) => {
   const box = getBoundingBox(lat, lng, radiusMiles);
 
@@ -260,7 +260,7 @@ const fetchNearbyTrendingVenues = async (
   venueRadius: number,
   venueFetchLimit: number
 ): Promise<TrendingVenue[]> => {
-  // 1. Check local D1 database first within radius
+  // 1. Check local Postgres database first within radius
   const nearbyVenueCandidates = await db
     .select()
     .from(venue)
@@ -288,9 +288,9 @@ const fetchNearbyTrendingVenues = async (
 
   let googleVenues: GoogleDiscoveryVenue[] = [];
 
-  // 2. If D1 has no cached venues in this radius (or cached venues are older than 6 months,
+  // 2. If Postgres has no cached venues in this radius (or cached venues are older than 6 months,
   // or they were cached by an older discovery strategy), query Google Places
-  // to discover & cache them into D1.
+  // to discover & cache them into Postgres.
   const SIX_MONTHS_MS = 180 * 24 * 60 * 60 * 1000;
   const isStale =
     dbVenues.length > 0 &&
@@ -336,7 +336,7 @@ const fetchNearbyTrendingVenues = async (
       }
     }
 
-    // 3. Persist newly discovered venues to D1 so future visits within 50mi use cached data
+    // 3. Persist newly discovered venues to Postgres so future visits within 50mi use cached data
     if (googleVenues.length > 0) {
       const existingGoogleIds = new Set(
         nearbyVenueCandidates.flatMap((v) =>
@@ -402,7 +402,7 @@ const fetchNearbyTrendingVenues = async (
           }
         } catch (error) {
           console.error(
-            "Failed to cache discovered Google venues to D1:",
+            "Failed to cache discovered Google venues to Postgres:",
             error
           );
         }
@@ -414,7 +414,7 @@ const fetchNearbyTrendingVenues = async (
 };
 
 export const trendingRouter = new Hono<AppEnv>().get("/", async (c) => {
-  const db = createDb(c.env.DB);
+  const db = createDb(c.env.HYPERDRIVE.connectionString);
   const latParam = c.req.query("lat");
   const lngParam = c.req.query("lng");
   const radiusParam = c.req.query("radius");

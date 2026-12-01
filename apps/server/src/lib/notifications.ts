@@ -81,7 +81,7 @@ const broadcastNotification = async (
       type: "notification",
     });
   } catch {
-    // Realtime fanout is best-effort; D1 notifications remain the source of truth.
+    // Realtime fanout is best-effort; Postgres notifications remain the source of truth.
   }
 };
 

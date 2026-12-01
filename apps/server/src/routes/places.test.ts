@@ -266,12 +266,11 @@ describe("places routes", () => {
       expect(data.venue.userRatingsTotal).toBe(42);
 
       // Verify in DB
-      const db = createDb(env.DB);
+      const db = createDb(env.HYPERDRIVE.connectionString);
       const venues = await db
         .select()
         .from(venue)
-        .where(eq(venue.googlePlaceId, "place_new_123"))
-        .all();
+        .where(eq(venue.googlePlaceId, "place_new_123"));
       expect(venues).toHaveLength(1);
     });
 
@@ -325,7 +324,7 @@ describe("places routes", () => {
     });
 
     it("returns an existing venue for an already validated place", async () => {
-      const db = createDb(env.DB);
+      const db = createDb(env.HYPERDRIVE.connectionString);
       const venueId = crypto.randomUUID();
 
       // Pre-create venue
