@@ -152,11 +152,11 @@ export default Alchemy.Stack(
     const r2BucketName = process.env.R2_BUCKET_NAME?.trim() || undefined;
 
     const databaseUrl =
-      process.env.DATABASE_URL?.trim() ??
-      process.env.LOCAL_DATABASE_URL?.trim() ??
+      process.env.DATABASE_URL?.trim() ||
+      process.env.LOCAL_DATABASE_URL?.trim() ||
       "postgres://postgres:postgres@127.0.0.1:5432/rallycasts";
     const localDatabaseUrl =
-      process.env.LOCAL_DATABASE_URL?.trim() ?? databaseUrl;
+      process.env.LOCAL_DATABASE_URL?.trim() || databaseUrl;
 
     if (isProd && !process.env.DATABASE_URL?.trim()) {
       throw new Error("DATABASE_URL is required for production deploys");
