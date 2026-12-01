@@ -105,13 +105,17 @@ export const campaignCpmFor = (
 ): number =>
   placement === "preroll" ? campaign.videoCpmCents : campaign.cpmCents;
 
-const isTransientD1Error = (error: unknown): boolean => {
+const isTransientDbError = (error: unknown): boolean => {
   if (!error) {
     return false;
   }
   const message = error instanceof Error ? error.message : String(error);
+  const { code } = error as { code?: string };
   return (
-    message.includes("D1_ERROR") ||
+    code === "08006" ||
+    code === "40001" ||
+    code === "53300" ||
+    code === "57P01" ||
     message.includes("internal error") ||
     message.includes("storage operation exceeded timeout") ||
     message.includes("Network connection lost") ||
@@ -122,9 +126,9 @@ const isTransientD1Error = (error: unknown): boolean => {
 /**
  * Pick eligible sponsored events for a placement. Editorial search/feed
  * ranking is never consulted here, so ad spend cannot corrupt the
- * Vectorize cosine space. Callers append results with `sponsored: true`.
+ * pgvector cosine space. Callers append results with `sponsored: true`.
  *
- * Ad lookup is fault-tolerant: transient D1 or network errors retry once
+ * Ad lookup is fault-tolerant: transient Postgres or network errors retry once
  * before falling back to an empty result list so optional ads never fail
  * core consumer responses (trending, search, home feed).
  */
@@ -154,7 +158,7 @@ export const decideAds = async (
     try {
       candidates = await fetchCandidates();
     } catch (error) {
-      if (isTransientD1Error(error)) {
+      if (isTransientDbError(error)) {
         await delay(60);
         candidates = await fetchCandidates();
       } else {
@@ -558,7 +562,7 @@ const writeAdsTelemetry = async (
 /**
  * Fold beacon events into `ad_daily_stat` buckets and roll spend up to the
  * campaign. Spend per bucket is recomputed from totals so fractional CPMs
- * never drift. Best-effort telemetry goes to Analytics Engine; D1 is truth.
+ * never drift. Best-effort telemetry goes to Analytics Engine; Postgres is truth.
  */
 export const aggregateAdEvents = async (
   db: Db,

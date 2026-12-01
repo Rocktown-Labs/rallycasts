@@ -8,7 +8,7 @@ import app from "../index";
 
 describe("venue analytics route", () => {
   it("returns authentic analytics, peak hours, and peak days for a venue", async () => {
-    const db = createDb(env.DB);
+    const db = createDb(env.HYPERDRIVE.connectionString);
     const testVenueId = `venue-analytics-${crypto.randomUUID()}`;
     const testUserId1 = `user-${crypto.randomUUID()}`;
     const testUserId2 = `user-${crypto.randomUUID()}`;

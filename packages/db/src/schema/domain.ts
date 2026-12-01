@@ -1,24 +1,27 @@
-import { relations, sql } from "drizzle-orm";
+import { relations } from "drizzle-orm";
 import {
+  boolean,
+  doublePrecision,
   index,
   integer,
-  real,
-  sqliteTable,
+  pgTable,
   text,
+  timestamp as pgTimestamp,
   uniqueIndex,
-} from "drizzle-orm/sqlite-core";
+  vector,
+} from "drizzle-orm/pg-core";
 
 import { user } from "./auth";
 
 const timestamp = (name: string) =>
-  integer(name, { mode: "timestamp_ms" })
-    .default(sql`(cast(unixepoch('subsecond') * 1000 as integer))`)
+  pgTimestamp(name, { mode: "date", withTimezone: true })
+    .defaultNow()
     .notNull();
 
 const nullableTimestamp = (name: string) =>
-  integer(name, { mode: "timestamp_ms" });
+  pgTimestamp(name, { mode: "date", withTimezone: true });
 
-export const userProfile = sqliteTable(
+export const userProfile = pgTable(
   "user_profile",
   {
     accountTier: text("account_tier", { enum: ["free", "premium"] })
@@ -30,16 +33,12 @@ export const userProfile = sqliteTable(
     homeCity: text("home_city"),
     homeCountry: text("home_country").default("US"),
     homeCourtName: text("home_court_name"),
-    homeLatitude: real("home_latitude"),
-    homeLongitude: real("home_longitude"),
+    homeLatitude: doublePrecision("home_latitude"),
+    homeLongitude: doublePrecision("home_longitude"),
     homeState: text("home_state"),
-    isCaster: integer("is_caster", { mode: "boolean" })
-      .default(false)
-      .notNull(),
-    isOrganizer: integer("is_organizer", { mode: "boolean" })
-      .default(false)
-      .notNull(),
-    isPlayer: integer("is_player", { mode: "boolean" }).default(true).notNull(),
+    isCaster: boolean("is_caster").default(false).notNull(),
+    isOrganizer: boolean("is_organizer").default(false).notNull(),
+    isPlayer: boolean("is_player").default(true).notNull(),
     onboardingStatus: text("onboarding_status", {
       enum: ["pending", "complete"],
     })
@@ -67,7 +66,7 @@ export const userProfile = sqliteTable(
   ]
 );
 
-export const venue = sqliteTable(
+export const venue = pgTable(
   "venue",
   {
     addressLine1: text("address_line_1"),
@@ -83,13 +82,13 @@ export const venue = sqliteTable(
     discoveryVersion: integer("discovery_version"),
     googlePlaceId: text("google_place_id"),
     id: text("id").primaryKey(),
-    latitude: real("latitude").notNull(),
-    longitude: real("longitude").notNull(),
+    latitude: doublePrecision("latitude").notNull(),
+    longitude: doublePrecision("longitude").notNull(),
     name: text("name").notNull(),
     photoUrl: text("photo_url"),
     postalCode: text("postal_code"),
     radarPlaceId: text("radar_place_id"),
-    rating: real("rating"),
+    rating: doublePrecision("rating"),
     state: text("state"),
     updatedAt: timestamp("updated_at").$onUpdate(() => new Date()),
     userRatingsTotal: integer("user_ratings_total"),
@@ -107,7 +106,7 @@ export const venue = sqliteTable(
   ]
 );
 
-export const organization = sqliteTable(
+export const organization = pgTable(
   "organization",
   {
     bio: text("bio"),
@@ -117,9 +116,7 @@ export const organization = sqliteTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     id: text("id").primaryKey(),
-    isOfficial: integer("is_official", { mode: "boolean" })
-      .default(false)
-      .notNull(),
+    isOfficial: boolean("is_official").default(false).notNull(),
     logoUrl: text("logo_url"),
     name: text("name").notNull(),
     slug: text("slug").notNull(),
@@ -139,7 +136,7 @@ export const organization = sqliteTable(
   ]
 );
 
-export const organizationMember = sqliteTable(
+export const organizationMember = pgTable(
   "organization_member",
   {
     createdAt: timestamp("created_at"),
@@ -162,7 +159,7 @@ export const organizationMember = sqliteTable(
   ]
 );
 
-export const video = sqliteTable(
+export const video = pgTable(
   "video",
   {
     createdAt: timestamp("created_at"),
@@ -170,8 +167,8 @@ export const video = sqliteTable(
     durationSeconds: integer("duration_seconds"),
     editRecipe: text("edit_recipe"),
     id: text("id").primaryKey(),
-    latitude: real("latitude"),
-    longitude: real("longitude"),
+    latitude: doublePrecision("latitude"),
+    longitude: doublePrecision("longitude"),
     mediaType: text("media_type", { enum: ["video", "short", "photo"] })
       .default("video")
       .notNull(),
@@ -196,7 +193,7 @@ export const video = sqliteTable(
       .default("draft")
       .notNull(),
     taggedUserIds: text("tagged_user_ids"),
-    thumbnailTimeSeconds: real("thumbnail_time_seconds"),
+    thumbnailTimeSeconds: doublePrecision("thumbnail_time_seconds"),
     thumbnailUrl: text("thumbnail_url"),
     title: text("title").notNull(),
     updatedAt: timestamp("updated_at").$onUpdate(() => new Date()),
@@ -216,7 +213,7 @@ export const video = sqliteTable(
   ]
 );
 
-export const videoLike = sqliteTable(
+export const videoLike = pgTable(
   "video_like",
   {
     createdAt: timestamp("created_at"),
@@ -234,12 +231,10 @@ export const videoLike = sqliteTable(
   ]
 );
 
-export const videoView = sqliteTable(
+export const videoView = pgTable(
   "video_view",
   {
-    completed: integer("completed", { mode: "boolean" })
-      .default(false)
-      .notNull(),
+    completed: boolean("completed").default(false).notNull(),
     createdAt: timestamp("created_at"),
     id: text("id").primaryKey(),
     userId: text("user_id").references(() => user.id, {
@@ -257,7 +252,7 @@ export const videoView = sqliteTable(
   ]
 );
 
-export const event = sqliteTable(
+export const event = pgTable(
   "event",
   {
     bracketType: text("bracket_type", {
@@ -273,7 +268,7 @@ export const event = sqliteTable(
     createdAt: timestamp("created_at"),
     currency: text("currency").default("usd").notNull(),
     description: text("description"),
-    endsAt: integer("ends_at", { mode: "timestamp_ms" }),
+    endsAt: pgTimestamp("ends_at", { mode: "date", withTimezone: true }),
     entryFeeCents: integer("entry_fee_cents").default(0).notNull(),
     eventType: text("event_type", {
       enum: ["open_play", "tournament", "clinic", "league"],
@@ -299,10 +294,14 @@ export const event = sqliteTable(
         "Full refund before registration closes; automatic refund if cancelled."
       )
       .notNull(),
-    registrationDeadline: integer("registration_deadline", {
-      mode: "timestamp_ms",
+    registrationDeadline: pgTimestamp("registration_deadline", {
+      mode: "date",
+      withTimezone: true,
     }),
-    startsAt: integer("starts_at", { mode: "timestamp_ms" }).notNull(),
+    startsAt: pgTimestamp("starts_at", {
+      mode: "date",
+      withTimezone: true,
+    }).notNull(),
     status: text("status", {
       enum: ["draft", "published", "cancelled", "completed"],
     })
@@ -321,7 +320,7 @@ export const event = sqliteTable(
   ]
 );
 
-export const liveStream = sqliteTable(
+export const liveStream = pgTable(
   "live_stream",
   {
     createdAt: timestamp("created_at"),
@@ -374,7 +373,7 @@ export const liveStream = sqliteTable(
   ]
 );
 
-export const eventRegistration = sqliteTable(
+export const eventRegistration = pgTable(
   "event_registration",
   {
     checkedInAt: nullableTimestamp("checked_in_at"),
@@ -423,7 +422,7 @@ export const eventRegistration = sqliteTable(
   ]
 );
 
-export const eventPayment = sqliteTable(
+export const eventPayment = pgTable(
   "event_payment",
   {
     amountCents: integer("amount_cents").notNull(),
@@ -458,7 +457,7 @@ export const eventPayment = sqliteTable(
   ]
 );
 
-export const eventMatch = sqliteTable(
+export const eventMatch = pgTable(
   "event_match",
   {
     courtLabel: text("court_label"),
@@ -495,7 +494,7 @@ export const eventMatch = sqliteTable(
   ]
 );
 
-export const eventScoreSubmission = sqliteTable(
+export const eventScoreSubmission = pgTable(
   "event_score_submission",
   {
     createdAt: timestamp("created_at"),
@@ -533,7 +532,7 @@ export const eventScoreSubmission = sqliteTable(
   ]
 );
 
-export const challenge = sqliteTable(
+export const challenge = pgTable(
   "challenge",
   {
     casterFeeCents: integer("caster_fee_cents").default(0).notNull(),
@@ -551,7 +550,7 @@ export const challenge = sqliteTable(
     courtLabel: text("court_label"),
     createdAt: timestamp("created_at"),
     id: text("id").primaryKey(),
-    isCasted: integer("is_casted", { mode: "boolean" }).default(false),
+    isCasted: boolean("is_casted").default(false),
     matchMode: text("match_mode", { enum: ["singles", "doubles"] }),
     message: text("message"),
     partnerUserId: text("partner_user_id").references(() => user.id, {
@@ -563,7 +562,10 @@ export const challenge = sqliteTable(
       .default("not_required")
       .notNull(),
     result: text("result", { enum: ["won", "lost", "draw"] }),
-    scheduledAt: integer("scheduled_at", { mode: "timestamp_ms" }),
+    scheduledAt: pgTimestamp("scheduled_at", {
+      mode: "date",
+      withTimezone: true,
+    }),
     status: text("status", {
       enum: [
         "draft",
@@ -592,7 +594,7 @@ export const challenge = sqliteTable(
   ]
 );
 
-export const post = sqliteTable(
+export const post = pgTable(
   "post",
   {
     content: text("content").notNull(),
@@ -613,7 +615,7 @@ export const post = sqliteTable(
   ]
 );
 
-export const postLike = sqliteTable(
+export const postLike = pgTable(
   "post_like",
   {
     createdAt: timestamp("created_at"),
@@ -630,7 +632,7 @@ export const postLike = sqliteTable(
   ]
 );
 
-export const postComment = sqliteTable(
+export const postComment = pgTable(
   "post_comment",
   {
     content: text("content").notNull(),
@@ -650,7 +652,7 @@ export const postComment = sqliteTable(
   ]
 );
 
-export const friendship = sqliteTable(
+export const friendship = pgTable(
   "friendship",
   {
     createdAt: timestamp("created_at"),
@@ -668,7 +670,7 @@ export const friendship = sqliteTable(
   ]
 );
 
-export const creatorFollow = sqliteTable(
+export const creatorFollow = pgTable(
   "creator_follow",
   {
     createdAt: timestamp("created_at"),
@@ -689,7 +691,7 @@ export const creatorFollow = sqliteTable(
   ]
 );
 
-export const profileLike = sqliteTable(
+export const profileLike = pgTable(
   "profile_like",
   {
     createdAt: timestamp("created_at"),
@@ -707,7 +709,7 @@ export const profileLike = sqliteTable(
   ]
 );
 
-export const friendRequest = sqliteTable(
+export const friendRequest = pgTable(
   "friend_request",
   {
     createdAt: timestamp("created_at"),
@@ -738,7 +740,7 @@ export const friendRequest = sqliteTable(
   ]
 );
 
-export const notification = sqliteTable(
+export const notification = pgTable(
   "notification",
   {
     actorUserId: text("actor_user_id").references(() => user.id, {
@@ -793,7 +795,7 @@ export const notification = sqliteTable(
   ]
 );
 
-export const pushToken = sqliteTable(
+export const pushToken = pgTable(
   "push_token",
   {
     createdAt: timestamp("created_at"),
@@ -816,7 +818,7 @@ export const pushToken = sqliteTable(
   ]
 );
 
-export const pushReceipt = sqliteTable(
+export const pushReceipt = pgTable(
   "push_receipt",
   {
     checkedAt: nullableTimestamp("checked_at"),
@@ -840,7 +842,7 @@ export const pushReceipt = sqliteTable(
   ]
 );
 
-export const share = sqliteTable(
+export const share = pgTable(
   "share",
   {
     channel: text("channel", {
@@ -867,11 +869,12 @@ export const share = sqliteTable(
   ]
 );
 
-export const searchDocument = sqliteTable(
+export const searchDocument = pgTable(
   "search_document",
   {
     content: text("content").notNull(),
     createdAt: timestamp("created_at"),
+    embedding: vector("embedding", { dimensions: 768 }),
     embeddingModel: text("embedding_model"),
     embeddingStatus: text("embedding_status", {
       enum: ["pending", "ready", "failed"],
@@ -894,17 +897,17 @@ export const searchDocument = sqliteTable(
     ),
     index("search_document_status_idx").on(table.embeddingStatus),
     index("search_document_title_idx").on(table.title),
+    index("search_document_embedding_idx").using(
+      "hnsw",
+      table.embedding.op("vector_cosine_ops")
+    ),
   ]
 );
 
-export const userSubscription = sqliteTable(
+export const userSubscription = pgTable(
   "user_subscription",
   {
-    cancelAtPeriodEnd: integer("cancel_at_period_end", {
-      mode: "boolean",
-    })
-      .default(false)
-      .notNull(),
+    cancelAtPeriodEnd: boolean("cancel_at_period_end").default(false).notNull(),
     createdAt: timestamp("created_at"),
     currentPeriodEnd: nullableTimestamp("current_period_end"),
     id: text("id").primaryKey(),
@@ -930,11 +933,11 @@ export const userSubscription = sqliteTable(
   ]
 );
 
-export const casterProfile = sqliteTable(
+export const casterProfile = pgTable(
   "caster_profile",
   {
-    baseLatitude: real("base_latitude"),
-    baseLongitude: real("base_longitude"),
+    baseLatitude: doublePrecision("base_latitude"),
+    baseLongitude: doublePrecision("base_longitude"),
     bio: text("bio"),
     createdAt: timestamp("created_at"),
     displayName: text("display_name"),
@@ -960,18 +963,24 @@ export const casterProfile = sqliteTable(
   ]
 );
 
-export const casterAvailability = sqliteTable(
+export const casterAvailability = pgTable(
   "caster_availability",
   {
     casterUserId: text("caster_user_id")
       .notNull()
       .references(() => casterProfile.userId, { onDelete: "cascade" }),
     createdAt: timestamp("created_at"),
-    endsAt: integer("ends_at", { mode: "timestamp_ms" }).notNull(),
+    endsAt: pgTimestamp("ends_at", {
+      mode: "date",
+      withTimezone: true,
+    }).notNull(),
     id: text("id").primaryKey(),
-    latitude: real("latitude"),
-    longitude: real("longitude"),
-    startsAt: integer("starts_at", { mode: "timestamp_ms" }).notNull(),
+    latitude: doublePrecision("latitude"),
+    longitude: doublePrecision("longitude"),
+    startsAt: pgTimestamp("starts_at", {
+      mode: "date",
+      withTimezone: true,
+    }).notNull(),
     status: text("status", { enum: ["available", "unavailable", "booked"] })
       .default("available")
       .notNull(),
@@ -983,7 +992,7 @@ export const casterAvailability = sqliteTable(
   ]
 );
 
-export const castingJob = sqliteTable(
+export const castingJob = pgTable(
   "casting_job",
   {
     applicationFeeCents: integer("application_fee_cents").default(0).notNull(),
@@ -999,7 +1008,7 @@ export const castingJob = sqliteTable(
     chargedCents: integer("charged_cents").default(0).notNull(),
     createdAt: timestamp("created_at"),
     currency: text("currency").default("usd").notNull(),
-    endsAt: integer("ends_at", { mode: "timestamp_ms" }),
+    endsAt: pgTimestamp("ends_at", { mode: "date", withTimezone: true }),
     id: text("id").primaryKey(),
     notes: text("notes"),
     paidAt: nullableTimestamp("paid_at"),
@@ -1011,11 +1020,14 @@ export const castingJob = sqliteTable(
       .notNull(),
     priceCents: integer("price_cents").default(0).notNull(),
     refundedAt: nullableTimestamp("refunded_at"),
-    requestedHours: real("requested_hours").notNull(),
+    requestedHours: doublePrecision("requested_hours").notNull(),
     requesterUserId: text("requester_user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
-    startsAt: integer("starts_at", { mode: "timestamp_ms" }).notNull(),
+    startsAt: pgTimestamp("starts_at", {
+      mode: "date",
+      withTimezone: true,
+    }).notNull(),
     status: text("status", {
       enum: [
         "draft",
@@ -1048,20 +1060,23 @@ export const castingJob = sqliteTable(
   ]
 );
 
-export const castingJobOffer = sqliteTable(
+export const castingJobOffer = pgTable(
   "casting_job_offer",
   {
     casterUserId: text("caster_user_id")
       .notNull()
       .references(() => casterProfile.userId, { onDelete: "cascade" }),
     createdAt: timestamp("created_at"),
-    distanceMiles: real("distance_miles"),
-    expiresAt: integer("expires_at", { mode: "timestamp_ms" }),
+    distanceMiles: doublePrecision("distance_miles"),
+    expiresAt: pgTimestamp("expires_at", { mode: "date", withTimezone: true }),
     id: text("id").primaryKey(),
     jobId: text("job_id")
       .notNull()
       .references(() => castingJob.id, { onDelete: "cascade" }),
-    respondedAt: integer("responded_at", { mode: "timestamp_ms" }),
+    respondedAt: pgTimestamp("responded_at", {
+      mode: "date",
+      withTimezone: true,
+    }),
     status: text("status", {
       enum: ["pending", "accepted", "declined", "expired"],
     })
@@ -1078,7 +1093,7 @@ export const castingJobOffer = sqliteTable(
   ]
 );
 
-export const venueVisit = sqliteTable(
+export const venueVisit = pgTable(
   "venue_visit",
   {
     createdAt: timestamp("created_at"),
@@ -1102,7 +1117,7 @@ export const venueVisit = sqliteTable(
   ]
 );
 
-export const conversation = sqliteTable("conversation", {
+export const conversation = pgTable("conversation", {
   castingJobId: text("casting_job_id").references(() => castingJob.id, {
     onDelete: "set null",
   }),
@@ -1117,14 +1132,17 @@ export const conversation = sqliteTable("conversation", {
   updatedAt: timestamp("updated_at").$onUpdate(() => new Date()),
 });
 
-export const conversationParticipant = sqliteTable(
+export const conversationParticipant = pgTable(
   "conversation_participant",
   {
     conversationId: text("conversation_id")
       .notNull()
       .references(() => conversation.id, { onDelete: "cascade" }),
     createdAt: timestamp("created_at"),
-    lastReadAt: integer("last_read_at", { mode: "timestamp_ms" }),
+    lastReadAt: pgTimestamp("last_read_at", {
+      mode: "date",
+      withTimezone: true,
+    }),
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
@@ -1138,7 +1156,7 @@ export const conversationParticipant = sqliteTable(
   ]
 );
 
-export const message = sqliteTable(
+export const message = pgTable(
   "message",
   {
     body: text("body").notNull(),
@@ -1146,8 +1164,8 @@ export const message = sqliteTable(
       .notNull()
       .references(() => conversation.id, { onDelete: "cascade" }),
     createdAt: timestamp("created_at"),
-    deletedAt: integer("deleted_at", { mode: "timestamp_ms" }),
-    editedAt: integer("edited_at", { mode: "timestamp_ms" }),
+    deletedAt: pgTimestamp("deleted_at", { mode: "date", withTimezone: true }),
+    editedAt: pgTimestamp("edited_at", { mode: "date", withTimezone: true }),
     id: text("id").primaryKey(),
     senderUserId: text("sender_user_id")
       .notNull()
@@ -1162,14 +1180,17 @@ export const message = sqliteTable(
   ]
 );
 
-export const webhookEvent = sqliteTable(
+export const webhookEvent = pgTable(
   "webhook_event",
   {
     createdAt: timestamp("created_at"),
     eventType: text("event_type").notNull(),
     id: text("id").primaryKey(),
     payloadJson: text("payload_json").notNull(),
-    processedAt: integer("processed_at", { mode: "timestamp_ms" }),
+    processedAt: pgTimestamp("processed_at", {
+      mode: "date",
+      withTimezone: true,
+    }),
     provider: text("provider", {
       enum: ["mux", "radar", "resend", "stripe"],
     }).notNull(),
@@ -1187,16 +1208,14 @@ export const webhookEvent = sqliteTable(
   ]
 );
 
-export const videoComment = sqliteTable(
+export const videoComment = pgTable(
   "video_comment",
   {
     content: text("content").notNull(),
     createdAt: timestamp("created_at"),
     id: text("id").primaryKey(),
-    isPinned: integer("is_pinned", { mode: "boolean" })
-      .default(false)
-      .notNull(),
-    pinnedAt: integer("pinned_at", { mode: "timestamp_ms" }),
+    isPinned: boolean("is_pinned").default(false).notNull(),
+    pinnedAt: pgTimestamp("pinned_at", { mode: "date", withTimezone: true }),
     updatedAt: timestamp("updated_at").$onUpdate(() => new Date()),
     userId: text("user_id")
       .notNull()
@@ -1380,7 +1399,7 @@ export const casterProfileRelations = relations(
   })
 );
 
-export const advertiser = sqliteTable(
+export const advertiser = pgTable(
   "advertiser",
   {
     createdAt: timestamp("created_at"),
@@ -1398,7 +1417,7 @@ export const advertiser = sqliteTable(
   ]
 );
 
-export const adCampaign = sqliteTable(
+export const adCampaign = pgTable(
   "ad_campaign",
   {
     advertiserId: text("advertiser_id")
@@ -1460,7 +1479,7 @@ export const adCampaign = sqliteTable(
   ]
 );
 
-export const adCreative = sqliteTable(
+export const adCreative = pgTable(
   "ad_creative",
   {
     body: text("body"),
@@ -1486,7 +1505,7 @@ export const adCreative = sqliteTable(
   (table) => [index("ad_creative_campaign_idx").on(table.campaignId)]
 );
 
-export const adDailyStat = sqliteTable(
+export const adDailyStat = pgTable(
   "ad_daily_stat",
   {
     campaignId: text("campaign_id")
@@ -1512,7 +1531,7 @@ export const adDailyStat = sqliteTable(
   ]
 );
 
-export const adPayment = sqliteTable(
+export const adPayment = pgTable(
   "ad_payment",
   {
     amountCents: integer("amount_cents").notNull(),

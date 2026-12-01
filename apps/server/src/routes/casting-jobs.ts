@@ -204,7 +204,7 @@ const settleCastingStatusChange = async (
 export const castingJobsRouter = new Hono<AppEnv>()
   .use(requireAuth)
   .get("/", async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user } = c.var.authSession;
     const jobs = await db
       .select()
@@ -220,7 +220,7 @@ export const castingJobsRouter = new Hono<AppEnv>()
     return c.json({ jobs }, HttpStatusCodes.OK);
   })
   .post("/", zValidator("json", castingJobSchema), async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user } = c.var.authSession;
     const data = c.req.valid("json");
     const job = {
@@ -234,7 +234,7 @@ export const castingJobsRouter = new Hono<AppEnv>()
     return c.json({ job }, HttpStatusCodes.CREATED);
   })
   .get("/:id", async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user } = c.var.authSession;
     const id = c.req.param("id");
     const [job] = await db
@@ -261,7 +261,7 @@ export const castingJobsRouter = new Hono<AppEnv>()
     return c.json({ job }, HttpStatusCodes.OK);
   })
   .patch("/:id/status", zValidator("json", statusSchema), async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user } = c.var.authSession;
     const id = c.req.param("id");
     const { status } = c.req.valid("json");
@@ -339,7 +339,7 @@ export const castingJobsRouter = new Hono<AppEnv>()
     "/:id/offers/:offerId/respond",
     zValidator("json", offerResponseSchema),
     async (c) => {
-      const db = createDb(c.env.DB);
+      const db = createDb(c.env.HYPERDRIVE.connectionString);
       const { user } = c.var.authSession;
       const id = c.req.param("id");
       const offerId = c.req.param("offerId");
@@ -413,7 +413,7 @@ export const castingJobsRouter = new Hono<AppEnv>()
     }
   )
   .post("/:id/redispatch", async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user } = c.var.authSession;
     const id = c.req.param("id");
 

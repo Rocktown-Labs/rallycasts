@@ -1,7 +1,7 @@
 import { zValidator } from "@hono/zod-validator";
 import { createDb } from "@rallycaststv/db";
 import { event, venue, venueVisit } from "@rallycaststv/db/schema/domain";
-import { and, desc, eq, like, or, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import * as HttpStatusCodes from "stoker/http-status-codes";
 import { z } from "zod";
@@ -33,7 +33,7 @@ const venueSchema = z.object({
 
 export const venuesRouter = new Hono<AppEnv>()
   .post("/", requireAuth, zValidator("json", venueSchema), async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     const newVenue = await db
       .insert(venue)
@@ -73,7 +73,7 @@ export const venuesRouter = new Hono<AppEnv>()
     );
   })
   .get("/", async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const query = c.req.query("q");
     const latParam = c.req.query("lat");
     const lngParam = c.req.query("lng");
@@ -105,9 +105,9 @@ export const venuesRouter = new Hono<AppEnv>()
       const conditions = [
         query
           ? or(
-              like(venue.name, searchPattern(query)),
-              like(venue.city, searchPattern(query)),
-              like(venue.state, searchPattern(query))
+              ilike(venue.name, searchPattern(query)),
+              ilike(venue.city, searchPattern(query)),
+              ilike(venue.state, searchPattern(query))
             )
           : undefined,
         sql`${distanceExpr} <= ${radius}`,
@@ -128,9 +128,9 @@ export const venuesRouter = new Hono<AppEnv>()
         .where(
           query
             ? or(
-                like(venue.name, searchPattern(query)),
-                like(venue.city, searchPattern(query)),
-                like(venue.state, searchPattern(query))
+                ilike(venue.name, searchPattern(query)),
+                ilike(venue.city, searchPattern(query)),
+                ilike(venue.state, searchPattern(query))
               )
             : undefined
         )
@@ -141,7 +141,7 @@ export const venuesRouter = new Hono<AppEnv>()
     return c.json({ venues: venues.map(toPublicVenue) }, HttpStatusCodes.OK);
   })
   .get("/:id", async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const param = c.req.param("id");
 
     const record = await findVenueByIdOrSlug({
@@ -174,7 +174,7 @@ export const venuesRouter = new Hono<AppEnv>()
     );
   })
   .post("/:id/check-in", requireAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     const param = c.req.param("id");
 
@@ -230,7 +230,7 @@ export const venuesRouter = new Hono<AppEnv>()
     );
   })
   .post("/:id/check-out", requireAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     const param = c.req.param("id");
 

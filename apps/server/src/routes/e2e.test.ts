@@ -92,8 +92,8 @@ describe("staging E2E fixtures", () => {
       "select email_verified from user where id = ?"
     )
       .bind(body.ownerUserId)
-      .first<{ email_verified: number }>();
-    expect(verified?.email_verified).toBe(1);
+      .first<{ email_verified: boolean }>();
+    expect(verified?.email_verified).toBe(true);
 
     const eventRecord = await env.DB.prepare(
       "select status from event where id = ?"
@@ -148,8 +148,8 @@ describe("staging E2E fixtures", () => {
       "select email_verified, name from user where id = ?"
     )
       .bind(user.id)
-      .first<{ email_verified: number; name: string }>();
-    expect(row?.email_verified).toBe(0);
+      .first<{ email_verified: boolean; name: string }>();
+    expect(row?.email_verified).toBe(false);
     expect(row?.name).toBe("E2E Existing");
   });
 });

@@ -5,19 +5,17 @@ import {
   eventMatch,
   eventRegistration,
 } from "@rallycaststv/db/schema/domain";
-import { and, eq, inArray, like, or, sql } from "drizzle-orm";
+import { and, eq, inArray, ilike, or, sql } from "drizzle-orm";
 
 import { checkPushReceipts } from "../lib/push";
 
 export interface MaintenanceEnv {
-  DB: D1Database;
+  HYPERDRIVE: Hyperdrive;
   EXPO_ACCESS_TOKEN?: string;
 }
 
 /** Archive published events this long after they end. */
 const EVENT_ARCHIVE_GRACE_MS = 48 * 60 * 60 * 1000;
-/** Events without an explicit end are assumed to run for one day. */
-const DEFAULT_EVENT_DURATION_MS = 24 * 60 * 60 * 1000;
 /** Demo accounts are recreated on demand by the seed-demo endpoint. */
 const DEMO_USER_ID_PATTERN = "demo-%";
 const DEMO_EMAIL_PATTERN = "%@rallycasts.demo";
@@ -32,7 +30,7 @@ export interface MaintenanceResult {
   pushTokensDisabled: number;
 }
 
-const eventEndMillis = sql<number>`COALESCE(${event.endsAt}, ${event.startsAt} + ${DEFAULT_EVENT_DURATION_MS})`;
+const eventEnd = sql<Date>`COALESCE(${event.endsAt}, ${event.startsAt} + interval '1 day')`;
 
 export async function runMaintenance(
   db: ReturnType<typeof createDb>,
@@ -58,10 +56,10 @@ export async function runMaintenance(
   // after they end, then move to a terminal status so discovery queries
   // (which filter terminal statuses) drop them. Two set-based statements
   // keep the pass cheap and avoid per-row round trips.
-  const archiveCutoff = Date.now() - EVENT_ARCHIVE_GRACE_MS;
+  const archiveCutoff = new Date(Date.now() - EVENT_ARCHIVE_GRACE_MS);
   const staleCondition = and(
     eq(event.status, "published"),
-    sql`${eventEndMillis} < ${archiveCutoff}`
+    sql`${eventEnd} < ${archiveCutoff.toISOString()}`
   );
 
   // Events that actually played out graduate to completed...
@@ -103,9 +101,9 @@ export async function runMaintenance(
       and(
         inArray(eventMatch.eventId, terminalEventIds),
         or(
-          like(eventMatch.playerOneUserId, DEMO_USER_ID_PATTERN),
-          like(eventMatch.playerTwoUserId, DEMO_USER_ID_PATTERN),
-          like(eventMatch.winnerUserId, DEMO_USER_ID_PATTERN)
+          ilike(eventMatch.playerOneUserId, DEMO_USER_ID_PATTERN),
+          ilike(eventMatch.playerTwoUserId, DEMO_USER_ID_PATTERN),
+          ilike(eventMatch.winnerUserId, DEMO_USER_ID_PATTERN)
         )
       )
     )
@@ -117,7 +115,7 @@ export async function runMaintenance(
     .where(
       and(
         inArray(eventRegistration.eventId, terminalEventIds),
-        like(eventRegistration.userId, DEMO_USER_ID_PATTERN)
+        ilike(eventRegistration.userId, DEMO_USER_ID_PATTERN)
       )
     )
     .returning({ id: eventRegistration.id });
@@ -129,8 +127,8 @@ export async function runMaintenance(
     .delete(user)
     .where(
       and(
-        like(user.id, DEMO_USER_ID_PATTERN),
-        like(user.email, DEMO_EMAIL_PATTERN),
+        ilike(user.id, DEMO_USER_ID_PATTERN),
+        ilike(user.email, DEMO_EMAIL_PATTERN),
         sql`NOT EXISTS (SELECT 1 FROM ${eventRegistration} WHERE ${eventRegistration.userId} = ${user.id})`,
         sql`NOT EXISTS (SELECT 1 FROM ${eventMatch} WHERE ${eventMatch.playerOneUserId} = ${user.id} OR ${eventMatch.playerTwoUserId} = ${user.id} OR ${eventMatch.winnerUserId} = ${user.id})`
       )
@@ -149,7 +147,10 @@ export default {
   ): void {
     const run = async () => {
       try {
-        const result = await runMaintenance(createDb(env.DB), env);
+        const result = await runMaintenance(
+          createDb(env.HYPERDRIVE.connectionString),
+          env
+        );
         console.log(
           JSON.stringify({ event: "maintenance_completed", ...result })
         );

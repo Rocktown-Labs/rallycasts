@@ -9,23 +9,8 @@ export type AuthSession = NonNullable<
   Awaited<ReturnType<Auth["api"]["getSession"]>>
 >;
 
-interface VectorizeBinding {
-  deleteByIds?: (ids: string[]) => Promise<unknown>;
-  query: (
-    vector: number[],
-    options: { topK: number }
-  ) => Promise<{ matches: { id: string; score?: number }[] }>;
-  upsert: (
-    vectors: {
-      id: string;
-      metadata?: Record<string, unknown>;
-      values: number[];
-    }[]
-  ) => Promise<unknown>;
-}
-
 export interface AppEnv {
-  Bindings: WranglerEnv & {
+  Bindings: Env & {
     ADS_ANALYTICS?: AnalyticsEngineDataset;
     ADS_EVENTS?: Queue<AppAdEventMessage>;
     AD_BEACON_SECRET?: string;
@@ -47,6 +32,7 @@ export interface AppEnv {
     GOOGLE_CLIENT_SECRET?: string;
     GOOGLE_GENERATIVE_AI_API_KEY?: string;
     GOOGLE_PLACES_API_KEY?: string;
+    HYPERDRIVE: Hyperdrive;
     MEDIA_BUCKET?: R2Bucket;
     MUX_SIGNING_KEY_ID?: string;
     MUX_SIGNING_KEY_SECRET?: string;
@@ -60,7 +46,6 @@ export interface AppEnv {
     RADAR_WEBHOOK_SECRET?: string;
     RESEND_API_KEY?: string;
     RESEND_WEBHOOK_SECRET?: string;
-    SEARCH_INDEX?: VectorizeBinding;
     SENTRY_DSN?: string;
     STRIPE_SECRET_KEY?: string;
     STRIPE_WEBHOOK_SECRET?: string;

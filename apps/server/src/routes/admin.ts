@@ -13,7 +13,7 @@ import {
   video,
   webhookEvent,
 } from "@rallycaststv/db/schema/domain";
-import { count, desc, eq, gte, sql } from "drizzle-orm";
+import { desc, eq, gte, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { createMiddleware } from "hono/factory";
 import * as HttpStatusCodes from "stoker/http-status-codes";
@@ -25,7 +25,7 @@ import { requireAuth } from "../middleware/auth";
 
 const requirePlatformAdmin = createMiddleware<AppEnv>(async (c, next) => {
   const { user: authUser } = c.var.authSession;
-  const db = createDb(c.env.DB);
+  const db = createDb(c.env.HYPERDRIVE.connectionString);
   if (
     !authUser.emailVerified ||
     !(await isPlatformAdminUser(db, authUser.id))
@@ -48,7 +48,7 @@ const groupRowsByStatus = <Status extends string | null>(
 export const adminRouter = new Hono<AppEnv>()
   .use("*", requireAuth, requirePlatformAdmin)
   .get("/dashboard", async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const now = new Date();
     const dayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000);
 
@@ -79,46 +79,46 @@ export const adminRouter = new Hono<AppEnv>()
       webhookStatuses,
       embeddingModels,
     ] = await Promise.all([
-      db.select({ count: count() }).from(user),
+      db.select({ count: sql<number>`count(*)::int` }).from(user),
       db
-        .select({ count: count() })
+        .select({ count: sql<number>`count(*)::int` })
         .from(user)
         .where(gte(user.createdAt, dayAgo)),
       db
-        .select({ count: count() })
+        .select({ count: sql<number>`count(*)::int` })
         .from(userProfile)
         .where(eq(userProfile.onboardingStatus, "complete")),
       db
-        .select({ count: count() })
+        .select({ count: sql<number>`count(*)::int` })
         .from(userProfile)
         .where(eq(userProfile.onboardingStatus, "pending")),
       db
-        .select({ count: count() })
+        .select({ count: sql<number>`count(*)::int` })
         .from(userProfile)
         .where(eq(userProfile.isPlayer, true)),
       db
-        .select({ count: count() })
+        .select({ count: sql<number>`count(*)::int` })
         .from(userProfile)
         .where(eq(userProfile.isOrganizer, true)),
       db
-        .select({ count: count() })
+        .select({ count: sql<number>`count(*)::int` })
         .from(userProfile)
         .where(eq(userProfile.isCaster, true)),
-      db.select({ count: count() }).from(organization),
-      db.select({ count: count() }).from(venue),
-      db.select({ count: count() }).from(video),
-      db.select({ count: count() }).from(event),
-      db.select({ count: count() }).from(eventRegistration),
-      db.select({ count: count() }).from(castingJob),
-      db.select({ count: count() }).from(challenge),
-      db.select({ count: count() }).from(notification),
-      db.select({ count: count() }).from(searchDocument),
+      db.select({ count: sql<number>`count(*)::int` }).from(organization),
+      db.select({ count: sql<number>`count(*)::int` }).from(venue),
+      db.select({ count: sql<number>`count(*)::int` }).from(video),
+      db.select({ count: sql<number>`count(*)::int` }).from(event),
+      db.select({ count: sql<number>`count(*)::int` }).from(eventRegistration),
+      db.select({ count: sql<number>`count(*)::int` }).from(castingJob),
+      db.select({ count: sql<number>`count(*)::int` }).from(challenge),
+      db.select({ count: sql<number>`count(*)::int` }).from(notification),
+      db.select({ count: sql<number>`count(*)::int` }).from(searchDocument),
       db
-        .select({ count: count() })
+        .select({ count: sql<number>`count(*)::int` })
         .from(searchDocument)
         .where(eq(searchDocument.embeddingStatus, "pending")),
       db
-        .select({ count: count() })
+        .select({ count: sql<number>`count(*)::int` })
         .from(searchDocument)
         .where(eq(searchDocument.embeddingStatus, "failed")),
       db
@@ -135,31 +135,34 @@ export const adminRouter = new Hono<AppEnv>()
         .orderBy(desc(user.createdAt))
         .limit(8),
       db
-        .select({ count: count(), status: video.status })
+        .select({ count: sql<number>`count(*)::int`, status: video.status })
         .from(video)
         .groupBy(video.status),
       db
-        .select({ count: count(), status: event.status })
+        .select({ count: sql<number>`count(*)::int`, status: event.status })
         .from(event)
         .groupBy(event.status),
       db
-        .select({ count: count(), status: castingJob.status })
+        .select({
+          count: sql<number>`count(*)::int`,
+          status: castingJob.status,
+        })
         .from(castingJob)
         .groupBy(castingJob.status),
       db
-        .select({ count: count(), status: challenge.status })
+        .select({ count: sql<number>`count(*)::int`, status: challenge.status })
         .from(challenge)
         .groupBy(challenge.status),
       db
         .select({
-          count: count(),
+          count: sql<number>`count(*)::int`,
           status: sql<string>`${webhookEvent.provider} || ':' || ${webhookEvent.status}`,
         })
         .from(webhookEvent)
         .groupBy(webhookEvent.provider, webhookEvent.status),
       db
         .select({
-          count: count(),
+          count: sql<number>`count(*)::int`,
           model: sql<string>`coalesce(${searchDocument.embeddingModel}, 'none')`,
         })
         .from(searchDocument)
@@ -174,10 +177,8 @@ export const adminRouter = new Hono<AppEnv>()
         health: {
           apiVersion: "v1",
           geminiConfigured: Boolean(c.env.GOOGLE_GENERATIVE_AI_API_KEY),
-          searchBackfillReady: Boolean(
-            c.env.GOOGLE_GENERATIVE_AI_API_KEY && c.env.SEARCH_INDEX
-          ),
-          searchIndexConfigured: Boolean(c.env.SEARCH_INDEX),
+          searchBackfillReady: Boolean(c.env.GOOGLE_GENERATIVE_AI_API_KEY),
+          searchIndexConfigured: true,
         },
         recentUsers: recentUsers.map((record) => ({
           createdAt: record.createdAt,
@@ -227,7 +228,7 @@ export const adminRouter = new Hono<AppEnv>()
     );
   })
   .post("/search/backfill", async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const queued = await backfillSearchDocuments({
       db,
       env: c.env,
@@ -237,9 +238,7 @@ export const adminRouter = new Hono<AppEnv>()
     return c.json(
       {
         queued,
-        ready: Boolean(
-          c.env.GOOGLE_GENERATIVE_AI_API_KEY && c.env.SEARCH_INDEX
-        ),
+        ready: Boolean(c.env.GOOGLE_GENERATIVE_AI_API_KEY),
       },
       HttpStatusCodes.ACCEPTED
     );

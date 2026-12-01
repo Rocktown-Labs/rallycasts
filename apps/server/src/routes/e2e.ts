@@ -49,7 +49,7 @@ const secureTokenMatches = async (provided: string, expected: string) => {
 
 const ensureUser = async (
   db: ReturnType<typeof createDb>,
-  database: D1Database,
+  connectionString: string,
   input: { email: string; name: string; password: string }
 ) => {
   const [existing] = await db
@@ -63,7 +63,7 @@ const ensureUser = async (
     return existing.id;
   }
 
-  const auth = createAuth(database, {
+  const auth = createAuth(connectionString, {
     sendVerificationEmail: () => Promise.resolve(),
   });
   const result = await auth.api.signUpEmail({ body: input });
@@ -99,11 +99,15 @@ export const e2eRouter = new Hono<AppEnv>().post("/seed", async (c) => {
     );
   }
 
-  const db = createDb(c.env.DB);
+  const db = createDb(c.env.HYPERDRIVE.connectionString);
   const { email, name, password, peerEmail, peerName } = parsed.data;
-  const ownerUserId = await ensureUser(db, c.env.DB, { email, name, password });
+  const ownerUserId = await ensureUser(db, c.env.HYPERDRIVE.connectionString, {
+    email,
+    name,
+    password,
+  });
   const peerUserId = peerEmail
-    ? await ensureUser(db, c.env.DB, {
+    ? await ensureUser(db, c.env.HYPERDRIVE.connectionString, {
         email: peerEmail,
         name: peerName ?? "E2E Rally Friend",
         password,

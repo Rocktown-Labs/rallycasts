@@ -29,7 +29,7 @@ const sendEmailSchema = z.object({
 });
 
 const requireEmailAdmin = createMiddleware<AppEnv>(async (c, next) => {
-  const db = createDb(c.env.DB);
+  const db = createDb(c.env.HYPERDRIVE.connectionString);
   const { user: authUser } = c.var.authSession;
   if (
     !authUser.emailVerified ||

@@ -471,7 +471,7 @@ export const stripeRouter = new Hono<AppEnv>()
           HttpStatusCodes.SERVICE_UNAVAILABLE
         );
       }
-      const db = createDb(c.env.DB);
+      const db = createDb(c.env.HYPERDRIVE.connectionString);
       const { user: authUser } = c.var.authSession;
       const organizationId = c.req.param("organizationId");
       const [membership] = await db
@@ -578,7 +578,7 @@ export const stripeRouter = new Hono<AppEnv>()
           HttpStatusCodes.SERVICE_UNAVAILABLE
         );
       }
-      const db = createDb(c.env.DB);
+      const db = createDb(c.env.HYPERDRIVE.connectionString);
       const { user: authUser } = c.var.authSession;
       const eventId = c.req.param("eventId");
       const [record] = await db
@@ -734,7 +734,7 @@ export const stripeRouter = new Hono<AppEnv>()
           HttpStatusCodes.SERVICE_UNAVAILABLE
         );
       }
-      const db = createDb(c.env.DB);
+      const db = createDb(c.env.HYPERDRIVE.connectionString);
       const { user: authUser } = c.var.authSession;
       const eventId = c.req.param("eventId");
       const [record] = await db
@@ -836,7 +836,7 @@ export const stripeRouter = new Hono<AppEnv>()
     zValidator("json", z.object({ interval: z.enum(["month", "year"]) })),
     async (c) => {
       const secret = c.env.STRIPE_SECRET_KEY;
-      const db = createDb(c.env.DB);
+      const db = createDb(c.env.HYPERDRIVE.connectionString);
       const { user: authUser } = c.var.authSession;
       const { interval } = c.req.valid("json");
       if (!secret) {
@@ -893,7 +893,7 @@ export const stripeRouter = new Hono<AppEnv>()
     }
   )
   .get("/pro/subscription", requireAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     const [existing] = await db
       .select({
@@ -920,7 +920,7 @@ export const stripeRouter = new Hono<AppEnv>()
   })
   .post("/pro/portal", requireAuth, requireVerifiedAuth, async (c) => {
     const secret = c.env.STRIPE_SECRET_KEY;
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     if (!secret) {
       return c.json(
@@ -981,7 +981,7 @@ export const stripeRouter = new Hono<AppEnv>()
     requireVerifiedAuth,
     async (c) => {
       const secret = c.env.STRIPE_SECRET_KEY;
-      const db = createDb(c.env.DB);
+      const db = createDb(c.env.HYPERDRIVE.connectionString);
       const { user: authUser } = c.var.authSession;
       const jobId = c.req.param("jobId");
       if (!secret) {
@@ -1081,7 +1081,7 @@ export const stripeRouter = new Hono<AppEnv>()
     requireVerifiedAuth,
     async (c) => {
       const secret = c.env.STRIPE_SECRET_KEY;
-      const db = createDb(c.env.DB);
+      const db = createDb(c.env.HYPERDRIVE.connectionString);
       const { user: authUser } = c.var.authSession;
       if (!secret) {
         return c.json(
@@ -1203,7 +1203,7 @@ export const stripeRouter = new Hono<AppEnv>()
       );
     }
 
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const [inserted] = await db
       .insert(webhookEvent)
       .values({

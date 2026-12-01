@@ -31,7 +31,7 @@ describe("Expo push sender", () => {
     );
 
     const result = await sendPushNotifications(
-      createDb(env.DB),
+      createDb(env.HYPERDRIVE.connectionString),
       { EXPO_ACCESS_TOKEN: "expo-token" },
       [{ body: "Court 2 is ready", title: "Match ready", userId }]
     );
@@ -67,9 +67,11 @@ describe("Expo push sender", () => {
       })
     );
 
-    const result = await sendPushNotifications(createDb(env.DB), {}, [
-      { body: "Score confirmed", title: "Score confirmed", userId },
-    ]);
+    const result = await sendPushNotifications(
+      createDb(env.HYPERDRIVE.connectionString),
+      {},
+      [{ body: "Score confirmed", title: "Score confirmed", userId }]
+    );
 
     expect(result).toEqual({ failed: 1, sent: 0, skipped: 0 });
     const row = await env.DB.prepare(
