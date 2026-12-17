@@ -16,6 +16,7 @@ export interface MatchPlayer {
 export interface BackendMatchRow {
   match: {
     courtLabel?: string | null;
+    createdAt?: string | null;
     id: string;
     playerOneScore?: number | null;
     playerOneUserId?: string | null;
@@ -27,6 +28,8 @@ export interface BackendMatchRow {
   };
   playerOne?: MatchPlayer | null;
   playerTwo?: MatchPlayer | null;
+  /** Client-only: game-by-game detail sent with the score (e.g. Best-of-3). */
+  scoreNote?: string;
   $synced?: boolean;
 }
 
@@ -45,6 +48,7 @@ function createMatchCollection(qc: QueryClient, eventId: string) {
         await readApiJson(
           apiClient.api.v1.events[":id"].matches[":matchId"].scores.$post({
             json: {
+              ...(item.scoreNote ? { note: item.scoreNote } : {}),
               playerOneScore: item.match.playerOneScore ?? 0,
               playerTwoScore: item.match.playerTwoScore ?? 0,
               winnerUserId: item.match.winnerUserId ?? "",

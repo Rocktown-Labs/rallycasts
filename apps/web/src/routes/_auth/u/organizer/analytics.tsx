@@ -42,7 +42,7 @@ const buildStatTiles = (
   {
     icon: <Wallet className="size-5" />,
     label: "Entry revenue",
-    trend: "net of cancellations",
+    trend: `${totals.paidRegistrations} paid registrations`,
     value: formatDollars(totals.revenueCents),
   },
   {
@@ -219,11 +219,7 @@ const OrganizerAnalyticsPage = () => {
                             {record.registrations.checkedIn}
                           </td>
                           <td className="py-2">
-                            {formatDollars(
-                              (record.registrations.registered -
-                                record.registrations.cancelled) *
-                                record.entryFeeCents
-                            )}
+                            {formatDollars(record.registrations.revenueCents)}
                           </td>
                           <td className="text-muted-foreground py-2 text-xs">
                             {record.capacity

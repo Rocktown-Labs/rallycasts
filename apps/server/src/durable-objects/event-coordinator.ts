@@ -9,6 +9,7 @@ import {
 import { DurableObject } from "cloudflare:workers";
 import { and, asc, eq, ne, sql } from "drizzle-orm";
 
+import { planSingleEliminationAdvancement } from "../lib/bracket";
 import { enqueueEventActivity } from "../lib/event-activity";
 import type { EventActivityMessage } from "../lib/event-activity";
 import { createId } from "../lib/ids";
@@ -49,143 +50,97 @@ const runBackground = async (promise: Promise<unknown>) => {
   }
 };
 
-const updateExistingBracketMatches = async (
+const markEventCompleted = async (
+  db: ReturnType<typeof createDb>,
+  eventId: string
+) => {
+  await db
+    .update(event)
+    .set({ status: "completed", updatedAt: new Date() })
+    .where(and(eq(event.id, eventId), ne(event.status, "completed")));
+};
+
+/**
+ * Advances the bracket after any confirmed result. Single elimination moves
+ * the winner into the next-round slot immediately (no waiting for the rest
+ * of the round); round robin completes the event once every match is played.
+ */
+const advanceBracket = async (
   db: ReturnType<typeof createDb>,
   env: EventCoordinatorEnv,
-  eventId: string,
-  existingNextMatches: (typeof eventMatch.$inferSelect)[],
-  winners: string[]
+  record: typeof event.$inferSelect
 ) => {
-  for (let index = 0; index < winners.length; index += 2) {
-    const targetMatch = existingNextMatches[Math.floor(index / 2)];
-    if (!targetMatch) {
-      continue;
+  const matches = await db
+    .select()
+    .from(eventMatch)
+    .where(eq(eventMatch.eventId, record.id))
+    .orderBy(asc(eventMatch.round), asc(eventMatch.createdAt));
+
+  if (record.bracketType === "round_robin") {
+    const active = matches.filter((match) => match.status !== "cancelled");
+    if (
+      active.length > 0 &&
+      active.every((match) => match.status === "completed")
+    ) {
+      await markEventCompleted(db, record.id);
     }
-    const playerOneUserId = winners[index];
-    const playerTwoUserId = winners[index + 1];
+    return;
+  }
+
+  const plan = planSingleEliminationAdvancement(matches);
+  const courtLabels = JSON.parse(record.courtLabelsJson ?? "[]") as string[];
+  const readyMatchIds = [...plan.readyMatchIds];
+
+  for (const update of plan.updates) {
     // oxlint-disable-next-line eslint/no-await-in-loop -- bracket advancement updates matches in order
     await db
       .update(eventMatch)
       .set({
-        playerOneUserId: playerOneUserId ?? targetMatch.playerOneUserId,
-        playerTwoUserId: playerTwoUserId ?? targetMatch.playerTwoUserId,
-        status: playerTwoUserId ? "scheduled" : targetMatch.status,
+        playerOneUserId: update.playerOneUserId,
+        playerTwoUserId: update.playerTwoUserId,
         updatedAt: new Date(),
-        winnerUserId: playerTwoUserId ? undefined : playerOneUserId,
       })
-      .where(eq(eventMatch.id, targetMatch.id));
-
-    if (playerOneUserId && playerTwoUserId) {
-      runBackground(
-        enqueueEventActivity(env.EVENT_ACTIVITY_QUEUE, {
-          eventId,
-          matchId: targetMatch.id,
-          type: "event.match.assigned",
-        })
+      .where(
+        and(eq(eventMatch.id, update.id), eq(eventMatch.status, "scheduled"))
       );
-    }
   }
-};
 
-const createNewBracketMatches = async (
-  db: ReturnType<typeof createDb>,
-  env: EventCoordinatorEnv,
-  record: typeof event.$inferSelect,
-  nextRound: number,
-  winners: string[]
-) => {
-  const courtLabels = JSON.parse(record.courtLabelsJson ?? "[]") as string[];
-  const nextMatches: (typeof eventMatch.$inferInsert)[] = [];
-  for (let index = 0; index < winners.length; index += 2) {
-    const playerOneUserId = winners[index];
-    if (!playerOneUserId) {
-      continue;
-    }
-    const playerTwoUserId = winners[index + 1];
-    nextMatches.push({
+  if (plan.creates.length > 0) {
+    const base = Date.now();
+    const created = plan.creates.map((create, index) => ({
       courtLabel:
-        courtLabels[Math.floor(index / 2) % courtLabels.length] ?? undefined,
+        courtLabels.length > 0
+          ? (courtLabels[create.slot % courtLabels.length] ?? null)
+          : null,
+      createdAt: new Date(base + index),
       eventId: record.id,
       id: createId(),
-      playerOneUserId,
-      playerTwoUserId,
-      round: nextRound,
-      status: playerTwoUserId ? "scheduled" : "completed",
-      winnerUserId: playerTwoUserId ? undefined : playerOneUserId,
-    });
+      playerOneUserId: create.playerOneUserId,
+      playerTwoUserId: create.playerTwoUserId,
+      round: create.round,
+      status: "scheduled" as const,
+    }));
+    await db.insert(eventMatch).values(created);
+    for (const match of created) {
+      if (match.playerOneUserId && match.playerTwoUserId) {
+        readyMatchIds.push(match.id);
+      }
+    }
   }
-  if (nextMatches.length === 0) {
-    return;
-  }
-  await db.insert(eventMatch).values(nextMatches);
-  for (const match of nextMatches) {
+
+  for (const matchId of readyMatchIds) {
     runBackground(
       enqueueEventActivity(env.EVENT_ACTIVITY_QUEUE, {
         eventId: record.id,
-        matchId: match.id,
+        matchId,
         type: "event.match.assigned",
       })
     );
   }
-};
 
-const advanceSingleEliminationBracket = async (
-  db: ReturnType<typeof createDb>,
-  env: EventCoordinatorEnv,
-  record: typeof event.$inferSelect,
-  completedMatch: typeof eventMatch.$inferSelect
-) => {
-  if (record.bracketType !== "single_elimination") {
-    return;
+  if (plan.championUserId) {
+    await markEventCompleted(db, record.id);
   }
-  const roundMatches = await db
-    .select()
-    .from(eventMatch)
-    .where(
-      and(
-        eq(eventMatch.eventId, record.id),
-        eq(eventMatch.round, completedMatch.round)
-      )
-    )
-    .orderBy(asc(eventMatch.createdAt));
-  if (
-    roundMatches.some(
-      (match) => match.status !== "completed" || !match.winnerUserId
-    )
-  ) {
-    return;
-  }
-  const winners = roundMatches.flatMap((match) =>
-    match.winnerUserId ? [match.winnerUserId] : []
-  );
-  if (winners.length <= 1) {
-    await db
-      .update(event)
-      .set({ status: "completed", updatedAt: new Date() })
-      .where(eq(event.id, record.id));
-    return;
-  }
-  const nextRound = completedMatch.round + 1;
-  const existingNextMatches = await db
-    .select()
-    .from(eventMatch)
-    .where(
-      and(eq(eventMatch.eventId, record.id), eq(eventMatch.round, nextRound))
-    )
-    .orderBy(asc(eventMatch.createdAt));
-
-  if (existingNextMatches.length > 0) {
-    await updateExistingBracketMatches(
-      db,
-      env,
-      record.id,
-      existingNextMatches,
-      winners
-    );
-    return;
-  }
-
-  await createNewBracketMatches(db, env, record, nextRound, winners);
 };
 
 export class EventCoordinator extends DurableObject<EventCoordinatorEnv> {
@@ -340,6 +295,10 @@ export class EventCoordinator extends DurableObject<EventCoordinatorEnv> {
       return { error: "Not allowed to submit this score" as const };
     }
 
+    if (!(match.playerOneUserId && match.playerTwoUserId)) {
+      return { error: "Both players must be set before scoring" as const };
+    }
+
     if (
       input.winnerUserId !== match.playerOneUserId &&
       input.winnerUserId !== match.playerTwoUserId
@@ -375,11 +334,7 @@ export class EventCoordinator extends DurableObject<EventCoordinatorEnv> {
         .update(eventScoreSubmission)
         .set({ status: "confirmed" })
         .where(eq(eventScoreSubmission.id, submission.id));
-      await advanceSingleEliminationBracket(db, this.env, record, {
-        ...match,
-        status: "completed",
-        winnerUserId: input.winnerUserId,
-      });
+      await advanceBracket(db, this.env, record);
       runBackground(
         enqueueEventActivity(this.env.EVENT_ACTIVITY_QUEUE, {
           eventId: input.eventId,
@@ -422,13 +377,7 @@ export class EventCoordinator extends DurableObject<EventCoordinatorEnv> {
           winnerUserId: input.winnerUserId,
         })
         .where(eq(eventMatch.id, input.matchId));
-      if (record) {
-        await advanceSingleEliminationBracket(db, this.env, record, {
-          ...match,
-          status: "completed",
-          winnerUserId: input.winnerUserId,
-        });
-      }
+      await advanceBracket(db, this.env, record);
       runBackground(
         enqueueEventActivity(this.env.EVENT_ACTIVITY_QUEUE, {
           eventId: input.eventId,

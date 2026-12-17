@@ -8,7 +8,6 @@ import {
   CalendarClock,
   Check,
   Copy,
-  Eye,
   ListChecks,
   Lock,
   Pencil,
@@ -25,6 +24,7 @@ import { toast } from "sonner";
 
 import { fromLocalInputValue, toLocalInputValue } from "@/lib/datetime";
 import {
+  useAddWalkInPlayer,
   useEventBracket,
   useEventPlayers,
   useGenerateEventBracket,
@@ -60,6 +60,7 @@ interface Registration {
   registration: {
     createdAt: string;
     id: string;
+    paymentStatus?: string | null;
     seed: number | null;
     status: RegistrationStatus;
   };
@@ -191,7 +192,15 @@ function ManageConsole({ event }: { event: EventData }) {
       checkedIn,
       fillPercent,
       filled,
-      revenueCents: (checkedIn + registered) * event.entryFeeCents,
+      // Only collected entry fees count; demo seed players never do.
+      revenueCents:
+        players.filter(
+          ({ player, registration }) =>
+            "paymentStatus" in registration &&
+            registration.paymentStatus === "paid" &&
+            !player.id.startsWith("demo-") &&
+            registration.status !== "cancelled"
+        ).length * event.entryFeeCents,
       total: players.length,
       waitlisted,
     };
@@ -279,11 +288,6 @@ function ManageConsole({ event }: { event: EventData }) {
           ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Link params={{ id: event.id }} to="/events/$id/preview">
-            <Button size="sm" variant="outline">
-              <Eye data-icon="inline-start" /> Preview
-            </Button>
-          </Link>
           {event.status === "draft" ? (
             <Button
               disabled={!canPublish || updateEvent.isPending}
@@ -371,7 +375,7 @@ function ManageConsole({ event }: { event: EventData }) {
         <StatTile
           hint={
             event.entryFeeCents > 0
-              ? "Confirmed spots × entry fee"
+              ? "Paid entries × entry fee"
               : "No entry fee"
           }
           label="Entry revenue"
@@ -401,6 +405,8 @@ function ManageConsole({ event }: { event: EventData }) {
               Public player view
             </Link>
           </div>
+
+          <WalkInForm eventId={eventId} />
 
           {playersLoading ? (
             <div className="bg-muted h-40 animate-pulse rounded-lg" />
@@ -576,7 +582,7 @@ function ManageConsole({ event }: { event: EventData }) {
         <ConfirmDialog
           busy={registrationUpdate.isPending}
           confirmLabel="Remove player"
-          description="The player is removed from the event. If they paid, handle the refund with them directly — removing them here does not trigger a refund."
+          description="The player is removed from the event. Paid entries are not refunded from here; players cancel paid spots from the event page, which refunds them through Stripe."
           onClose={() => setConfirm(null)}
           onConfirm={() => {
             registrationUpdate.mutate(
@@ -611,6 +617,55 @@ function ManageConsole({ event }: { event: EventData }) {
         />
       ) : null}
     </div>
+  );
+}
+
+function WalkInForm({ eventId }: { eventId: string }) {
+  const addWalkIn = useAddWalkInPlayer(eventId);
+  const [value, setValue] = useState("");
+
+  const handleSubmit = (formEvent: FormEvent<HTMLFormElement>) => {
+    formEvent.preventDefault();
+    const trimmed = value.trim();
+    if (!trimmed) {
+      return;
+    }
+    const json = trimmed.startsWith("@")
+      ? { username: trimmed }
+      : { name: trimmed, username: trimmed };
+    addWalkIn.mutate(json, {
+      onError: (error) => toast.error(error.message),
+      onSuccess: (result) => {
+        toast.success(`${result.player.name} added and checked in`);
+        setValue("");
+      },
+    });
+  };
+
+  return (
+    <form
+      className="bg-muted/30 mb-4 flex flex-wrap items-end gap-2 rounded-lg border p-3"
+      onSubmit={handleSubmit}
+    >
+      <div className="min-w-[220px] flex-1 space-y-1">
+        <Label className="text-xs" htmlFor="walk-in-player">
+          Add walk-in player
+        </Label>
+        <Input
+          id="walk-in-player"
+          onChange={(changeEvent) => setValue(changeEvent.target.value)}
+          placeholder="@username or full name"
+          value={value}
+        />
+      </div>
+      <Button
+        disabled={!value.trim() || addWalkIn.isPending}
+        size="sm"
+        type="submit"
+      >
+        <Users data-icon="inline-start" /> Add &amp; check in
+      </Button>
+    </form>
   );
 }
 

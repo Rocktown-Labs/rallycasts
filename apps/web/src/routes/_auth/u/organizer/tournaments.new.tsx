@@ -3,15 +3,16 @@ import { Card, CardContent } from "@rallycaststv/ui/components/card";
 import { Input } from "@rallycaststv/ui/components/input";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { Plus, Sparkles } from "lucide-react";
+import { FileText, Plus, Sparkles } from "lucide-react";
 import type { FormEvent } from "react";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { PlaceSearchPicker } from "@/components/places/place-search-picker";
 import type { SelectedPlace } from "@/components/places/place-search-picker";
 import { apiClient } from "@/lib/api-client";
-import { useProfile } from "@/lib/hooks";
+import { toLocalInputValue } from "@/lib/datetime";
+import { useMyOrganizations, useProfile } from "@/lib/hooks";
 import { readApiJson } from "@/lib/hooks/api";
 
 export const Route = createFileRoute("/_auth/u/organizer/tournaments/new")({
@@ -41,6 +42,29 @@ const eventTypeChoices = [
   },
 ];
 
+const bracketChoices = [
+  {
+    description:
+      "Seeded knockout. Top seeds get byes; lose once and you're out.",
+    label: "Single elimination",
+    value: "single_elimination" as const,
+  },
+  {
+    description: "Everyone plays everyone once; standings decide the winner.",
+    label: "Round robin",
+    value: "round_robin" as const,
+  },
+];
+
+/** Next Saturday at 9:00 local time, always at least a day out. */
+const defaultStartDate = (now: Date) => {
+  const start = new Date(now);
+  start.setHours(9, 0, 0, 0);
+  const daysUntilSaturday = (6 - start.getDay() + 7) % 7 || 7;
+  start.setDate(start.getDate() + daysUntilSaturday);
+  return start;
+};
+
 const NewTournamentPage = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -51,7 +75,35 @@ const NewTournamentPage = () => {
   const [eventType, setEventType] = useState<
     "clinic" | "league" | "open_play" | "tournament"
   >("tournament");
+  const [bracketType, setBracketType] = useState<
+    "round_robin" | "single_elimination"
+  >("single_elimination");
   const [startsAt, setStartsAt] = useState("");
+  const [minStartsAt, setMinStartsAt] = useState<string | undefined>();
+  const [organizationId, setOrganizationId] = useState("");
+  const [saveMode, setSaveMode] = useState<"draft" | "published">("published");
+  // Clock reads stay out of render (react purity lint): default the start
+  // to an upcoming Saturday morning once mounted, never a past date.
+  useEffect(() => {
+    const now = new Date();
+    setMinStartsAt(toLocalInputValue(now.toISOString()));
+    setStartsAt(
+      (current) =>
+        current || toLocalInputValue(defaultStartDate(now).toISOString())
+    );
+  }, []);
+  const { data: orgsData } = useMyOrganizations();
+  // Only owners and admins can host for an organization; editors cannot.
+  const hostableOrganizations = useMemo(
+    () =>
+      (orgsData?.organizations ?? []).filter(
+        (membership) => membership.role !== "editor"
+      ),
+    [orgsData?.organizations]
+  );
+  const canHostPersonally = Boolean(
+    myProfile?.profile?.isOrganizer || isPlatformAdmin
+  );
   const [endsAt, setEndsAt] = useState("");
   const [capacity, setCapacity] = useState("16");
   const [entryFee, setEntryFee] = useState("0");
@@ -64,11 +116,11 @@ const NewTournamentPage = () => {
   const [seedPlayerCount, setSeedPlayerCount] = useState("8");
 
   const createTournament = useMutation({
-    mutationFn: () =>
+    mutationFn: (status: "draft" | "published") =>
       readApiJson(
         apiClient.api.v1.events.$post({
           json: {
-            bracketType: "single_elimination",
+            bracketType,
             capacity: Number(capacity),
             courtLabels: courts
               .split(",")
@@ -79,8 +131,9 @@ const NewTournamentPage = () => {
             eventType,
             googlePlaceId: selectedPlace?.placeId,
             name,
+            organizationId: organizationId || undefined,
             startsAt: new Date(startsAt).toISOString(),
-            status: "published",
+            status,
           },
         })
       ),
@@ -89,7 +142,7 @@ const NewTournamentPage = () => {
         error instanceof Error ? error.message : "Could not publish the event."
       );
     },
-    onSuccess: async (result) => {
+    onSuccess: async (result, status) => {
       setName("");
       setLocationQuery("");
       setSelectedPlace(null);
@@ -97,6 +150,15 @@ const NewTournamentPage = () => {
       await queryClient.invalidateQueries({
         queryKey: ["organizer-analytics"],
       });
+
+      if (status === "draft") {
+        toast.success("Draft saved. Publish it from the manage console.");
+        await navigate({
+          params: { id: result.event.id },
+          to: "/events/$id/manage",
+        });
+        return;
+      }
 
       if (seedWithDemo && isPlatformAdmin) {
         try {
@@ -137,11 +199,20 @@ const NewTournamentPage = () => {
       toast.error("Pick when the event starts.");
       return;
     }
-    if (!selectedPlace) {
+    if (minStartsAt && startsAt < minStartsAt) {
+      toast.error("Pick a start time in the future.");
+      return;
+    }
+    if (!(organizationId || canHostPersonally)) {
+      toast.error("Choose the organization hosting this event.");
+      return;
+    }
+    // Drafts can be saved before the venue is known; publishing needs it.
+    if (saveMode === "published" && !selectedPlace) {
       toast.error("Search and select a location.");
       return;
     }
-    createTournament.mutate();
+    createTournament.mutate(saveMode);
   };
 
   return (
@@ -153,7 +224,7 @@ const NewTournamentPage = () => {
         <h1 className="mt-1 text-3xl font-bold">Host an event</h1>
         <p className="text-muted-foreground mt-2 text-sm">
           Name it, set when it starts, and pick where it happens. Players can
-          register the moment it is published.
+          register the moment it is published, or save a draft and finish later.
         </p>
       </header>
 
@@ -172,6 +243,35 @@ const NewTournamentPage = () => {
                 value={name}
               />
             </div>
+
+            {hostableOrganizations.length > 0 ? (
+              <div className="grid gap-1.5 text-sm font-semibold">
+                <label className="text-foreground" htmlFor="new-event-org">
+                  Hosted by
+                </label>
+                <select
+                  className="border-input bg-background h-9 rounded-lg border px-3 text-sm font-normal"
+                  id="new-event-org"
+                  onChange={(changeEvent) =>
+                    setOrganizationId(changeEvent.target.value)
+                  }
+                  value={organizationId}
+                >
+                  {canHostPersonally ? (
+                    <option value="">Just me (personal event)</option>
+                  ) : (
+                    <option disabled value="">
+                      Choose an organization
+                    </option>
+                  )}
+                  {hostableOrganizations.map(({ organization }) => (
+                    <option key={organization.id} value={organization.id}>
+                      {organization.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
 
             <div className="grid gap-1.5 text-sm font-semibold">
               <span className="text-foreground">Location</span>
@@ -192,6 +292,7 @@ const NewTournamentPage = () => {
               <Input
                 className="rounded-lg font-normal"
                 id="new-event-starts"
+                min={minStartsAt}
                 onChange={(changeEvent) =>
                   setStartsAt(changeEvent.target.value)
                 }
@@ -207,6 +308,7 @@ const NewTournamentPage = () => {
               <Input
                 className="rounded-lg font-normal"
                 id="new-event-ends"
+                min={startsAt || minStartsAt}
                 onChange={(changeEvent) => setEndsAt(changeEvent.target.value)}
                 type="datetime-local"
                 value={endsAt}
@@ -246,6 +348,34 @@ const NewTournamentPage = () => {
                 ))}
               </div>
             </div>
+
+            {eventType === "tournament" ? (
+              <div className="grid gap-1.5 text-sm font-semibold">
+                <span className="text-foreground">Bracket format</span>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {bracketChoices.map((choice) => (
+                    <button
+                      aria-pressed={bracketType === choice.value}
+                      className={`cursor-pointer rounded-lg border p-3 text-left transition-colors ${
+                        bracketType === choice.value
+                          ? "border-primary bg-primary/10"
+                          : "border-border bg-muted/10 hover:border-primary/40"
+                      }`}
+                      key={choice.value}
+                      onClick={() => setBracketType(choice.value)}
+                      type="button"
+                    >
+                      <span className="text-foreground block text-sm font-bold">
+                        {choice.label}
+                      </span>
+                      <span className="text-muted-foreground mt-1 block text-xs">
+                        {choice.description}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="grid gap-1.5 text-sm font-semibold">
@@ -333,14 +463,29 @@ const NewTournamentPage = () => {
               </div>
             ) : null}
 
-            <Button
-              className="w-full rounded-lg"
-              disabled={createTournament.isPending}
-              type="submit"
-            >
-              <Plus className="size-4" />
-              Publish event
-            </Button>
+            <div className="grid gap-2 sm:grid-cols-[1fr_2fr]">
+              <Button
+                className="rounded-lg"
+                disabled={createTournament.isPending}
+                // Drafts may skip the location, so skip native validation.
+                formNoValidate
+                onClick={() => setSaveMode("draft")}
+                type="submit"
+                variant="outline"
+              >
+                <FileText className="size-4" />
+                Save as draft
+              </Button>
+              <Button
+                className="rounded-lg"
+                disabled={createTournament.isPending}
+                onClick={() => setSaveMode("published")}
+                type="submit"
+              >
+                <Plus className="size-4" />
+                Publish event
+              </Button>
+            </div>
           </form>
         </CardContent>
       </Card>

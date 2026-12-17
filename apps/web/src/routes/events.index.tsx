@@ -1,6 +1,5 @@
 /* eslint-disable complexity */
 import { Button } from "@rallycaststv/ui/components/button";
-import { Input } from "@rallycaststv/ui/components/input";
 import { cn } from "@rallycaststv/ui/lib/utils";
 import { Link, createFileRoute, useSearch } from "@tanstack/react-router";
 import {
@@ -9,7 +8,6 @@ import {
   BadgeCheck,
   Building2,
   Plus,
-  XCircle,
   Calendar,
   MapPin,
 } from "lucide-react";
@@ -17,14 +15,9 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 
-import { PlaceSearchPicker } from "@/components/places/place-search-picker";
-import type { SelectedPlace } from "@/components/places/place-search-picker";
 import { EmptyState, EventCard } from "@/components/rally/cards";
-import { authClient } from "@/lib/auth-client";
 import {
-  useCreateEvent,
   useEvents,
-  useMyOrganizations,
   useOrganizations,
   useProfile,
   useUpdateProfile,
@@ -172,14 +165,9 @@ function LocalOrganizersSection({
 }
 
 function EventsPage() {
-  const { data: session } = authClient.useSession();
   const { data: eventsData, isLoading: eventsLoading } = useEvents();
   const { data: profileData } = useProfile();
   const updateProfileMutation = useUpdateProfile();
-  const createEventMutation = useCreateEvent();
-  const { data: organizationsData } = useMyOrganizations(
-    Boolean(session?.user)
-  );
   const { data: publicOrganizationsData } = useOrganizations();
   const { location } = useGeolocation();
 
@@ -197,25 +185,11 @@ function EventsPage() {
       ? (search.section as "near-you" | "state" | "global")
       : null;
 
-  const [showCreateModal, setShowCreateModal] = useState(false);
   const [viewAllSection, setViewAllSection] = useState<
     "near-you" | "state" | "global" | null
   >(initialSection);
 
-  // Form states for creating an event
-  const [eventName, setEventName] = useState("");
-  const [eventType, setEventType] = useState("tournament");
-  const [startsAt, setStartsAt] = useState("2026-06-20T15:00");
-  const [capacity, setCapacity] = useState("96");
-  const [description, setDescription] = useState("");
-  const [selectedOrganizationId, setSelectedOrganizationId] = useState("");
-  const [locationQuery, setLocationQuery] = useState("");
-  const [selectedPlace, setSelectedPlace] = useState<SelectedPlace | null>(
-    null
-  );
-
   const allEvents = eventsData?.events ?? [];
-  const myOrganizations = organizationsData?.organizations ?? [];
   const publicOrganizations = publicOrganizationsData?.organizations ?? [];
 
   const parsedEvents = allEvents.map((event) => ({
@@ -242,52 +216,6 @@ function EventsPage() {
       toast.success("Congratulations! You are now an Organizer.");
     } catch {
       toast.error("Failed to upgrade account. Please try again.");
-    }
-  };
-
-  const handleCreateEvent = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!eventName.trim()) {
-      toast.error("Event name is required.");
-      return;
-    }
-    if (!selectedPlace) {
-      toast.error("Select a validated location before publishing.");
-      return;
-    }
-
-    try {
-      await createEventMutation.mutateAsync({
-        capacity: Math.trunc(Number(capacity)) || 64,
-        description: description.trim() || undefined,
-        eventType: eventType as
-          | "clinic"
-          | "league"
-          | "open_play"
-          | "tournament",
-        googlePlaceId: selectedPlace.placeId,
-        name: eventName,
-        organizationId: selectedOrganizationId || undefined,
-        startsAt: new Date(startsAt).toISOString(),
-        status: "published",
-      });
-
-      setShowCreateModal(false);
-      setEventName("");
-      setEventType("tournament");
-      setCapacity("96");
-      setDescription("");
-      setSelectedOrganizationId("");
-      setLocationQuery("");
-      setSelectedPlace(null);
-
-      toast.success(
-        isPlatformAdmin
-          ? `Published RallyCasts-hosted event: ${eventName}.`
-          : `Successfully published event: ${eventName}!`
-      );
-    } catch {
-      toast.error("Failed to publish event. Please try again.");
     }
   };
 
@@ -538,12 +466,13 @@ function EventsPage() {
 
             <div className="w-full shrink-0 md:w-auto">
               {isOrganizer ? (
-                <Button
-                  onClick={() => setShowCreateModal(true)}
-                  className="flex w-full cursor-pointer items-center gap-1.5 rounded-lg px-5 py-5 text-xs font-semibold md:w-auto"
-                >
-                  <Plus className="size-4" /> Create New Event
-                </Button>
+                // The legacy inline modal is retired: every event is created
+                // through the full organizer flow (format, draft, org picker).
+                <Link to="/u/organizer/tournaments/new">
+                  <Button className="flex w-full cursor-pointer items-center gap-1.5 rounded-lg px-5 py-5 text-xs font-semibold md:w-auto">
+                    <Plus className="size-4" /> Host a tournament
+                  </Button>
+                </Link>
               ) : (
                 <Button
                   onClick={handleUpgrade}
@@ -563,173 +492,6 @@ function EventsPage() {
 
       {/* Events dashboard/grid */}
       {renderEventsDashboard()}
-
-      {/* Create Event Modal */}
-      {showCreateModal && (
-        <div className="animate-in fade-in fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm duration-200">
-          <div className="bg-card border-border animate-in slide-in-from-bottom-4 w-full max-w-lg overflow-hidden rounded-xl border shadow-xl duration-300">
-            <div className="border-border flex items-center justify-between border-b p-5">
-              <h2 className="text-base font-bold">Create New Event</h2>
-              <button
-                type="button"
-                onClick={() => setShowCreateModal(false)}
-                className="text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
-              >
-                <XCircle className="size-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateEvent}>
-              <div className="max-h-[65vh] space-y-4 overflow-y-auto p-5">
-                <div className="space-y-1">
-                  <label
-                    htmlFor="eventNameInput"
-                    className="text-muted-foreground text-xs font-semibold"
-                  >
-                    Event Name
-                  </label>
-                  <Input
-                    id="eventNameInput"
-                    placeholder="e.g. Winter Pickleball Extravaganza"
-                    value={eventName}
-                    onChange={(e) => setEventName(e.target.value)}
-                    required
-                    className="rounded-md text-xs"
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-1">
-                    <label
-                      htmlFor="eventTypeSelect"
-                      className="text-muted-foreground block text-xs font-semibold"
-                    >
-                      Event Type
-                    </label>
-                    <select
-                      id="eventTypeSelect"
-                      value={eventType}
-                      onChange={(e) => setEventType(e.target.value)}
-                      className="bg-card border-border focus:ring-primary w-full rounded-md border p-2.5 text-xs focus:ring-1 focus:outline-none"
-                    >
-                      <option value="tournament">Tournament</option>
-                      <option value="open_play">Open Play</option>
-                      <option value="clinic">Clinic</option>
-                      <option value="league">League</option>
-                    </select>
-                  </div>
-
-                  <div className="space-y-1">
-                    <label
-                      htmlFor="organizationSelect"
-                      className="text-muted-foreground block text-xs font-semibold"
-                    >
-                      Host Organization
-                    </label>
-                    <select
-                      id="organizationSelect"
-                      value={selectedOrganizationId}
-                      onChange={(e) =>
-                        setSelectedOrganizationId(e.target.value)
-                      }
-                      className="bg-card border-border focus:ring-primary w-full rounded-md border p-2.5 text-xs focus:ring-1 focus:outline-none"
-                    >
-                      <option value="">My organizer profile</option>
-                      {myOrganizations.map(({ organization }) => (
-                        <option key={organization.id} value={organization.id}>
-                          {organization.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <PlaceSearchPicker
-                  id="eventLocationInput"
-                  onPlaceChange={setSelectedPlace}
-                  onQueryChange={setLocationQuery}
-                  query={locationQuery}
-                  selectedPlace={selectedPlace}
-                />
-
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-1">
-                    <label
-                      htmlFor="startsAtInput"
-                      className="text-muted-foreground text-xs font-semibold"
-                    >
-                      Starts At
-                    </label>
-                    <Input
-                      id="startsAtInput"
-                      type="datetime-local"
-                      value={startsAt}
-                      onChange={(e) => setStartsAt(e.target.value)}
-                      required
-                      className="rounded-md text-xs"
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <label
-                      htmlFor="capacityInput"
-                      className="text-muted-foreground text-xs font-semibold"
-                    >
-                      Capacity (Players)
-                    </label>
-                    <Input
-                      id="capacityInput"
-                      type="number"
-                      value={capacity}
-                      onChange={(e) => setCapacity(e.target.value)}
-                      required
-                      className="rounded-md text-xs"
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <label
-                    htmlFor="descriptionInput"
-                    className="text-muted-foreground text-xs font-semibold"
-                  >
-                    Event Description
-                  </label>
-                  <textarea
-                    id="descriptionInput"
-                    rows={3}
-                    aria-label="Event Description"
-                    placeholder="Provide details about registration costs, schedules, scoring formats, and rules..."
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    className="bg-card border-border focus:ring-primary text-foreground placeholder:text-muted-foreground w-full resize-none rounded-md border p-2.5 text-xs leading-normal focus:ring-1 focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="border-border flex gap-2 border-t p-5">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setShowCreateModal(false)}
-                  className="flex-1 rounded-md text-xs"
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="submit"
-                  disabled={createEventMutation.isPending}
-                  className="flex-1 cursor-pointer rounded-md text-xs font-semibold"
-                >
-                  {createEventMutation.isPending
-                    ? "Publishing..."
-                    : "Publish Event"}
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

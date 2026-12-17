@@ -20,7 +20,9 @@ import { authClient } from "@/lib/auth-client";
 import { getEventMatchesCollection, useLiveQuery } from "@/lib/collections";
 import type { BackendMatchRow } from "@/lib/collections";
 import { demoEnabled } from "@/lib/demo-data";
-import { useTestNotification } from "@/lib/hooks";
+import { useTestNotification, useUpdateMatch } from "@/lib/hooks";
+
+import { useEventContext } from "./events.$id";
 
 export const Route = createFileRoute("/events/$id/matches")({
   component: EventMatchesTab,
@@ -106,6 +108,238 @@ const getDisplayStatus = (
   return status;
 };
 
+/**
+ * Round names counted back from the final: the last round is the Finals,
+ * then Semifinals and Quarterfinals; round robin rounds stay numbered.
+ */
+export const getMatchRoundLabel = (
+  round: number,
+  totalRounds: number,
+  bracketType?: string | null
+) => {
+  if (bracketType === "round_robin" || totalRounds <= 1) {
+    return totalRounds <= 1 && bracketType !== "round_robin"
+      ? "Finals"
+      : `Round ${round}`;
+  }
+  const fromEnd = totalRounds - round;
+  if (fromEnd === 0) {
+    return "Finals";
+  }
+  if (fromEnd === 1) {
+    return "Semifinals";
+  }
+  if (fromEnd === 2) {
+    return "Quarterfinals";
+  }
+  return `Round ${round}`;
+};
+
+/**
+ * A slot is a real bye only when the match was auto-completed with a single
+ * player; any other empty slot is still waiting on an earlier result.
+ */
+export const getMatchSlotNames = (row: BackendMatchRow) => {
+  const isBye =
+    row.match.status === "completed" &&
+    Boolean(row.match.playerOneUserId) !== Boolean(row.match.playerTwoUserId);
+  return {
+    isBye,
+    playerOneName: row.playerOne?.name || "TBD",
+    playerTwoName: row.playerTwo?.name || (isBye ? "Bye" : "TBD"),
+  };
+};
+
+const matchCreatedAt = (row: BackendMatchRow) =>
+  row.match.createdAt ? Date.parse(row.match.createdAt) : 0;
+
+/**
+ * Round order first (Round 1 → … → Finals), then bracket slot order, which
+ * the server encodes in createdAt. The live collection does not keep API order.
+ */
+export const sortMatchRows = (rows: BackendMatchRow[]) =>
+  rows.toSorted(
+    (left, right) =>
+      left.match.round - right.match.round ||
+      matchCreatedAt(left) - matchCreatedAt(right) ||
+      left.match.id.localeCompare(right.match.id)
+  );
+
+function LiveMatchCard({
+  canManage,
+  courts,
+  currentUserId,
+  eventId,
+  isCalling,
+  matchesCollection,
+  onCall,
+  roundLabel,
+  row,
+}: {
+  canManage: boolean;
+  courts: string[];
+  currentUserId?: string;
+  eventId: string;
+  isCalling: boolean;
+  matchesCollection: ReturnType<typeof getEventMatchesCollection>;
+  onCall: (matchId: string) => void;
+  roundLabel: string;
+  row: BackendMatchRow;
+}) {
+  const isUserMatch = Boolean(
+    currentUserId &&
+    (row.match.playerOneUserId === currentUserId ||
+      row.match.playerTwoUserId === currentUserId)
+  );
+  const names = getMatchSlotNames(row);
+  const bothPlayers = Boolean(
+    row.match.playerOneUserId && row.match.playerTwoUserId
+  );
+  const isOpen = row.match.status !== "completed";
+
+  return (
+    <Card
+      className={`overflow-hidden rounded-xl border shadow-sm transition-all ${
+        isUserMatch
+          ? "border-primary/50 bg-primary/[0.02] ring-primary/20 ring-1"
+          : "border-border/50 bg-card"
+      }`}
+    >
+      <CardContent className="space-y-4 p-4">
+        <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
+          <div className="space-y-2">
+            <div className="flex items-center gap-2">
+              <span className="bg-primary/10 text-primary rounded-full px-2 py-0.5 text-[10px] font-bold capitalize">
+                {roundLabel}
+              </span>
+              <span
+                className={`rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wider uppercase ${getMatchStatusClass(
+                  getDisplayStatus(row.match.status)
+                )}`}
+              >
+                {names.isBye ? "bye" : row.match.status}
+              </span>
+              {isUserMatch && (
+                <span className="bg-primary/10 text-primary rounded px-1.5 py-0.5 text-[9px] font-black">
+                  YOUR MATCH
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-3 text-sm font-semibold">
+              <span className="text-foreground font-bold">
+                {names.playerOneName}
+              </span>
+              <span className="text-muted-foreground text-xs font-normal">
+                vs
+              </span>
+              <span
+                className={
+                  row.playerTwo
+                    ? "text-foreground font-bold"
+                    : "text-muted-foreground font-bold"
+                }
+              >
+                {names.playerTwoName}
+              </span>
+            </div>
+          </div>
+
+          <div className="text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
+            {canManage && isOpen ? (
+              <CourtSelect
+                courtLabel={row.match.courtLabel}
+                courts={courts}
+                eventId={eventId}
+                matchId={row.match.id}
+              />
+            ) : (
+              <span className="inline-flex items-center gap-1 font-medium">
+                <MapPin className="size-3.5" />{" "}
+                {row.match.courtLabel ?? "Court TBD"}
+              </span>
+            )}
+            {row.match.playerOneScore !== null &&
+              row.match.playerTwoScore !== null && (
+                <span className="text-foreground inline-flex items-center gap-1 font-bold">
+                  <Trophy className="text-brand-yellow size-3.5" />{" "}
+                  {row.match.playerOneScore}-{row.match.playerTwoScore}
+                </span>
+              )}
+
+            {canManage && bothPlayers && isOpen && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={isCalling}
+                onClick={() => onCall(row.match.id)}
+                className="h-7 gap-1 text-xs"
+                title="Call match to court and notify players"
+              >
+                <Bell className="text-primary size-3" /> Call Court
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {currentUserId && bothPlayers && (canManage || isUserMatch) && (
+          <ScoreSubmitForm
+            key={`${row.match.id}-${row.match.status}`}
+            matchesCollection={matchesCollection}
+            row={row}
+          />
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function CourtSelect({
+  courtLabel,
+  courts,
+  eventId,
+  matchId,
+}: {
+  courtLabel?: string | null;
+  courts: string[];
+  eventId: string;
+  matchId: string;
+}) {
+  const updateMatch = useUpdateMatch(eventId, matchId);
+  const options =
+    courtLabel && !courts.includes(courtLabel)
+      ? [courtLabel, ...courts]
+      : courts;
+  return (
+    <label className="inline-flex items-center gap-1 font-medium">
+      <MapPin className="size-3.5" />
+      <span className="sr-only">Court</span>
+      <select
+        aria-label="Reassign court"
+        className="border-border bg-background h-7 rounded-md border px-1.5 text-xs font-medium"
+        disabled={updateMatch.isPending}
+        onChange={async (event) => {
+          try {
+            await updateMatch.mutateAsync({ courtLabel: event.target.value });
+            toast.success(`Moved to ${event.target.value}`);
+          } catch (error) {
+            toast.error(
+              error instanceof Error ? error.message : "Could not move court"
+            );
+          }
+        }}
+        value={courtLabel ?? ""}
+      >
+        {courtLabel ? null : <option value="">Court TBD</option>}
+        {options.map((court) => (
+          <option key={court} value={court}>
+            {court}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 function PresetButtons({
   p1Id,
   p2Id,
@@ -161,7 +395,8 @@ const updateMatchScore = (
   playerOneScore: number,
   playerTwoScore: number,
   winnerUserId: string,
-  successMessage = "Score confirmed and match advanced."
+  successMessage = "Score confirmed and match advanced.",
+  scoreNote?: string
 ) => {
   try {
     matchesCollection.update(matchId, (draft) => {
@@ -169,6 +404,7 @@ const updateMatchScore = (
       draft.match.playerTwoScore = playerTwoScore;
       draft.match.winnerUserId = winnerUserId;
       draft.match.status = "completed";
+      draft.scoreNote = scoreNote;
     });
     toast.success(successMessage);
   } catch {
@@ -235,6 +471,105 @@ function ScoreInputs({
   );
 }
 
+interface GameScore {
+  one: string;
+  two: string;
+}
+
+/**
+ * Best-of-3 entry: game scores per game; the match score stored is games won
+ * (e.g. 2–1) and the game-by-game line travels as the submission note.
+ */
+export const summarizeBestOfThree = (games: GameScore[]) => {
+  let oneWins = 0;
+  let twoWins = 0;
+  const played: string[] = [];
+  for (const game of games) {
+    if (game.one === "" || game.two === "") {
+      continue;
+    }
+    const one = Math.trunc(Number(game.one));
+    const two = Math.trunc(Number(game.two));
+    if (Number.isNaN(one) || Number.isNaN(two) || one === two) {
+      return null;
+    }
+    if (one > two) {
+      oneWins += 1;
+    } else {
+      twoWins += 1;
+    }
+    played.push(`${one}-${two}`);
+  }
+  if (Math.max(oneWins, twoWins) !== 2) {
+    return null;
+  }
+  return {
+    note: `Best of 3: ${played.join(", ")}`,
+    oneWins,
+    twoWins,
+    winner: oneWins > twoWins ? ("one" as const) : ("two" as const),
+  };
+};
+
+function BestOfThreeInputs({
+  onSubmit,
+  p1Name,
+  p2Name,
+}: {
+  onSubmit: (games: GameScore[]) => void;
+  p1Name: string;
+  p2Name: string;
+}) {
+  const [games, setGames] = useState<GameScore[]>([
+    { one: "", two: "" },
+    { one: "", two: "" },
+    { one: "", two: "" },
+  ]);
+  const setGame = (index: number, side: keyof GameScore, value: string) =>
+    setGames((current) =>
+      current.map((game, gameIndex) =>
+        gameIndex === index ? { ...game, [side]: value } : game
+      )
+    );
+  return (
+    <form
+      className="flex flex-wrap items-end gap-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSubmit(games);
+      }}
+    >
+      {games.map((game, index) => (
+        <div className="flex items-center gap-1" key={`game-${index + 1}`}>
+          <span className="text-muted-foreground text-[10px] font-bold uppercase">
+            G{index + 1}
+          </span>
+          <Input
+            aria-label={`Game ${index + 1} ${p1Name} score`}
+            className="h-8 w-12 font-mono text-xs"
+            inputMode="numeric"
+            onChange={(event) => setGame(index, "one", event.target.value)}
+            placeholder="0"
+            value={game.one}
+          />
+          <span className="text-muted-foreground text-xs">–</span>
+          <Input
+            aria-label={`Game ${index + 1} ${p2Name} score`}
+            className="h-8 w-12 font-mono text-xs"
+            inputMode="numeric"
+            onChange={(event) => setGame(index, "two", event.target.value)}
+            placeholder="0"
+            value={game.two}
+          />
+        </div>
+      ))}
+      <Button className="h-8 rounded-md text-xs font-bold" type="submit">
+        Submit match
+      </Button>
+    </form>
+  );
+}
+
 function ScoreSubmitForm({
   matchesCollection,
   row,
@@ -242,9 +577,12 @@ function ScoreSubmitForm({
   matchesCollection: ReturnType<typeof getEventMatchesCollection>;
   row: BackendMatchRow;
 }) {
-  const { match, playerOne, playerTwo } = row;
-  const p1Name = playerOne?.name || "Player 1";
-  const p2Name = playerTwo?.name || "Player 2";
+  const { match } = row;
+  const { playerOneName: p1Name, playerTwoName: p2Name } =
+    getMatchSlotNames(row);
+  const [format, setFormat] = useState<"best_of_3" | "single_game">(
+    "single_game"
+  );
   const p1UserId = match.playerOneUserId || "";
   const p2UserId = match.playerTwoUserId || "";
 
@@ -299,29 +637,80 @@ function ScoreSubmitForm({
     );
   };
 
+  const submitBestOfThree = (games: GameScore[]) => {
+    const summary = summarizeBestOfThree(games);
+    if (!summary) {
+      toast.error("Enter game scores until one player wins two games.");
+      return;
+    }
+    const winner = summary.winner === "one" ? p1UserId : p2UserId;
+    updateMatchScore(
+      matchesCollection,
+      match.id,
+      summary.oneWins,
+      summary.twoWins,
+      winner,
+      `Match ${summary.oneWins}–${summary.twoWins} confirmed and advanced.`,
+      summary.note
+    );
+  };
+
   return (
     <div className="border-border/40 space-y-3 border-t pt-2">
-      <PresetButtons
-        p1Id={match.playerOneUserId}
-        p2Id={match.playerTwoUserId}
-        p1Name={p1Name.split(" ")[0] || "P1"}
-        p2Name={p2Name.split(" ")[0] || "P2"}
-        onSelect={applyPreset}
-      />
+      <div className="bg-muted/40 inline-flex rounded-lg border p-0.5 text-[11px] font-medium">
+        {(
+          [
+            ["single_game", "Single game"],
+            ["best_of_3", "Best of 3"],
+          ] as const
+        ).map(([value, label]) => (
+          <button
+            aria-pressed={format === value}
+            className={`rounded-md px-2.5 py-0.5 transition-all ${
+              format === value
+                ? "bg-primary text-primary-foreground font-bold"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+            key={value}
+            onClick={() => setFormat(value)}
+            type="button"
+          >
+            {label}
+          </button>
+        ))}
+      </div>
 
-      <ScoreInputs
-        playerOneScore={playerOneScore}
-        playerTwoScore={playerTwoScore}
-        winnerUserId={winnerUserId}
-        p1UserId={p1UserId}
-        p2UserId={p2UserId}
-        p1Name={p1Name}
-        p2Name={p2Name}
-        onP1ScoreChange={setPlayerOneScore}
-        onP2ScoreChange={setPlayerTwoScore}
-        onWinnerChange={setWinnerUserId}
-        onSubmit={handleSubmit}
-      />
+      {format === "best_of_3" ? (
+        <BestOfThreeInputs
+          onSubmit={submitBestOfThree}
+          p1Name={p1Name}
+          p2Name={p2Name}
+        />
+      ) : (
+        <>
+          <PresetButtons
+            p1Id={match.playerOneUserId}
+            p2Id={match.playerTwoUserId}
+            p1Name={p1Name.split(" ")[0] || "P1"}
+            p2Name={p2Name.split(" ")[0] || "P2"}
+            onSelect={applyPreset}
+          />
+
+          <ScoreInputs
+            playerOneScore={playerOneScore}
+            playerTwoScore={playerTwoScore}
+            winnerUserId={winnerUserId}
+            p1UserId={p1UserId}
+            p2UserId={p2UserId}
+            p1Name={p1Name}
+            p2Name={p2Name}
+            onP1ScoreChange={setPlayerOneScore}
+            onP2ScoreChange={setPlayerTwoScore}
+            onWinnerChange={setWinnerUserId}
+            onSubmit={handleSubmit}
+          />
+        </>
+      )}
     </div>
   );
 }
@@ -331,6 +720,17 @@ function EventMatchesTab() {
   const { data: session } = authClient.useSession();
   const queryClient = useQueryClient();
   const testNotification = useTestNotification(id);
+  const { canManageEvent, event } = useEventContext();
+  const courts = useMemo(() => {
+    try {
+      const parsed = JSON.parse(event.courtLabelsJson ?? "[]") as unknown;
+      return Array.isArray(parsed)
+        ? parsed.filter((court): court is string => typeof court === "string")
+        : [];
+    } catch {
+      return [];
+    }
+  }, [event.courtLabelsJson]);
   const [advancementMode, setAdvancementMode] = useState<
     "intelligent" | "manual"
   >("intelligent");
@@ -339,14 +739,22 @@ function EventMatchesTab() {
     () => getEventMatchesCollection(queryClient, id),
     [queryClient, id]
   );
-  const { data: backendMatches = [] } = useLiveQuery(matchesCollection);
+  const { data: liveMatches = [] } = useLiveQuery(matchesCollection);
+  const backendMatches = useMemo(
+    () => sortMatchRows(liveMatches),
+    [liveMatches]
+  );
+  const totalRounds = Math.max(
+    0,
+    ...backendMatches.map((row) => row.match.round)
+  );
   const fallbackMatches = demoEnabled ? mockMatches : [];
   const hasBackendMatches = backendMatches.length > 0;
   const currentUserId = session?.user?.id;
 
-  const handleCallMatch = async () => {
+  const handleCallMatch = async (matchId: string) => {
     try {
-      const res = await testNotification.mutateAsync();
+      const res = await testNotification.mutateAsync(matchId);
       toast.success(res.message);
     } catch (error) {
       toast.error(
@@ -400,93 +808,35 @@ function EventMatchesTab() {
 
       <div className="space-y-4">
         {hasBackendMatches
-          ? backendMatches.map((row) => {
-              const isUserMatch =
-                row.match.playerOneUserId === currentUserId ||
-                row.match.playerTwoUserId === currentUserId;
-
-              return (
-                <Card
-                  key={row.match.id}
-                  className={`overflow-hidden rounded-xl border shadow-sm transition-all ${
-                    isUserMatch
-                      ? "border-primary/50 bg-primary/[0.02] ring-primary/20 ring-1"
-                      : "border-border/50 bg-card"
-                  }`}
-                >
-                  <CardContent className="space-y-4 p-4">
-                    <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
-                      <div className="space-y-2">
-                        <div className="flex items-center gap-2">
-                          <span className="bg-primary/10 text-primary rounded-full px-2 py-0.5 text-[10px] font-bold capitalize">
-                            Round {row.match.round}
-                          </span>
-                          <span
-                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wider uppercase ${getMatchStatusClass(
-                              getDisplayStatus(row.match.status)
-                            )}`}
-                          >
-                            {row.match.status}
-                          </span>
-                          {isUserMatch && (
-                            <span className="bg-primary/10 text-primary rounded px-1.5 py-0.5 text-[9px] font-black">
-                              YOUR MATCH
-                            </span>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-3 text-sm font-semibold">
-                          <span className="text-foreground font-bold">
-                            {row.playerOne?.name ?? "TBD"}
-                          </span>
-                          <span className="text-muted-foreground text-xs font-normal">
-                            vs
-                          </span>
-                          <span className="text-foreground font-bold">
-                            {row.playerTwo?.name ?? "Bye"}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
-                        <span className="inline-flex items-center gap-1 font-medium">
-                          <MapPin className="size-3.5" />{" "}
-                          {row.match.courtLabel ?? "Court TBD"}
-                        </span>
-                        {row.match.playerOneScore !== null &&
-                          row.match.playerTwoScore !== null && (
-                            <span className="text-foreground inline-flex items-center gap-1 font-bold">
-                              <Trophy className="text-brand-yellow size-3.5" />{" "}
-                              {row.match.playerOneScore}-
-                              {row.match.playerTwoScore}
-                            </span>
-                          )}
-
-                        {row.match.status !== "completed" && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={handleCallMatch}
-                            className="h-7 gap-1 text-xs"
-                            title="Call match to court and notify players"
-                          >
-                            <Bell className="text-primary size-3" /> Call Court
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-
-                    {session?.user &&
-                      row.match.playerOneUserId &&
-                      row.match.playerTwoUserId && (
-                        <ScoreSubmitForm
-                          matchesCollection={matchesCollection}
-                          row={row}
-                        />
-                      )}
-                  </CardContent>
-                </Card>
-              );
-            })
+          ? backendMatches.map((row, index) => (
+              <div className="space-y-2" key={row.match.id}>
+                {backendMatches[index - 1]?.match.round ===
+                row.match.round ? null : (
+                  <h3 className="text-muted-foreground pt-2 text-xs font-bold tracking-wider uppercase">
+                    {getMatchRoundLabel(
+                      row.match.round,
+                      totalRounds,
+                      event.bracketType
+                    )}
+                  </h3>
+                )}
+                <LiveMatchCard
+                  canManage={canManageEvent}
+                  courts={courts}
+                  currentUserId={currentUserId}
+                  eventId={id}
+                  isCalling={testNotification.isPending}
+                  matchesCollection={matchesCollection}
+                  onCall={handleCallMatch}
+                  roundLabel={getMatchRoundLabel(
+                    row.match.round,
+                    totalRounds,
+                    event.bracketType
+                  )}
+                  row={row}
+                />
+              </div>
+            ))
           : fallbackMatches.map((match) => (
               <Card
                 key={match.id}

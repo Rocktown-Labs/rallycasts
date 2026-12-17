@@ -17,6 +17,10 @@ import * as HttpStatusCodes from "stoker/http-status-codes";
 import { z } from "zod";
 
 import { isPlatformAdminUser } from "../lib/admin";
+import {
+  buildRoundRobinMatches,
+  buildSingleEliminationMatches,
+} from "../lib/bracket";
 import { enqueueEventActivity } from "../lib/event-activity";
 import type { EventActivityMessage } from "../lib/event-activity";
 import { createId } from "../lib/ids";
@@ -127,6 +131,20 @@ const updateEventSchema = eventFields
 const generateBracketSchema = z.object({
   force: z.boolean().default(false),
 });
+
+const testNotificationSchema = z
+  .object({ matchId: z.string().min(1).optional() })
+  .default({});
+
+const walkInSchema = z
+  .object({
+    name: z.string().trim().min(1).max(80).optional(),
+    username: z.string().trim().min(1).max(80).optional(),
+  })
+  .refine((data) => data.name || data.username, {
+    message: "Provide a player name or username.",
+    path: ["name"],
+  });
 
 const updateRegistrationSchema = z.object({
   seed: z.number().int().positive().nullable().optional(),
@@ -521,67 +539,25 @@ async function seedDemoUsers(
 }
 
 /**
- * Single-elimination bracket for any player count. Round 1 pairs the
- * players (byes where the count is not a power of two, matching seeds
- * 1v-last style); later rounds are placeholders that fill in as winners
- * are recorded. Returns the first-round-1 match id for notifications.
+ * Demo single-elimination bracket: standard seed placement (1 and 2 only
+ * meet in the final), byes for the top seeds, and placeholder later rounds
+ * that fill in as winners are recorded.
  */
 function buildDemoBracketMatches(
   eventId: string,
   courtLabels: string[],
   playerIds: string[]
 ) {
-  const matches: (typeof eventMatch.$inferInsert)[] = [];
-  const qf1Id = createId();
-  const playerCount = playerIds.length;
-  if (playerCount < 2) {
-    return { matches, qf1Id };
-  }
-
-  // Pad the seed order to the next power of two so byes come naturally:
-  // seed n faces seed (bracketSize + 1 - n), absent seeds are byes.
-  const bracketSize = 2 ** Math.ceil(Math.log2(playerCount));
-  const seedToPlayer = new Map<number, string>();
-  for (const [index, playerId] of playerIds.entries()) {
-    seedToPlayer.set(index + 1, playerId);
-  }
-
-  let firstRoundMatchCount = bracketSize / 2;
-  let round = 1;
-  const firstMatchId = qf1Id;
-  while (firstRoundMatchCount >= 1) {
-    for (let slot = 0; slot < firstRoundMatchCount; slot += 1) {
-      const seedOne = slot + 1;
-      const seedTwo = bracketSize + 1 - seedOne;
-      const isByeRoundOne = round === 1 && seedOne === seedTwo;
-      matches.push({
-        courtLabel:
-          courtLabels[slot % Math.max(courtLabels.length, 1)] ??
-          `Court ${slot + 1}`,
-        createdAt: new Date(),
-        eventId,
-        id: round === 1 && slot === 0 ? qf1Id : createId(),
-        // Later rounds have no known players yet; they fill in as
-        // winners are recorded.
-        ...(round === 1
-          ? {
-              playerOneUserId: seedToPlayer.get(seedOne) ?? null,
-              playerTwoUserId: isByeRoundOne
-                ? null
-                : (seedToPlayer.get(seedTwo) ?? null),
-            }
-          : {}),
-        round,
-        scheduledAt: new Date(
-          Date.now() + slot * 600_000 + (round - 1) * 1_800_000
-        ),
-        status: "scheduled" as const,
-      });
-    }
-    firstRoundMatchCount /= 2;
-    round += 1;
-  }
-
+  const matches = buildSingleEliminationMatches({
+    courtLabels,
+    createId,
+    eventId,
+    playerIds,
+    startAt: new Date(),
+  });
+  const firstMatchId =
+    matches.find((match) => match.playerOneUserId === playerIds[0])?.id ??
+    matches[0]?.id;
   return { firstMatchId, matches };
 }
 
@@ -901,8 +877,54 @@ async function advanceDemoFinals(
   };
 }
 
-const isOrganizerUser = (db: ReturnType<typeof createDb>, userId: string) =>
-  isPlatformAdminUser(db, userId);
+/**
+ * Anyone who enabled organizer mode on their profile can host personal
+ * tournaments; platform admins can always host.
+ */
+const isOrganizerUser = async (
+  db: ReturnType<typeof createDb>,
+  userId: string
+) => {
+  const [profile] = await db
+    .select({ isOrganizer: userProfile.isOrganizer })
+    .from(userProfile)
+    .where(eq(userProfile.userId, userId))
+    .limit(1);
+  if (profile?.isOrganizer) {
+    return true;
+  }
+  return isPlatformAdminUser(db, userId);
+};
+
+type PlayerSummary = {
+  displayUsername: string | null;
+  id: string;
+  image: string | null;
+  name: string;
+  username: string | null;
+} | null;
+
+/**
+ * Left-joined user columns are selected flat and folded here: Drizzle nulls a
+ * nested object whenever its first column is null, which hid players whose
+ * displayUsername is unset (most email sign-ups) as "TBD".
+ */
+const toPlayerSummary = (
+  id: string | null,
+  name: string | null,
+  displayUsername: string | null,
+  username: string | null,
+  image: string | null
+): PlayerSummary =>
+  id
+    ? {
+        displayUsername,
+        id,
+        image,
+        name: name || displayUsername || username || "Player",
+        username,
+      }
+    : null;
 
 export const eventsRouter = new Hono<AppEnv>()
   .get("/", async (c) => {
@@ -927,7 +949,12 @@ export const eventsRouter = new Hono<AppEnv>()
     const memberships = await db
       .select({ organizationId: organizationMember.organizationId })
       .from(organizationMember)
-      .where(eq(organizationMember.userId, user.id));
+      .where(
+        and(
+          eq(organizationMember.userId, user.id),
+          ne(organizationMember.role, "editor")
+        )
+      );
     const organizationIds = memberships.map(
       (membership) => membership.organizationId
     );
@@ -1112,6 +1139,27 @@ export const eventsRouter = new Hono<AppEnv>()
     const db = createDb(c.env.DB);
     const { user: authUser } = c.var.authSession;
     const id = c.req.param("id");
+    const [existing] = await db
+      .select({ paymentStatus: eventRegistration.paymentStatus })
+      .from(eventRegistration)
+      .where(
+        and(
+          eq(eventRegistration.eventId, id),
+          eq(eventRegistration.userId, authUser.id)
+        )
+      )
+      .limit(1);
+    // Paid entries must go through the Stripe refund route so the player
+    // gets their money back; a plain leave would keep the charge.
+    if (existing?.paymentStatus === "paid") {
+      return c.json(
+        {
+          message: "Paid registrations are cancelled through a refund.",
+          refundRequired: true,
+        },
+        HttpStatusCodes.CONFLICT
+      );
+    }
 
     await db
       .update(eventRegistration)
@@ -1148,6 +1196,7 @@ export const eventsRouter = new Hono<AppEnv>()
         registration: {
           createdAt: eventRegistration.createdAt,
           id: eventRegistration.id,
+          paymentStatus: eventRegistration.paymentStatus,
           seed: eventRegistration.seed,
           status: eventRegistration.status,
         },
@@ -1169,7 +1218,18 @@ export const eventsRouter = new Hono<AppEnv>()
       )
       .orderBy(asc(eventRegistration.createdAt));
 
-    return c.json({ players }, HttpStatusCodes.OK);
+    // Payment status is private: managers see everyone's, a player only
+    // their own (the cancel flow needs it to route paid entries to refunds).
+    const visiblePlayers = players.map((row) =>
+      isManager || row.player.id === authUser?.id
+        ? row
+        : {
+            ...row,
+            registration: { ...row.registration, paymentStatus: undefined },
+          }
+    );
+
+    return c.json({ players: visiblePlayers }, HttpStatusCodes.OK);
   })
   .get("/:id/live", async (c) => {
     const db = createDb(c.env.DB);
@@ -1214,30 +1274,24 @@ export const eventsRouter = new Hono<AppEnv>()
         );
       }
     }
-    const matches = await db
+    const rows = await db
       .select({
         match: eventMatch,
-        playerOne: {
-          displayUsername: playerOneTable.displayUsername,
-          id: playerOneTable.id,
-          image: playerOneTable.image,
-          name: playerOneTable.name,
-          username: playerOneTable.username,
-        },
-        playerTwo: {
-          displayUsername: playerTwoTable.displayUsername,
-          id: playerTwoTable.id,
-          image: playerTwoTable.image,
-          name: playerTwoTable.name,
-          username: playerTwoTable.username,
-        },
-        winner: {
-          displayUsername: winnerTable.displayUsername,
-          id: winnerTable.id,
-          image: winnerTable.image,
-          name: winnerTable.name,
-          username: winnerTable.username,
-        },
+        playerOneDisplayUsername: playerOneTable.displayUsername,
+        playerOneId: playerOneTable.id,
+        playerOneImage: playerOneTable.image,
+        playerOneName: playerOneTable.name,
+        playerOneUsername: playerOneTable.username,
+        playerTwoDisplayUsername: playerTwoTable.displayUsername,
+        playerTwoId: playerTwoTable.id,
+        playerTwoImage: playerTwoTable.image,
+        playerTwoName: playerTwoTable.name,
+        playerTwoUsername: playerTwoTable.username,
+        winnerDisplayUsername: winnerTable.displayUsername,
+        winnerId: winnerTable.id,
+        winnerImage: winnerTable.image,
+        winnerName: winnerTable.name,
+        winnerUsername: winnerTable.username,
       })
       .from(eventMatch)
       .leftJoin(
@@ -1250,7 +1304,36 @@ export const eventsRouter = new Hono<AppEnv>()
       )
       .leftJoin(winnerTable, eq(eventMatch.winnerUserId, winnerTable.id))
       .where(eq(eventMatch.eventId, id))
-      .orderBy(asc(eventMatch.round), asc(eventMatch.createdAt));
+      .orderBy(
+        asc(eventMatch.round),
+        asc(eventMatch.createdAt),
+        asc(eventMatch.scheduledAt),
+        asc(eventMatch.id)
+      );
+    const matches = rows.map((row) => ({
+      match: row.match,
+      playerOne: toPlayerSummary(
+        row.playerOneId,
+        row.playerOneName,
+        row.playerOneDisplayUsername,
+        row.playerOneUsername,
+        row.playerOneImage
+      ),
+      playerTwo: toPlayerSummary(
+        row.playerTwoId,
+        row.playerTwoName,
+        row.playerTwoDisplayUsername,
+        row.playerTwoUsername,
+        row.playerTwoImage
+      ),
+      winner: toPlayerSummary(
+        row.winnerId,
+        row.winnerName,
+        row.winnerDisplayUsername,
+        row.winnerUsername,
+        row.winnerImage
+      ),
+    }));
 
     return c.json({ matches }, HttpStatusCodes.OK);
   })
@@ -1295,8 +1378,7 @@ export const eventsRouter = new Hono<AppEnv>()
         .where(
           and(
             eq(eventRegistration.eventId, id),
-            ne(eventRegistration.status, "cancelled"),
-            ne(eventRegistration.status, "waitlisted")
+            inArray(eventRegistration.status, ["checked_in", "registered"])
           )
         )
         .orderBy(asc(eventRegistration.seed), asc(eventRegistration.createdAt));
@@ -1308,54 +1390,28 @@ export const eventsRouter = new Hono<AppEnv>()
         );
       }
 
-      const matches: (typeof eventMatch.$inferInsert)[] = [];
       const courtLabels = JSON.parse(
         record.courtLabelsJson ?? "[]"
       ) as string[];
-      if (record.bracketType === "round_robin") {
-        for (let left = 0; left < registrations.length; left += 1) {
-          for (let right = left + 1; right < registrations.length; right += 1) {
-            const playerOne = registrations[left];
-            const playerTwo = registrations[right];
-            if (!(playerOne && playerTwo)) {
-              continue;
-            }
-            matches.push({
-              courtLabel:
-                courtLabels[matches.length % courtLabels.length] ?? undefined,
-              eventId: id,
-              id: createId(),
-              playerOneUserId: playerOne.userId,
-              playerTwoUserId: playerTwo.userId,
-              round: left + 1,
-              status: "scheduled",
-            });
-          }
-        }
-      } else {
-        for (let index = 0; index < registrations.length; index += 2) {
-          const playerOne = registrations[index];
-          const playerTwo = registrations[index + 1];
-          if (!playerOne) {
-            continue;
-          }
-          matches.push({
-            courtLabel:
-              courtLabels[Math.floor(index / 2) % courtLabels.length] ??
-              undefined,
-            eventId: id,
-            id: createId(),
-            playerOneUserId: playerOne.userId,
-            playerTwoUserId: playerTwo?.userId,
-            round: 1,
-            status: playerTwo ? "scheduled" : "completed",
-            winnerUserId: playerTwo ? undefined : playerOne.userId,
-          });
-        }
-      }
+      const generate =
+        record.bracketType === "round_robin"
+          ? buildRoundRobinMatches
+          : buildSingleEliminationMatches;
+      const matches = generate({
+        courtLabels,
+        createId,
+        eventId: id,
+        playerIds: registrations.map((registration) => registration.userId),
+      });
 
       await db.insert(eventMatch).values(matches);
       for (const match of matches) {
+        if (
+          match.status !== "scheduled" ||
+          !(match.playerOneUserId && match.playerTwoUserId)
+        ) {
+          continue;
+        }
         waitUntil(
           c,
           enqueueEventActivity(c.env.EVENT_ACTIVITY_QUEUE, {
@@ -1416,50 +1472,72 @@ export const eventsRouter = new Hono<AppEnv>()
       );
     }
   )
-  .post("/:id/test-notification", requireAuth, async (c) => {
-    const db = createDb(c.env.DB);
-    const { user: authUser } = c.var.authSession;
-    const id = c.req.param("id");
-    const record = await getManageableEvent(db, id, authUser.id);
-    if (!record) {
+  .post(
+    "/:id/test-notification",
+    requireAuth,
+    zValidator("json", testNotificationSchema),
+    async (c) => {
+      const db = createDb(c.env.DB);
+      const { user: authUser } = c.var.authSession;
+      const id = c.req.param("id");
+      const { matchId } = c.req.valid("json");
+      const record = await getManageableEvent(db, id, authUser.id);
+      if (!record) {
+        return c.json(
+          { message: "Event not found or unauthorized" },
+          HttpStatusCodes.NOT_FOUND
+        );
+      }
+
+      if (matchId) {
+        const [match] = await db
+          .select({ id: eventMatch.id })
+          .from(eventMatch)
+          .where(and(eq(eventMatch.id, matchId), eq(eventMatch.eventId, id)))
+          .limit(1);
+        if (!match) {
+          return c.json(
+            { message: "Match not found" },
+            HttpStatusCodes.NOT_FOUND
+          );
+        }
+      }
+
+      // "Call court" for a specific match notifies both of its players; the
+      // bare test call (no match) still pings the organizer only.
+      const result = await sendTournamentNotification({
+        db,
+        env: c.env,
+        eventId: id,
+        ...(matchId ? { matchId } : { targetUserId: authUser.id }),
+        type: "match_ready",
+      });
+
+      if ("error" in result && result.error) {
+        return c.json(
+          { message: result.error, success: false },
+          HttpStatusCodes.BAD_REQUEST
+        );
+      }
+
+      const courtLabel =
+        "courtLabel" in result && result.courtLabel
+          ? result.courtLabel
+          : "Court 1";
+      const roundName =
+        "roundName" in result && result.roundName ? result.roundName : "Round";
+
       return c.json(
-        { message: "Event not found or unauthorized" },
-        HttpStatusCodes.NOT_FOUND
+        {
+          court: courtLabel,
+          message: `Match call notification sent for ${courtLabel} (${roundName})!`,
+          round: roundName,
+          success: true,
+        },
+        HttpStatusCodes.OK
       );
     }
-
-    const result = await sendTournamentNotification({
-      db,
-      env: c.env,
-      eventId: id,
-      targetUserId: authUser.id,
-      type: "match_ready",
-    });
-
-    if ("error" in result && result.error) {
-      return c.json(
-        { message: result.error, success: false },
-        HttpStatusCodes.BAD_REQUEST
-      );
-    }
-
-    const courtLabel =
-      "courtLabel" in result && result.courtLabel
-        ? result.courtLabel
-        : "Court 1";
-    const roundName =
-      "roundName" in result && result.roundName ? result.roundName : "Round";
-
-    return c.json(
-      {
-        court: courtLabel,
-        message: `Match call notification sent for ${courtLabel} (${roundName})!`,
-        round: roundName,
-        success: true,
-      },
-      HttpStatusCodes.OK
-    );
-  })
+  )
   .post("/:id/advance-demo-round", requireAuth, async (c) => {
     const db = createDb(c.env.DB);
     const { user: authUser } = c.var.authSession;
@@ -1544,6 +1622,81 @@ export const eventsRouter = new Hono<AppEnv>()
       HttpStatusCodes.OK
     );
   })
+  .post(
+    "/:id/registrations",
+    requireAuth,
+    zValidator("json", walkInSchema),
+    async (c) => {
+      const db = createDb(c.env.DB);
+      const { user: authUser } = c.var.authSession;
+      const id = c.req.param("id");
+      const record = await getManageableEvent(db, id, authUser.id);
+      if (!record) {
+        return c.json(
+          { message: "Event not found" },
+          HttpStatusCodes.NOT_FOUND
+        );
+      }
+      const { name, username } = c.req.valid("json");
+
+      // Walk-ins: an existing player by username, or a guest player record
+      // that cannot sign in (registrations need a real user row).
+      let playerId: string | null = null;
+      let playerName = name ?? username ?? "Walk-in player";
+      if (username) {
+        const handle = username.replace(/^@/u, "").toLowerCase();
+        const [existing] = await db
+          .select({ id: userTable.id, name: userTable.name })
+          .from(userTable)
+          .where(eq(userTable.username, handle))
+          .limit(1);
+        if (existing) {
+          playerId = existing.id;
+          playerName = existing.name;
+        } else if (!name) {
+          return c.json(
+            { message: `No player found with username @${handle}` },
+            HttpStatusCodes.NOT_FOUND
+          );
+        }
+      }
+      if (!playerId) {
+        playerId = `walkin-${createId()}`;
+        await db.insert(userTable).values({
+          createdAt: new Date(),
+          email: `${playerId.toLowerCase()}@walkin.rallycasts.invalid`,
+          emailVerified: false,
+          id: playerId,
+          name: playerName,
+          updatedAt: new Date(),
+        });
+      }
+
+      const [registration] = await db
+        .insert(eventRegistration)
+        .values({
+          checkedInAt: new Date(),
+          eventId: id,
+          id: createId(),
+          status: "checked_in",
+          userId: playerId,
+        })
+        .onConflictDoUpdate({
+          set: {
+            checkedInAt: new Date(),
+            status: "checked_in",
+            updatedAt: new Date(),
+          },
+          target: [eventRegistration.eventId, eventRegistration.userId],
+        })
+        .returning();
+
+      return c.json(
+        { player: { id: playerId, name: playerName }, registration },
+        HttpStatusCodes.CREATED
+      );
+    }
+  )
   .patch(
     "/:id/registrations/:registrationId",
     requireAuth,

@@ -22,6 +22,7 @@ import {
   useCreateCastingJob,
   useEventBracket,
   useGenerateEventBracket,
+  useProfile,
   useSeedDemoEvent,
   useTestNotification,
 } from "@/lib/hooks";
@@ -221,12 +222,7 @@ function ActiveUserMatchBanner({
           </span>
         </div>
         <p className="flex items-center gap-2 text-base font-bold">
-          <span>
-            {userName}{" "}
-            <span className="text-muted-foreground text-xs font-normal">
-              (Seed 1)
-            </span>
-          </span>
+          <span>{userName}</span>
           <span className="text-muted-foreground text-xs font-normal">vs</span>
           <span>{opponentName}</span>
         </p>
@@ -921,12 +917,16 @@ const getErrorMessage = (error: unknown, fallback: string) =>
   error instanceof Error ? error.message : fallback;
 
 function BracketHeader({
+  canManage,
+  canSeedDemo,
   hasRealBracket,
   isGenerating,
   isSeeding,
   onGenerate,
   onSeedDemo,
 }: {
+  canManage: boolean;
+  canSeedDemo: boolean;
   hasRealBracket: boolean;
   isGenerating: boolean;
   isSeeding: boolean;
@@ -944,24 +944,28 @@ function BracketHeader({
           receive their next court assignment.
         </p>
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          className="cursor-pointer gap-1.5 rounded-lg font-bold"
-          disabled={isSeeding}
-          onClick={onSeedDemo}
-          variant="outline"
-        >
-          <Sparkles className="text-primary size-4" />
-          Seed 8 Demo Players & Live Bracket
-        </Button>
-        <Button
-          className="cursor-pointer rounded-lg"
-          disabled={isGenerating}
-          onClick={onGenerate}
-        >
-          {hasRealBracket ? "Regenerate from seeds" : "Generate live bracket"}
-        </Button>
-      </div>
+      {canManage ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {canSeedDemo ? (
+            <Button
+              className="cursor-pointer gap-1.5 rounded-lg font-bold"
+              disabled={isSeeding}
+              onClick={onSeedDemo}
+              variant="outline"
+            >
+              <Sparkles className="text-primary size-4" />
+              Seed 8 Demo Players & Live Bracket
+            </Button>
+          ) : null}
+          <Button
+            className="cursor-pointer rounded-lg"
+            disabled={isGenerating}
+            onClick={onGenerate}
+          >
+            {hasRealBracket ? "Regenerate from seeds" : "Generate live bracket"}
+          </Button>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -1072,10 +1076,16 @@ function DirectorSection({
   );
 }
 
+const sessionDisplayName = (
+  user?: { name?: string | null; username?: string | null } | null
+) => user?.name || user?.username || "You";
+
 function EventBracketTab() {
   const { id } = useParams({ from: "/events/$id/bracket" });
-  const { event } = useEventContext();
+  const { canManageEvent, event } = useEventContext();
   const { data: session } = authClient.useSession();
+  const { data: profileData } = useProfile();
+  const isPlatformAdmin = Boolean(profileData?.isPlatformAdmin);
   const queryClient = useQueryClient();
   const { data } = useEventBracket(id);
   const generateBracket = useGenerateEventBracket(id);
@@ -1166,6 +1176,8 @@ function EventBracketTab() {
   return (
     <div className="space-y-6">
       <BracketHeader
+        canManage={canManageEvent}
+        canSeedDemo={isPlatformAdmin}
         hasRealBracket={hasRealBracket}
         isGenerating={generateBracket.isPending}
         isSeeding={seedDemo.isPending}
@@ -1173,7 +1185,7 @@ function EventBracketTab() {
         onSeedDemo={handleSeedDemo}
       />
 
-      {hasRealBracket && (
+      {hasRealBracket && isPlatformAdmin && (
         <DirectorSection
           advancementMode={advancementMode}
           courtLabel={userActiveMatch?.match.courtLabel}
@@ -1188,17 +1200,14 @@ function EventBracketTab() {
           onTestNotification={handleTestNotification}
           opponentName={userOpponent?.name ?? "TBD"}
           round={userActiveMatch?.match.round ?? 1}
-          userName={
-            session?.user?.name || session?.user?.username || "CG Stewart"
-          }
+          userName={sessionDisplayName(session?.user)}
         />
       )}
 
       {showPreviewNotice ? (
         <div className="bg-muted/20 text-muted-foreground rounded-xl border border-dashed p-4 text-xs">
           Preview mode: this sample shows how a seeded eight-player bracket
-          progresses. Click &quot;Seed 8 Demo Players & Live Bracket&quot; to
-          launch the tournament director.
+          progresses. Generate the live bracket once players have registered.
         </div>
       ) : null}
 

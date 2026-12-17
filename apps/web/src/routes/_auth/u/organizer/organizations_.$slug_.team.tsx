@@ -33,12 +33,13 @@ const TeamPageRoute = ({ slug }: { slug: string }) => {
     queryKey: ["organization", slug],
   });
   const [memberUsername, setMemberUsername] = useState("");
+  const [memberRole, setMemberRole] = useState<"admin" | "editor">("admin");
 
   const addMember = useMutation({
     mutationFn: (username: string) =>
       readApiJson(
         apiClient.api.v1.hosts[":slug"].members.$post({
-          json: { role: "editor", username },
+          json: { role: memberRole, username },
           param: { slug },
         })
       ),
@@ -101,17 +102,29 @@ const TeamPageRoute = ({ slug }: { slug: string }) => {
               placeholder="Player username"
               value={memberUsername}
             />
+            <select
+              aria-label="Team role"
+              className="border-input bg-background h-9 rounded-lg border px-2 text-sm"
+              onChange={(event) =>
+                setMemberRole(event.target.value as "admin" | "editor")
+              }
+              value={memberRole}
+            >
+              <option value="admin">Admin: runs tournaments</option>
+              <option value="editor">Editor: posts content only</option>
+            </select>
             <Button
               className="rounded-lg"
               disabled={!memberUsername.trim() || addMember.isPending}
               type="submit"
             >
-              {addMember.isPending ? "Adding…" : "Add editor"}
+              {addMember.isPending ? "Adding…" : `Add ${memberRole}`}
             </Button>
           </form>
           <p className="text-muted-foreground mt-2 text-xs">
-            Team members with the editor role can publish and manage tournaments
-            for this organization.
+            Admins can create, publish, and run tournaments for this
+            organization. Editors can post content but cannot manage events,
+            registrations, or payouts.
           </p>
         </CardContent>
       </Card>

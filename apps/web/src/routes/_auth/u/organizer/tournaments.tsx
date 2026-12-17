@@ -1,7 +1,12 @@
 import { Button } from "@rallycaststv/ui/components/button";
 import { Card, CardContent } from "@rallycaststv/ui/components/card";
 import { cn } from "@rallycaststv/ui/lib/utils";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  Link,
+  Outlet,
+  useRouterState,
+} from "@tanstack/react-router";
 import { Calendar, Plus, Settings2, Users } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
@@ -34,7 +39,14 @@ const useMountedClock = () => {
 };
 
 const OrganizerTournamentsPage = () => {
-  const { data, isLoading } = useOrganizerAnalytics();
+  // This route is also the layout for /tournaments/new: render the child
+  // route there instead of the list (the create form was unreachable).
+  const pathname = useRouterState({
+    select: (state) => state.location.pathname,
+  });
+  const isListRoute =
+    pathname.replace(/\/$/u, "") === "/u/organizer/tournaments";
+  const { data, isLoading } = useOrganizerAnalytics(isListRoute);
   const [filter, setFilter] =
     useState<(typeof filterTabs)[number]["id"]>("active");
 
@@ -51,6 +63,10 @@ const OrganizerTournamentsPage = () => {
       return filter === "active" ? upcoming : !upcoming;
     });
   }, [data, filter, nowMs]);
+
+  if (!isListRoute) {
+    return <Outlet />;
+  }
 
   const typeLabels: Record<string, string> = {
     clinic: "Clinic",
@@ -170,11 +186,7 @@ const OrganizerTournamentsPage = () => {
                       {record.registrations.checkedIn}
                     </td>
                     <td className="py-2">
-                      {formatDollars(
-                        (record.registrations.registered -
-                          record.registrations.cancelled) *
-                          record.entryFeeCents
-                      )}
+                      {formatDollars(record.registrations.revenueCents)}
                     </td>
                     <td className="py-2 text-right">
                       <Link

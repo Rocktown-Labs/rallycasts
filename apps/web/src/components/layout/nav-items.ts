@@ -33,7 +33,7 @@ export const discoverNavItems = [
 ] as const;
 
 export const organizerNavItems = [
-  { icon: Trophy, label: "Dashboard", to: "/u/organizer" },
+  { icon: Trophy, label: "Organizer Home", to: "/u/organizer" },
   { icon: Building2, label: "Organizations", to: "/u/organizer/organizations" },
   { icon: Calendar, label: "Tournaments", to: "/u/organizer/tournaments" },
   { icon: Users, label: "Leagues", to: "/u/organizer/leagues" },

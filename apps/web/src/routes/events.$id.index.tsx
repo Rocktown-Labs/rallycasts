@@ -346,29 +346,40 @@ function EventOverviewTab() {
     });
   };
 
+  const requestRefund = async () => {
+    try {
+      await readApiJson(
+        apiClient.api.v1.stripe.events[":eventId"].refund.$post({
+          param: { eventId: event.id },
+        })
+      );
+      setRegisteredTeam(null);
+      toast.success("Registration cancelled and your full refund submitted.");
+    } catch {
+      toast.error(
+        "That registration is no longer eligible for self-service refund."
+      );
+    }
+  };
+
   const handleCancelRegistration = async () => {
+    // Paid entries always go through the Stripe refund route, which cancels
+    // the registration and refunds the payment together.
     const isPaidRegistration =
       typeof myRegistration === "object" &&
       myRegistration !== null &&
       "paymentStatus" in myRegistration &&
       myRegistration.paymentStatus === "paid";
     if (isPaidRegistration) {
-      try {
-        await readApiJson(
-          apiClient.api.v1.stripe.events[":eventId"].refund.$post({
-            param: { eventId: event.id },
-          })
-        );
-        toast.success("Your full refund was submitted.");
-      } catch {
-        toast.error(
-          "That registration is no longer eligible for self-service refund."
-        );
-      }
+      await requestRefund();
       return;
     }
     leaveEvent.mutate(undefined, {
-      onError: () => {
+      onError: async (error) => {
+        if (error instanceof Error && /refund/iu.test(error.message)) {
+          await requestRefund();
+          return;
+        }
         toast.error("Could not cancel registration.");
       },
       onSuccess: () => {

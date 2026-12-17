@@ -1,3 +1,8 @@
+import {
+  netAfterPlatformFeeCents,
+  PLATFORM_FEE_PERCENT_LABEL,
+  platformFeeCents,
+} from "@rallycaststv/env/platform-fees";
 import { Button } from "@rallycaststv/ui/components/button";
 import { Card, CardContent } from "@rallycaststv/ui/components/card";
 import { createFileRoute, Link } from "@tanstack/react-router";
@@ -30,8 +35,9 @@ const OrganizerPaymentsPage = () => {
         <h1 className="mt-1 text-3xl font-bold">Payments</h1>
         <p className="text-muted-foreground mt-2 text-sm">
           Entry-fee revenue and payout setup for your organizations. RallyCasts
-          takes a 10% platform fee on entry fees; the rest lands in your
-          connected account.
+          takes a {PLATFORM_FEE_PERCENT_LABEL} platform fee on entry fees; the
+          rest lands in your connected account. Demo-seeded players never count
+          toward revenue.
         </p>
       </header>
 
@@ -44,22 +50,21 @@ const OrganizerPaymentsPage = () => {
           <CardContent className="grid gap-4 sm:grid-cols-3">
             <div>
               <p className="text-muted-foreground text-xs font-semibold">
-                Entry revenue (net)
+                Entry revenue (collected)
               </p>
               <p className="mt-1 text-2xl font-extrabold">
                 {formatDollars(totals.revenueCents)}
               </p>
               <p className="text-muted-foreground mt-1 text-xs">
-                Across {totals.registrations - totals.cancelledRegistrations}{" "}
-                paid registrations
+                Across {totals.paidRegistrations} paid registrations
               </p>
             </div>
             <div>
               <p className="text-muted-foreground text-xs font-semibold">
-                Platform fee (10%)
+                Platform fee ({PLATFORM_FEE_PERCENT_LABEL})
               </p>
               <p className="mt-1 text-2xl font-extrabold">
-                {formatDollars(Math.round(totals.revenueCents * 0.1))}
+                {formatDollars(platformFeeCents(totals.revenueCents))}
               </p>
               <p className="text-muted-foreground mt-1 text-xs">
                 Deducted at settlement
@@ -70,9 +75,7 @@ const OrganizerPaymentsPage = () => {
                 Your payout (est.)
               </p>
               <p className="mt-1 text-2xl font-extrabold">
-                {formatDollars(
-                  totals.revenueCents - Math.round(totals.revenueCents * 0.1)
-                )}
+                {formatDollars(netAfterPlatformFeeCents(totals.revenueCents))}
               </p>
               <p className="text-muted-foreground mt-1 text-xs">
                 After fees, per your Stripe account
