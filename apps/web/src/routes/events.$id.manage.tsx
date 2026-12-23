@@ -632,7 +632,7 @@ function WalkInForm({ eventId }: { eventId: string }) {
     }
     const json = trimmed.startsWith("@")
       ? { username: trimmed }
-      : { name: trimmed, username: trimmed };
+      : { name: trimmed };
     addWalkIn.mutate(json, {
       onError: (error) => toast.error(error.message),
       onSuccess: (result) => {

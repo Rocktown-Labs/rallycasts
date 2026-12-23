@@ -165,6 +165,10 @@ export const sortMatchRows = (rows: BackendMatchRow[]) =>
       left.match.id.localeCompare(right.match.id)
   );
 
+/** Completed and cancelled matches take no more scores, courts or calls. */
+const isOpenMatch = (status: string) =>
+  status !== "completed" && status !== "cancelled";
+
 function LiveMatchCard({
   canManage,
   courts,
@@ -195,7 +199,7 @@ function LiveMatchCard({
   const bothPlayers = Boolean(
     row.match.playerOneUserId && row.match.playerTwoUserId
   );
-  const isOpen = row.match.status !== "completed";
+  const isOpen = isOpenMatch(row.match.status);
 
   return (
     <Card

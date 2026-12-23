@@ -1185,7 +1185,7 @@ function EventBracketTab() {
         onSeedDemo={handleSeedDemo}
       />
 
-      {hasRealBracket && isPlatformAdmin && (
+      {hasRealBracket && canManageEvent && isPlatformAdmin && (
         <DirectorSection
           advancementMode={advancementMode}
           courtLabel={userActiveMatch?.match.courtLabel}

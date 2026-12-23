@@ -81,7 +81,6 @@ const NewTournamentPage = () => {
   const [startsAt, setStartsAt] = useState("");
   const [minStartsAt, setMinStartsAt] = useState<string | undefined>();
   const [organizationId, setOrganizationId] = useState("");
-  const [saveMode, setSaveMode] = useState<"draft" | "published">("published");
   // Clock reads stay out of render (react purity lint): default the start
   // to an upcoming Saturday morning once mounted, never a past date.
   useEffect(() => {
@@ -189,8 +188,7 @@ const NewTournamentPage = () => {
     },
   });
 
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
+  const save = (saveMode: "draft" | "published") => {
     if (!name.trim()) {
       toast.error("Give your event a name.");
       return;
@@ -213,6 +211,12 @@ const NewTournamentPage = () => {
       return;
     }
     createTournament.mutate(saveMode);
+  };
+  // Enter and the Publish button submit the form (with native validation);
+  // drafts go through their own button so they can skip the location.
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    save("published");
   };
 
   return (
@@ -467,10 +471,8 @@ const NewTournamentPage = () => {
               <Button
                 className="rounded-lg"
                 disabled={createTournament.isPending}
-                // Drafts may skip the location, so skip native validation.
-                formNoValidate
-                onClick={() => setSaveMode("draft")}
-                type="submit"
+                onClick={() => save("draft")}
+                type="button"
                 variant="outline"
               >
                 <FileText className="size-4" />
@@ -479,7 +481,6 @@ const NewTournamentPage = () => {
               <Button
                 className="rounded-lg"
                 disabled={createTournament.isPending}
-                onClick={() => setSaveMode("published")}
                 type="submit"
               >
                 <Plus className="size-4" />

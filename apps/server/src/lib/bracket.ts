@@ -193,7 +193,9 @@ export const planSingleEliminationAdvancement = (
     readyMatchIds: [],
     updates: [],
   };
-  const rounds = groupByRound(matches.filter((m) => m.status !== "cancelled"));
+  // Cancelled matches keep their slot (winnerOf treats them as no winner);
+  // filtering them out would renumber the round and misplace later winners.
+  const rounds = groupByRound(matches);
   const [firstRound] = [...rounds.keys()].toSorted((a, b) => a - b);
   if (firstRound === undefined) {
     return plan;

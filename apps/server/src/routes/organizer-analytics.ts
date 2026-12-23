@@ -14,11 +14,6 @@ import * as HttpStatusCodes from "stoker/http-status-codes";
 import type { AppEnv } from "../lib/types";
 import { requireAuth } from "../middleware/auth";
 
-/**
- * Organizer analytics: one aggregate call for the dashboard views. Everything
- * is scoped to events the signed-in user can manage (their own or through
- * organization memberships), same as GET /events/mine.
- */
 interface EventBucket {
   cancelled: number;
   checkedIn: number;
@@ -40,11 +35,10 @@ const emptyBucket = (): EventBucket => ({
 /** Adds one real (non-demo) registration to its event's bucket. */
 const tallyRegistration = (
   bucket: EventBucket,
-  registration: {
-    paidAmountCents: number;
-    paymentStatus: string;
-    status: string;
-  },
+  registration: Pick<
+    typeof eventRegistration.$inferSelect,
+    "paidAmountCents" | "paymentStatus" | "status"
+  >,
   entryFeeCents: number
 ) => {
   bucket.registered += 1;
@@ -56,7 +50,8 @@ const tallyRegistration = (
   }
   if (registration.paymentStatus === "paid") {
     bucket.paid += 1;
-    // Revenue is only what Stripe actually collected.
+    // Revenue is what Stripe collected; legacy paid rows written before
+    // paid_amount_cents existed fall back to the event's entry fee.
     bucket.revenueCents +=
       registration.paidAmountCents > 0
         ? registration.paidAmountCents
@@ -64,6 +59,11 @@ const tallyRegistration = (
   }
 };
 
+/**
+ * Organizer analytics: one aggregate call for the dashboard views. Everything
+ * is scoped to events the signed-in user can manage (their own or through
+ * organization memberships), same as GET /events/mine.
+ */
 export const organizerAnalyticsRouter = new Hono<AppEnv>().get(
   "/",
   requireAuth,

@@ -1,5 +1,5 @@
 /* eslint-disable complexity */
-import { Button } from "@rallycaststv/ui/components/button";
+import { Button, buttonVariants } from "@rallycaststv/ui/components/button";
 import { cn } from "@rallycaststv/ui/lib/utils";
 import { Link, createFileRoute, useSearch } from "@tanstack/react-router";
 import {
@@ -468,10 +468,14 @@ function EventsPage() {
               {isOrganizer ? (
                 // The legacy inline modal is retired: every event is created
                 // through the full organizer flow (format, draft, org picker).
-                <Link to="/u/organizer/tournaments/new">
-                  <Button className="flex w-full cursor-pointer items-center gap-1.5 rounded-lg px-5 py-5 text-xs font-semibold md:w-auto">
-                    <Plus className="size-4" /> Host a tournament
-                  </Button>
+                <Link
+                  className={cn(
+                    buttonVariants(),
+                    "flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg px-5 py-5 text-xs font-semibold md:w-auto"
+                  )}
+                  to="/u/organizer/tournaments/new"
+                >
+                  <Plus className="size-4" /> Host a tournament
                 </Link>
               ) : (
                 <Button

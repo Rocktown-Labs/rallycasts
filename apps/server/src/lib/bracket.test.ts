@@ -133,6 +133,9 @@ describe("buildRoundRobinMatches", () => {
   );
 });
 
+const byCreation = (left: BracketMatchInput, right: BracketMatchInput) =>
+  (left.createdAt?.getTime() ?? 0) - (right.createdAt?.getTime() ?? 0);
+
 const toInput = (matches: GeneratedMatch[]): BracketMatchInput[] =>
   matches.map((match) => ({ ...match }));
 
@@ -164,6 +167,31 @@ describe("planSingleEliminationAdvancement", () => {
     expect(update?.playerTwoUserId ?? null).toBeNull();
     expect(plan.readyMatchIds).not.toContain(semifinal?.id);
     expect(plan.championUserId).toBeNull();
+  });
+
+  it("keeps later winners in their own slot when an earlier match is cancelled", () => {
+    const matches = toInput(build(8));
+    const [, second, third] = matches
+      .filter((match) => match.round === 1)
+      .toSorted(byCreation);
+    if (!(second && third)) {
+      throw new Error("missing first-round matches");
+    }
+    second.status = "cancelled";
+    third.status = "completed";
+    third.winnerUserId = third.playerOneUserId ?? null;
+
+    const plan = planSingleEliminationAdvancement(matches);
+    const [firstSemi, secondSemi] = matches
+      .filter((match) => match.round === 2)
+      .toSorted(byCreation);
+    // Match 3 feeds side one of semifinal 2, not side two of semifinal 1.
+    expect(plan.updates.find((item) => item.id === firstSemi?.id)).toBe(
+      undefined
+    );
+    const update = plan.updates.find((item) => item.id === secondSemi?.id);
+    expect(update?.playerOneUserId).toBe(third.winnerUserId);
+    expect(update?.playerTwoUserId ?? null).toBeNull();
   });
 
   it("names the champion once the final is complete", () => {
