@@ -13,6 +13,9 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@alchemy.run/cloudflare": "catalog:",
+    "@alchemy.run/frontend-frameworks": "catalog:",
+    "@alchemy.run/github": "catalog:",
     "@effect/platform-bun": "catalog:",
     "@effect/platform-node": "catalog:",
     "@rallycaststv/config": "workspace:*",
