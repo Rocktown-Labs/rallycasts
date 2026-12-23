@@ -23,6 +23,7 @@ import {
 } from "../lib/bracket";
 import { enqueueEventActivity } from "../lib/event-activity";
 import type { EventActivityMessage } from "../lib/event-activity";
+import { insertEventMatches } from "../lib/event-matches";
 import { createId } from "../lib/ids";
 import { createNotification } from "../lib/notifications";
 import {
@@ -612,7 +613,7 @@ async function seedDemoTournamentData(
     playerIds
   );
 
-  await db.insert(eventMatch).values(matches);
+  await insertEventMatches(db, matches);
   await db
     .update(event)
     .set({ status: "published", updatedAt: new Date() })
@@ -1404,7 +1405,7 @@ export const eventsRouter = new Hono<AppEnv>()
         playerIds: registrations.map((registration) => registration.userId),
       });
 
-      await db.insert(eventMatch).values(matches);
+      await insertEventMatches(db, matches);
       for (const match of matches) {
         if (
           match.status !== "scheduled" ||

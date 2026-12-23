@@ -12,6 +12,7 @@ import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { planSingleEliminationAdvancement } from "../lib/bracket";
 import { enqueueEventActivity } from "../lib/event-activity";
 import type { EventActivityMessage } from "../lib/event-activity";
+import { insertEventMatches } from "../lib/event-matches";
 import { createId } from "../lib/ids";
 
 interface EventCoordinatorEnv {
@@ -120,7 +121,7 @@ const advanceBracket = async (
       round: create.round,
       status: "scheduled" as const,
     }));
-    await db.insert(eventMatch).values(created);
+    await insertEventMatches(db, created);
     for (const match of created) {
       if (match.playerOneUserId && match.playerTwoUserId) {
         readyMatchIds.push(match.id);
