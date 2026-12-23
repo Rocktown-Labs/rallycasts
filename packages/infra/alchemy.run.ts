@@ -1,6 +1,7 @@
+/// <reference types="@cloudflare/workers-types" />
+
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as GitHub from "@alchemy.run/github";
-/// <reference types="@cloudflare/workers-types" />
 import * as Alchemy from "alchemy";
 import { Stage } from "alchemy";
 import * as Output from "alchemy/Output";
