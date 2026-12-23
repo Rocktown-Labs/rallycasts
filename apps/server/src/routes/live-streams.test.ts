@@ -306,7 +306,7 @@ describe("live streams API", () => {
     // A second broadcast on the same ingest key must not replace the first.
     const { applyMuxLiveStreamUpdate } = await import("../lib/live-streams");
     const { createDb } = await import("@rallycaststv/db");
-    const db = createDb(env.DB);
+    const db = createDb(env.HYPERDRIVE.connectionString);
     const secondAsset = {
       duration: 45,
       id: "asset-live-replay-second",

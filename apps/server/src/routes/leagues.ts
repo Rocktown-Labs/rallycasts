@@ -64,7 +64,7 @@ const getOwnedLeague = async (
 
 export const leaguesRouter = new Hono<AppEnv>()
   .get("/", async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const leagues = await db
       .select()
       .from(league)
@@ -75,7 +75,7 @@ export const leaguesRouter = new Hono<AppEnv>()
     return c.json({ leagues }, HttpStatusCodes.OK);
   })
   .get("/mine", requireAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user } = c.var.authSession;
     const leagues = await db
       .select()
@@ -87,7 +87,7 @@ export const leaguesRouter = new Hono<AppEnv>()
     return c.json({ leagues }, HttpStatusCodes.OK);
   })
   .post("/", requireAuth, zValidator("json", leagueFields), async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user } = c.var.authSession;
     const data = c.req.valid("json");
     const id = createId();
@@ -105,7 +105,7 @@ export const leaguesRouter = new Hono<AppEnv>()
     return c.json({ league: created }, HttpStatusCodes.CREATED);
   })
   .get("/:id", requireAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user } = c.var.authSession;
     const record = await getOwnedLeague(db, c.req.param("id"), user.id);
     if (!record) {
@@ -118,7 +118,7 @@ export const leaguesRouter = new Hono<AppEnv>()
     requireAuth,
     zValidator("json", updateLeagueSchema),
     async (c) => {
-      const db = createDb(c.env.DB);
+      const db = createDb(c.env.HYPERDRIVE.connectionString);
       const { user } = c.var.authSession;
       const id = c.req.param("id");
       const existing = await getOwnedLeague(db, id, user.id);
@@ -146,7 +146,7 @@ export const leaguesRouter = new Hono<AppEnv>()
       z.object({ teamIds: z.array(z.string().trim().min(1)).min(2).max(128) })
     ),
     async (c) => {
-      const db = createDb(c.env.DB);
+      const db = createDb(c.env.HYPERDRIVE.connectionString);
       const { user } = c.var.authSession;
       const leagueId = c.req.param("id");
       const record = await getOwnedLeague(db, leagueId, user.id);
@@ -204,7 +204,7 @@ export const leaguesRouter = new Hono<AppEnv>()
     }
   )
   .get("/:id/matchups", async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const matchups = await db
       .select()
       .from(leagueMatchup)
@@ -213,7 +213,7 @@ export const leaguesRouter = new Hono<AppEnv>()
     return c.json({ matchups }, HttpStatusCodes.OK);
   })
   .get("/:id/standings", async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const standings = await db
       .select()
       .from(leagueTeam)

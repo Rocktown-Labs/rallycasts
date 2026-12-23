@@ -39,7 +39,7 @@ export const pushRouter = new Hono<AppEnv>()
     requireAuth,
     zValidator("json", registerSchema),
     async (c) => {
-      const db = createDb(c.env.DB);
+      const db = createDb(c.env.HYPERDRIVE.connectionString);
       const { user } = c.var.authSession;
       const data = c.req.valid("json");
       const now = new Date();
@@ -76,7 +76,7 @@ export const pushRouter = new Hono<AppEnv>()
     requireAuth,
     zValidator("json", unregisterSchema),
     async (c) => {
-      const db = createDb(c.env.DB);
+      const db = createDb(c.env.HYPERDRIVE.connectionString);
       const { user } = c.var.authSession;
       const { token } = c.req.valid("json");
 
@@ -88,7 +88,7 @@ export const pushRouter = new Hono<AppEnv>()
     }
   )
   .get("/status", requireAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user } = c.var.authSession;
     const devices = await countActivePushTokens(db, user.id);
     return c.json({ devices }, HttpStatusCodes.OK);

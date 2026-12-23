@@ -10,7 +10,7 @@ import { sendTournamentNotification } from "../lib/tournament-notifications";
 export { EventCoordinator } from "../durable-objects/event-coordinator";
 
 export interface Env {
-  DB: D1Database;
+  HYPERDRIVE: Hyperdrive;
   EVENT_ACTIVITY_QUEUE?: Queue<EventActivityMessage>;
   EXPO_ACCESS_TOKEN?: string;
   RESEND_API_KEY?: string;
@@ -65,7 +65,7 @@ const processEventActivity = async (
   message: EventActivityMessage,
   env: Env
 ) => {
-  const db = createDb(env.DB);
+  const db = createDb(env.HYPERDRIVE.connectionString);
   const [record] = await db
     .select()
     .from(event)

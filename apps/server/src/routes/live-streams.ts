@@ -166,7 +166,7 @@ export const liveStreamsRouter = new Hono<AppEnv>()
         );
       }
 
-      const db = createDb(c.env.DB);
+      const db = createDb(c.env.HYPERDRIVE.connectionString);
       const { user: authUser } = c.var.authSession;
       const data = c.req.valid("json");
 
@@ -265,7 +265,7 @@ export const liveStreamsRouter = new Hono<AppEnv>()
     }
   )
   .get("/mine", requireAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     const rows = await getListRows(
       db,
@@ -282,7 +282,7 @@ export const liveStreamsRouter = new Hono<AppEnv>()
     );
   })
   .get("/", optionalAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const rows = await getListRows(
       db,
       and(
@@ -307,7 +307,7 @@ export const liveStreamsRouter = new Hono<AppEnv>()
     );
   })
   .get("/:id", optionalAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const result = await getLiveStreamWithRelations(db, c.req.param("id"));
     if (!result) {
       return c.json(
@@ -339,7 +339,7 @@ export const liveStreamsRouter = new Hono<AppEnv>()
     requireAuth,
     zValidator("json", updateLiveStreamSchema),
     async (c) => {
-      const db = createDb(c.env.DB);
+      const db = createDb(c.env.HYPERDRIVE.connectionString);
       const { user: authUser } = c.var.authSession;
       const record = await getOwnedLiveStream(
         db,
@@ -409,7 +409,7 @@ export const liveStreamsRouter = new Hono<AppEnv>()
         HttpStatusCodes.SERVICE_UNAVAILABLE
       );
     }
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     const record = await getOwnedLiveStream(db, c.req.param("id"), authUser.id);
     if (!record) {
@@ -439,7 +439,7 @@ export const liveStreamsRouter = new Hono<AppEnv>()
         HttpStatusCodes.SERVICE_UNAVAILABLE
       );
     }
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     const record = await getOwnedLiveStream(db, c.req.param("id"), authUser.id);
     if (!record) {
@@ -474,7 +474,7 @@ export const liveStreamsRouter = new Hono<AppEnv>()
         HttpStatusCodes.SERVICE_UNAVAILABLE
       );
     }
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     const record = await getOwnedLiveStream(db, c.req.param("id"), authUser.id);
     if (!record) {
@@ -507,7 +507,7 @@ export const liveStreamsRouter = new Hono<AppEnv>()
         HttpStatusCodes.SERVICE_UNAVAILABLE
       );
     }
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     const record = await getOwnedLiveStream(db, c.req.param("id"), authUser.id);
     if (!record) {

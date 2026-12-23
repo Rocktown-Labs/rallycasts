@@ -9,8 +9,8 @@ import {
   venue,
   video,
 } from "@rallycaststv/db/schema/domain";
-import { and, desc, eq, like, notLike, or, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
+import { and, desc, eq, ilike, notIlike, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { Hono } from "hono";
 import * as HttpStatusCodes from "stoker/http-status-codes";
 
@@ -43,7 +43,7 @@ const findPlayerIdByUsername = async (
 
 export const playersRouter = new Hono<AppEnv>()
   .get("/", async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const query = c.req.query("q");
     const role = c.req.query("role");
 
@@ -59,15 +59,15 @@ export const playersRouter = new Hono<AppEnv>()
     conditions.push(
       eq(userProfile.onboardingStatus, "complete"),
       // Demo personas exist to fill test brackets; hide them from discovery.
-      notLike(user.email, DEMO_EMAIL_PATTERN)
+      notIlike(user.email, DEMO_EMAIL_PATTERN)
     );
 
     if (query) {
       conditions.push(
         or(
-          like(user.name, searchPattern(query)),
-          like(user.username, searchPattern(query)),
-          like(userProfile.homeCity, searchPattern(query))
+          ilike(user.name, searchPattern(query)),
+          ilike(user.username, searchPattern(query)),
+          ilike(userProfile.homeCity, searchPattern(query))
         )
       );
     }
@@ -94,7 +94,7 @@ export const playersRouter = new Hono<AppEnv>()
     return c.json({ players }, HttpStatusCodes.OK);
   })
   .get("/:username", optionalAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const rawUsername = c.req.param("username");
     const username = rawUsername.startsWith("@")
       ? rawUsername.slice(1)
@@ -198,11 +198,11 @@ export const playersRouter = new Hono<AppEnv>()
       .limit(20);
 
     const [followerStats] = await db
-      .select({ count: sql<number>`count(*)` })
+      .select({ count: sql<number>`count(*)::int` })
       .from(creatorFollow)
       .where(eq(creatorFollow.creatorUserId, player.id));
     const [likeStats] = await db
-      .select({ count: sql<number>`count(*)` })
+      .select({ count: sql<number>`count(*)::int` })
       .from(profileLike)
       .where(eq(profileLike.profileUserId, player.id));
     const viewerId = c.var.authSession?.user?.id;
@@ -284,7 +284,7 @@ export const playersRouter = new Hono<AppEnv>()
     );
   })
   .post("/:username/like", requireAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     const playerId = await findPlayerIdByUsername(db, c.req.param("username"));
     if (!playerId) {
@@ -307,7 +307,7 @@ export const playersRouter = new Hono<AppEnv>()
       .onConflictDoNothing();
 
     const [stats] = await db
-      .select({ count: sql<number>`count(*)` })
+      .select({ count: sql<number>`count(*)::int` })
       .from(profileLike)
       .where(eq(profileLike.profileUserId, playerId));
 
@@ -317,7 +317,7 @@ export const playersRouter = new Hono<AppEnv>()
     );
   })
   .delete("/:username/like", requireAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     const playerId = await findPlayerIdByUsername(db, c.req.param("username"));
     if (!playerId) {
@@ -334,7 +334,7 @@ export const playersRouter = new Hono<AppEnv>()
       );
 
     const [stats] = await db
-      .select({ count: sql<number>`count(*)` })
+      .select({ count: sql<number>`count(*)::int` })
       .from(profileLike)
       .where(eq(profileLike.profileUserId, playerId));
 

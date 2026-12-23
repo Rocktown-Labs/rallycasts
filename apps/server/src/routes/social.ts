@@ -118,7 +118,7 @@ const createLiveNotification = async (
 
 export const socialRouter = new Hono<AppEnv>()
   .get("/posts", async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const rows = await db
       .select({
         author: {
@@ -128,22 +128,29 @@ export const socialRouter = new Hono<AppEnv>()
           name: user.name,
           username: user.username,
         },
-        commentCount: sql<number>`count(distinct ${postComment.id})`,
-        likeCount: sql<number>`count(distinct ${postLike.userId})`,
+        commentCount: sql<number>`count(distinct ${postComment.id})::int`,
+        likeCount: sql<number>`count(distinct ${postLike.userId})::int`,
         post,
       })
       .from(post)
       .innerJoin(user, eq(post.userId, user.id))
       .leftJoin(postLike, eq(postLike.postId, post.id))
       .leftJoin(postComment, eq(postComment.postId, post.id))
-      .groupBy(post.id)
+      .groupBy(
+        post.id,
+        user.id,
+        user.displayUsername,
+        user.image,
+        user.name,
+        user.username
+      )
       .orderBy(desc(post.createdAt))
       .limit(50);
 
     return c.json({ posts: rows }, HttpStatusCodes.OK);
   })
   .post("/posts", requireAuth, zValidator("json", postSchema), async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     const { content } = c.req.valid("json");
     const record = {
@@ -165,7 +172,7 @@ export const socialRouter = new Hono<AppEnv>()
     return c.json({ post: record }, HttpStatusCodes.CREATED);
   })
   .post("/posts/:id/likes", requireAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     const postId = c.req.param("id");
     const [record] = await db
@@ -199,7 +206,7 @@ export const socialRouter = new Hono<AppEnv>()
     return c.json({ liked: true }, HttpStatusCodes.OK);
   })
   .delete("/posts/:id/likes", requireAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     const postId = c.req.param("id");
 
@@ -212,7 +219,7 @@ export const socialRouter = new Hono<AppEnv>()
     return c.json({ liked: false }, HttpStatusCodes.OK);
   })
   .get("/posts/:id/comments", async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const postId = c.req.param("id");
     const comments = await db
       .select({
@@ -237,7 +244,7 @@ export const socialRouter = new Hono<AppEnv>()
     requireAuth,
     zValidator("json", commentSchema),
     async (c) => {
-      const db = createDb(c.env.DB);
+      const db = createDb(c.env.HYPERDRIVE.connectionString);
       const { user: authUser } = c.var.authSession;
       const postId = c.req.param("id");
       const { content } = c.req.valid("json");
@@ -277,7 +284,7 @@ export const socialRouter = new Hono<AppEnv>()
     }
   )
   .get("/friends", requireAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     const friends = await db
       .select({
@@ -295,16 +302,16 @@ export const socialRouter = new Hono<AppEnv>()
     return c.json({ friends }, HttpStatusCodes.OK);
   })
   .get("/follows/:userId", optionalAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const targetUserId = c.req.param("userId");
     const viewerId = c.var.authSession?.user?.id;
 
     const [followerRow] = await db
-      .select({ count: sql<number>`count(*)` })
+      .select({ count: sql<number>`count(*)::int` })
       .from(creatorFollow)
       .where(eq(creatorFollow.creatorUserId, targetUserId));
     const [followingRow] = await db
-      .select({ count: sql<number>`count(*)` })
+      .select({ count: sql<number>`count(*)::int` })
       .from(creatorFollow)
       .where(eq(creatorFollow.followerUserId, targetUserId));
 
@@ -333,7 +340,7 @@ export const socialRouter = new Hono<AppEnv>()
     );
   })
   .post("/follows/:userId", requireAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     const targetUserId = c.req.param("userId");
 
@@ -365,7 +372,7 @@ export const socialRouter = new Hono<AppEnv>()
     return c.json({ following: true }, HttpStatusCodes.OK);
   })
   .delete("/follows/:userId", requireAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     const targetUserId = c.req.param("userId");
 
@@ -385,7 +392,7 @@ export const socialRouter = new Hono<AppEnv>()
     requireAuth,
     zValidator("json", friendRequestSchema),
     async (c) => {
-      const db = createDb(c.env.DB);
+      const db = createDb(c.env.HYPERDRIVE.connectionString);
       const { user: authUser } = c.var.authSession;
       const { message: requestMessage, toUserId } = c.req.valid("json");
 
@@ -458,7 +465,7 @@ export const socialRouter = new Hono<AppEnv>()
     }
   )
   .get("/friend-requests", requireAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     const requests = await db
       .select({
@@ -488,7 +495,7 @@ export const socialRouter = new Hono<AppEnv>()
     requireAuth,
     zValidator("json", respondToFriendRequestSchema),
     async (c) => {
-      const db = createDb(c.env.DB);
+      const db = createDb(c.env.HYPERDRIVE.connectionString);
       const { user: authUser } = c.var.authSession;
       const id = c.req.param("id");
       const { status } = c.req.valid("json");
@@ -540,7 +547,7 @@ export const socialRouter = new Hono<AppEnv>()
     }
   )
   .get("/notifications", requireAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     const rows = await db
       .select({
@@ -563,7 +570,7 @@ export const socialRouter = new Hono<AppEnv>()
     return c.json({ notifications: rows, unreadCount }, HttpStatusCodes.OK);
   })
   .post("/notifications/read", requireAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
 
     await db
@@ -603,7 +610,7 @@ export const socialRouter = new Hono<AppEnv>()
     return stub.fetch(new Request(c.req.raw, { headers }));
   })
   .get("/conversations", requireAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     const mine = await db
       .select({
@@ -712,7 +719,7 @@ export const socialRouter = new Hono<AppEnv>()
     requireAuth,
     zValidator("json", startConversationSchema),
     async (c) => {
-      const db = createDb(c.env.DB);
+      const db = createDb(c.env.HYPERDRIVE.connectionString);
       const { user: authUser } = c.var.authSession;
       const data = c.req.valid("json");
       const requestedParticipantIds = [
@@ -800,7 +807,7 @@ export const socialRouter = new Hono<AppEnv>()
     }
   )
   .get("/conversations/:id/realtime", requireAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     const conversationId = c.req.param("id");
     const [participant] = await db
@@ -845,7 +852,7 @@ export const socialRouter = new Hono<AppEnv>()
     return stub.fetch(new Request(c.req.raw, { headers }));
   })
   .get("/conversations/:id/messages", requireAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     const conversationId = c.req.param("id");
     const [participant] = await db
@@ -905,7 +912,7 @@ export const socialRouter = new Hono<AppEnv>()
     requireAuth,
     zValidator("json", messageSchema),
     async (c) => {
-      const db = createDb(c.env.DB);
+      const db = createDb(c.env.HYPERDRIVE.connectionString);
       const { user: authUser } = c.var.authSession;
       const conversationId = c.req.param("id");
       const { body } = c.req.valid("json");
@@ -975,7 +982,7 @@ export const socialRouter = new Hono<AppEnv>()
     }
   )
   .post("/shares", requireAuth, zValidator("json", shareSchema), async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     const data = c.req.valid("json");
     const record = {

@@ -4,7 +4,7 @@
 
 RallyCasts uses AI behind product-specific data workflows:
 
-1. Global search uses Gemini Embedding 2 through the shared embedding helper to create 768-dimensional embeddings and Cloudflare Vectorize with cosine similarity.
+1. Global search uses Gemini Embedding 2 through the shared embedding helper to create 768-dimensional embeddings stored in Postgres pgvector, with an HNSW cosine index.
 2. Authenticated Home uses the same embeddings for mixed candidate generation across videos, events, venues, players, and posts, then deterministic application scoring.
 3. A future trading-card workflow can use action-photo generation without adding a generic chat interface.
 
@@ -24,11 +24,11 @@ Organizations are not currently a search-document entity type. They should be ad
 
 ### Search safeguards
 
-- Private, friends-only, draft, processing, failed, and deleted videos are removed from the search-document table and vector index.
+- Private, friends-only, draft, processing, failed, and deleted videos are removed from the search-document table and its pgvector embedding.
 - Search results independently require videos to be public and ready and events to be published.
 - Vector matches are restored to similarity order after the D1 lookup.
 - Embedding status and model are recorded as pending, ready, or failed.
-- Keyword search remains the fallback when AI or Vectorize bindings are unavailable.
+- Keyword search remains the fallback when the Gemini API is unavailable or no embeddings are ready.
 - The legacy video feed lazily queues missing video embeddings for its first 12 fallback candidates, while `/api/v1/search/backfill` lets a platform admin queue existing profiles, posts, videos, events, and venues in larger batches.
 
 ## Fields suitable for feed ranking
@@ -46,7 +46,7 @@ These fields may influence recommendations when the user has supplied them or ge
 
 The current schema does not store follows, feed impressions, watch time/completion, hides, reports, or explicit content preferences. Those should be added before calling the feed personalized; likes alone create a narrow and easily biased signal.
 
-## Fields that must not be embedded or exposed to Vectorize
+## Fields that must not be embedded or indexed
 
 - Email, authentication/session data, payment records, Stripe IDs, and account secrets
 - Date of birth or exact age
@@ -54,7 +54,7 @@ The current schema does not store follows, feed impressions, watch time/completi
 - Direct messages, private/friends-only content, draft content, or private challenge details
 - Internal moderation notes or organizer/member audit data
 
-Use coarse location or opaque venue IDs as filters after candidate generation. Do not encode precise coordinates into searchable text or vector metadata.
+Use coarse location or opaque venue IDs as filters after candidate generation. Do not encode precise coordinates into searchable text or vector metadata. The pgvector column is fixed at 768 dimensions.
 
 ## Home-feed pipeline
 
@@ -67,7 +67,7 @@ Use coarse location or opaque venue IDs as filters after candidate generation. D
 
 The shipped `/api/v1/feed/home` endpoint returns typed mixed items with `reason`, `score`, and normalized signal values. Embeddings do not decide permissions or final order by themselves; they supply the semantic score that is blended with social, location, freshness, and engagement signals.
 
-Do not mix providers in the same live vector corpus. Gemini Embedding 2 vectors are not comparable to older embedding spaces, so existing search documents should be re-embedded with `/api/v1/search/backfill` and verified for the current `embedding_model`.
+Do not mix providers in the same live vector corpus. Gemini Embedding 2 vectors are not comparable to older embedding spaces, so existing search documents should be re-embedded with `/api/v1/search/backfill` and verified for the current `embedding_model`. Gemini Embedding 2 also accepts multimodal content parts; text documents currently use text-only parts.
 
 These are product defaults, not ML truth. Feed impressions, watch completion, hides, and registrations should eventually replace likes as stronger quality signals and make the weights measurable.
 

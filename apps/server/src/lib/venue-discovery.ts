@@ -34,7 +34,7 @@ export async function discoverAndCacheAreaVenues({
   lng: number;
   radiusMiles?: number;
 }) {
-  // 1. Check local D1 database first within radius
+  // 1. Check the Postgres venue cache first within radius
   const nearbyCandidates = await db
     .select()
     .from(venue)
@@ -56,7 +56,7 @@ export async function discoverAndCacheAreaVenues({
       return Date.now() - updated > SIX_MONTHS_MS;
     });
 
-  // 2. If D1 already has cached venues in this area and they're not stale,
+  // 2. If Postgres already has cached venues in this area and they're not stale,
   // return immediately! Zero external API calls, zero cost, no overlap!
   if (dbVenues.length > 0 && !isStale) {
     return {
@@ -116,7 +116,7 @@ export async function discoverAndCacheAreaVenues({
       await db.insert(venue).values(toInsert).onConflictDoNothing();
 
       // 4. Embed the spots once we get them!
-      // Index into Vectorize search index with Gemini embeddings
+      // Index into the pgvector search table with Gemini embeddings
       for (const inserted of toInsert) {
         try {
           // oxlint-disable-next-line eslint/no-await-in-loop -- external API sync, sequential to respect rate limits
@@ -156,7 +156,7 @@ export async function discoverAndCacheAreaVenues({
       }
     }
 
-    // Re-fetch cached venues from D1
+    // Re-fetch cached venues from Postgres
     const refreshedCandidates = await db
       .select()
       .from(venue)

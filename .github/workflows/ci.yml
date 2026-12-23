@@ -14,6 +14,17 @@ jobs:
   test:
     name: Test
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_DB: rallycasts_test
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_USER: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d rallycasts_test" --health-interval 5s --health-timeout 5s --health-retries 20
     steps:
       - uses: actions/checkout@v7
 
@@ -35,6 +46,7 @@ jobs:
       - name: Test
         run: bun run test --filter=server
         env:
+          DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/rallycasts_test
           BETTER_AUTH_SECRET: test-secret-test-secret-test-secret-test-secret
           BETTER_AUTH_URL: http://localhost:3000
           CORS_ORIGIN: http://localhost:3001

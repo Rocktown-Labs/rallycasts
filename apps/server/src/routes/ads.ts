@@ -175,7 +175,7 @@ const reviewSchema = z.object({
 
 export const adsRouter = new Hono<AppEnv>()
   .get("/vast", async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const placement = "preroll" as const;
     const context = {
       city: c.req.query("city") ?? null,
@@ -194,7 +194,7 @@ export const adsRouter = new Hono<AppEnv>()
 
     // RallyCasts Pro is ad-free: entitled viewers never receive a preroll.
     if (c.env.BETTER_AUTH_SECRET) {
-      const auth = createAuth(c.env.DB);
+      const auth = createAuth(c.env.HYPERDRIVE.connectionString);
       const session = await auth.api.getSession({
         headers: c.req.raw.headers,
       });
@@ -240,7 +240,7 @@ export const adsRouter = new Hono<AppEnv>()
     return vastXml(c, signedXml);
   })
   .get("/beacon", async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const params = {
       c: c.req.query("c") ?? "",
       cr: c.req.query("cr") ?? "",
@@ -282,7 +282,7 @@ export const adsRouter = new Hono<AppEnv>()
     return c.body(null, HttpStatusCodes.NO_CONTENT);
   })
   .post("/impressions", async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const body = (await c.req.json().catch(() => null)) as {
       c?: string;
       cr?: string;
@@ -308,7 +308,7 @@ export const adsRouter = new Hono<AppEnv>()
     return c.json({ received: true }, HttpStatusCodes.ACCEPTED);
   })
   .post("/clicks", async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const body = (await c.req.json().catch(() => null)) as {
       c?: string;
       cr?: string;
@@ -331,7 +331,7 @@ export const adsRouter = new Hono<AppEnv>()
     return c.json({ received: true }, HttpStatusCodes.ACCEPTED);
   })
   .get("/campaigns", requireAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     const organizationId = c.req.query("organizationId");
     if (!organizationId) {
@@ -402,7 +402,7 @@ export const adsRouter = new Hono<AppEnv>()
   })
   // oxlint-disable-next-line complexity -- Campaign creation validates budgets, flight, event ownership, and creatives.
   .post("/campaigns", requireAuth, requireVerifiedAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     const body = (await c.req.json().catch(() => null)) as Record<
       string,
@@ -490,7 +490,7 @@ export const adsRouter = new Hono<AppEnv>()
     requireVerifiedAuth,
     zValidator("json", campaignPatchSchema),
     async (c) => {
-      const db = createDb(c.env.DB);
+      const db = createDb(c.env.HYPERDRIVE.connectionString);
       const { user: authUser } = c.var.authSession;
       const campaignId = c.req.param("id");
       const body = c.req.valid("json");
@@ -621,7 +621,7 @@ export const adsRouter = new Hono<AppEnv>()
           HttpStatusCodes.SERVICE_UNAVAILABLE
         );
       }
-      const db = createDb(c.env.DB);
+      const db = createDb(c.env.HYPERDRIVE.connectionString);
       const { user: authUser } = c.var.authSession;
       const campaignId = c.req.param("id");
       const { amountCents } = c.req.valid("json");
@@ -701,7 +701,7 @@ export const adsRouter = new Hono<AppEnv>()
     requireAuth,
     zValidator("json", reviewSchema),
     async (c) => {
-      const db = createDb(c.env.DB);
+      const db = createDb(c.env.HYPERDRIVE.connectionString);
       const { user: authUser } = c.var.authSession;
       if (
         !authUser.emailVerified ||
@@ -755,7 +755,7 @@ export const adsRouter = new Hono<AppEnv>()
     }
   )
   .get("/campaigns/:id/stats", requireAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     const campaignId = c.req.param("id");
     const [campaign] = await db
@@ -815,7 +815,7 @@ export const adsRouter = new Hono<AppEnv>()
     );
   })
   .get("/pending", requireAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     if (
       !authUser.emailVerified ||

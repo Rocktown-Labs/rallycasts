@@ -14,7 +14,7 @@ import { createNotification } from "./notifications";
 export interface SendTournamentNotificationOptions {
   db: ReturnType<typeof createDb>;
   env: {
-    DB: D1Database;
+    HYPERDRIVE: Hyperdrive;
     EXPO_ACCESS_TOKEN?: string;
     RESEND_API_KEY?: string;
     USER_NOTIFICATIONS?: DurableObjectNamespace;
@@ -192,7 +192,7 @@ const sendMatchCallEmail = async (
 const notifyPlayerForMatch = async (
   db: ReturnType<typeof createDb>,
   env: {
-    DB: D1Database;
+    HYPERDRIVE: Hyperdrive;
     EXPO_ACCESS_TOKEN?: string;
     RESEND_API_KEY?: string;
     USER_NOTIFICATIONS?: DurableObjectNamespace;

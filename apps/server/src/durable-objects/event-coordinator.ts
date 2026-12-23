@@ -14,7 +14,7 @@ import type { EventActivityMessage } from "../lib/event-activity";
 import { createId } from "../lib/ids";
 
 interface EventCoordinatorEnv {
-  DB: D1Database;
+  HYPERDRIVE: Hyperdrive;
   EVENT_ACTIVITY_QUEUE?: Queue<EventActivityMessage>;
 }
 
@@ -190,9 +190,9 @@ const advanceSingleEliminationBracket = async (
 
 export class EventCoordinator extends DurableObject<EventCoordinatorEnv> {
   async getSnapshot(eventId: string) {
-    const db = createDb(this.env.DB);
+    const db = createDb(this.env.HYPERDRIVE.connectionString);
     const [registrationCount] = await db
-      .select({ count: sql<number>`count(*)` })
+      .select({ count: sql<number>`count(*)::int` })
       .from(eventRegistration)
       .where(
         and(
@@ -220,7 +220,7 @@ export class EventCoordinator extends DurableObject<EventCoordinatorEnv> {
   }
 
   async joinEvent({ eventId, userId }: JoinEventInput) {
-    const db = createDb(this.env.DB);
+    const db = createDb(this.env.HYPERDRIVE.connectionString);
     const [record] = await db
       .select()
       .from(event)
@@ -232,7 +232,7 @@ export class EventCoordinator extends DurableObject<EventCoordinatorEnv> {
     }
 
     const [countRow] = await db
-      .select({ count: sql<number>`count(*)` })
+      .select({ count: sql<number>`count(*)::int` })
       .from(eventRegistration)
       .where(
         and(
@@ -291,7 +291,7 @@ export class EventCoordinator extends DurableObject<EventCoordinatorEnv> {
   }
 
   async submitScore(input: SubmitScoreInput) {
-    const db = createDb(this.env.DB);
+    const db = createDb(this.env.HYPERDRIVE.connectionString);
     const [match] = await db
       .select()
       .from(eventMatch)

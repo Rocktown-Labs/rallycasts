@@ -8,10 +8,7 @@ import { createId } from "./ids";
 import type { AppEnv } from "./types";
 
 type Db = ReturnType<typeof createDb>;
-type SearchBindings = Pick<
-  AppEnv["Bindings"],
-  "GOOGLE_GENERATIVE_AI_API_KEY" | "SEARCH_INDEX"
->;
+type SearchBindings = Pick<AppEnv["Bindings"], "GOOGLE_GENERATIVE_AI_API_KEY">;
 type WaitUntilExecutionContext = Pick<ExecutionContext, "waitUntil">;
 
 type SearchEntityType = "event" | "post" | "profile" | "venue" | "video";
@@ -44,6 +41,8 @@ export const upsertSearchDocument = async (
 
   const values = {
     content: input.content,
+    embedding: null,
+    embeddingModel: null,
     embeddingStatus: "pending" as const,
     entityId: input.entityId,
     entityType: input.entityType,
@@ -82,7 +81,7 @@ export const indexSearchDocumentVector = async (
     title: string;
   }
 ) => {
-  if (!(env.SEARCH_INDEX && env.GOOGLE_GENERATIVE_AI_API_KEY)) {
+  if (!env.GOOGLE_GENERATIVE_AI_API_KEY) {
     return { indexed: false, reason: "missing-bindings" as const };
   }
 
@@ -101,26 +100,13 @@ export const indexSearchDocumentVector = async (
       return { indexed: false, reason: "missing-embedding" as const };
     }
 
-    const source = document.metadataJson
-      ? safeParseMetadata(document.metadataJson)
-      : {};
-
-    await env.SEARCH_INDEX.upsert([
-      {
-        id: document.id,
-        metadata: {
-          embeddingModel: embedding.model,
-          entityId: document.entityId,
-          entityType: document.entityType,
-          ...("source" in source ? source : {}),
-        },
-        values: embedding.values,
-      },
-    ]);
-
     await db
       .update(searchDocument)
-      .set({ embeddingModel: embedding.model, embeddingStatus: "ready" })
+      .set({
+        embedding: embedding.values,
+        embeddingModel: embedding.model,
+        embeddingStatus: "ready",
+      })
       .where(eq(searchDocument.id, document.id));
 
     return { indexed: true as const };
@@ -139,7 +125,7 @@ export const scheduleSearchDocumentIndex = (
   env: SearchBindings,
   document: Parameters<typeof indexSearchDocumentVector>[2]
 ) => {
-  if (!(env.SEARCH_INDEX && env.GOOGLE_GENERATIVE_AI_API_KEY)) {
+  if (!env.GOOGLE_GENERATIVE_AI_API_KEY) {
     return;
   }
 
@@ -154,20 +140,10 @@ export const scheduleSearchDocumentIndex = (
 
 export const removeSearchDocument = async (
   db: Db,
-  env: SearchBindings,
+  _env: SearchBindings,
   entityType: SearchEntityType,
   entityId: string
 ) => {
-  const records = await db
-    .select({ id: searchDocument.id })
-    .from(searchDocument)
-    .where(
-      and(
-        eq(searchDocument.entityId, entityId),
-        eq(searchDocument.entityType, entityType)
-      )
-    );
-
   await db
     .delete(searchDocument)
     .where(
@@ -176,15 +152,6 @@ export const removeSearchDocument = async (
         eq(searchDocument.entityType, entityType)
       )
     );
-
-  const ids = records.map((record) => record.id);
-  if (ids.length > 0 && env.SEARCH_INDEX?.deleteByIds) {
-    try {
-      await env.SEARCH_INDEX.deleteByIds(ids);
-    } catch {
-      // D1 is authoritative, so an orphaned vector cannot resolve to content.
-    }
-  }
 };
 
 export const syncVenueSearchDocument = async (
@@ -203,14 +170,4 @@ export const syncVenueSearchDocument = async (
     title: record.name,
   });
   scheduleSearchDocumentIndex(getExecutionContext, db, env, searchRecord);
-};
-
-const safeParseMetadata = (metadataJson: string) => {
-  try {
-    return {
-      source: JSON.parse(metadataJson) as Record<string, unknown>,
-    };
-  } catch {
-    return {};
-  }
 };

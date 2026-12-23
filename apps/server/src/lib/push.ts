@@ -140,7 +140,7 @@ export const sendPushNotifications = async (
     userId: string;
   }[] = [];
   for (const userBatch of chunk(userIds, 90)) {
-    // oxlint-disable-next-line eslint/no-await-in-loop -- D1 limits bound parameters; token lookup is chunked
+    // oxlint-disable-next-line eslint/no-await-in-loop -- Postgres and Hyperdrive have per-query limits; token lookup is chunked
     const rows = await db
       .select({
         id: pushToken.id,
@@ -331,7 +331,7 @@ export const checkPushReceipts = async (
 
 export const countActivePushTokens = async (db: Db, userId: string) => {
   const [row] = await db
-    .select({ count: sql<number>`count(*)` })
+    .select({ count: sql<number>`count(*)::int` })
     .from(pushToken)
     .where(and(eq(pushToken.userId, userId), isNull(pushToken.disabledAt)));
   return row?.count ?? 0;

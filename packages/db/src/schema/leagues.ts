@@ -1,18 +1,24 @@
-import { sql } from "drizzle-orm";
-import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import {
+  boolean,
+  index,
+  integer,
+  pgTable,
+  text,
+  timestamp as pgTimestamp,
+} from "drizzle-orm/pg-core";
 
 import { user } from "./auth";
 import { video } from "./domain";
 
 const timestamp = (name: string) =>
-  integer(name, { mode: "timestamp_ms" })
-    .default(sql`(cast(unixepoch('subsecond') * 1000 as integer))`)
+  pgTimestamp(name, { mode: "date", withTimezone: true })
+    .defaultNow()
     .notNull();
 
 const nullableTimestamp = (name: string) =>
-  integer(name, { mode: "timestamp_ms" });
+  pgTimestamp(name, { mode: "date", withTimezone: true });
 
-export const leagueProgram = sqliteTable(
+export const leagueProgram = pgTable(
   "league_program",
   {
     cohortTargetUnits: integer("cohort_target_units").default(8).notNull(),
@@ -23,7 +29,7 @@ export const leagueProgram = sqliteTable(
       enum: ["singles", "doubles_fixed", "squad_ab", "mlp_draft"],
     }).notNull(),
     id: text("id").primaryKey(),
-    isActive: integer("is_active", { mode: "boolean" }).default(true).notNull(),
+    isActive: boolean("is_active").default(true).notNull(),
     regionName: text("region_name").notNull(),
     season: text("season", {
       enum: ["spring", "summer", "fall", "winter"],
@@ -37,7 +43,7 @@ export const leagueProgram = sqliteTable(
   ]
 );
 
-export const leagueProgramQueue = sqliteTable(
+export const leagueProgramQueue = pgTable(
   "league_program_queue",
   {
     id: text("id").primaryKey(),
@@ -62,7 +68,7 @@ export const leagueProgramQueue = sqliteTable(
   ]
 );
 
-export const league = sqliteTable(
+export const league = pgTable(
   "league",
   {
     casterMode: text("caster_mode", {
@@ -82,9 +88,7 @@ export const league = sqliteTable(
       onDelete: "set null",
     }),
     id: text("id").primaryKey(),
-    isVideoLeague: integer("is_video_league", { mode: "boolean" })
-      .default(true)
-      .notNull(),
+    isVideoLeague: boolean("is_video_league").default(true).notNull(),
     locationLabel: text("location_label").notNull(),
     matchWindowDays: integer("match_window_days").default(7).notNull(),
     maxUnits: integer("max_units").notNull(),
@@ -125,7 +129,7 @@ export const league = sqliteTable(
   ]
 );
 
-export const leagueTeam = sqliteTable(
+export const leagueTeam = pgTable(
   "league_team",
   {
     captainUserId: text("captain_user_id")
@@ -145,7 +149,7 @@ export const leagueTeam = sqliteTable(
   (table) => [index("league_team_league_idx").on(table.leagueId)]
 );
 
-export const leagueRosterMember = sqliteTable(
+export const leagueRosterMember = pgTable(
   "league_roster_member",
   {
     displayName: text("display_name").notNull(),
@@ -176,7 +180,7 @@ export const leagueRosterMember = sqliteTable(
   ]
 );
 
-export const leagueMatchup = sqliteTable(
+export const leagueMatchup = pgTable(
   "league_matchup",
   {
     awayTeamId: text("away_team_id")
@@ -223,7 +227,7 @@ export const leagueMatchup = sqliteTable(
   ]
 );
 
-export const leagueMatchupSubgame = sqliteTable(
+export const leagueMatchupSubgame = pgTable(
   "league_matchup_subgame",
   {
     id: text("id").primaryKey(),
@@ -251,7 +255,7 @@ export const leagueMatchupSubgame = sqliteTable(
   (table) => [index("league_matchup_subgame_matchup_idx").on(table.matchupId)]
 );
 
-export const leaguePost = sqliteTable(
+export const leaguePost = pgTable(
   "league_post",
   {
     authorUserId: text("author_user_id").references(() => user.id, {

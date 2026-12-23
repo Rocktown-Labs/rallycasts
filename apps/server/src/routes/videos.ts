@@ -34,6 +34,10 @@ import {
   upsertSearchDocument,
 } from "../lib/search-index";
 import {
+  semanticSearchDocuments,
+  similarityFromDistance,
+} from "../lib/search-vectors";
+import {
   DEFAULT_SHOWCASE_VIDEOS,
   ensureShowcaseVideoInDb,
 } from "../lib/showcase-videos";
@@ -114,7 +118,7 @@ interface VideoCursor {
   timestamp: number;
 }
 
-const videoSortTimestamp = sql<number>`coalesce(${video.publishedAt}, ${video.createdAt})`;
+const videoSortTimestamp = sql<Date>`date_trunc('milliseconds', coalesce(${video.publishedAt}, ${video.createdAt}))`;
 
 const toRadians = (degrees: number) => (degrees * Math.PI) / 180;
 
@@ -337,7 +341,7 @@ const resolveVideoId = async (
 
 export const videosRouter = new Hono<AppEnv>()
   .get("/", async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const requestedLimit = Math.trunc(Number(c.req.query("limit") ?? ""));
     const limit = Number.isFinite(requestedLimit)
       ? Math.min(Math.max(requestedLimit, 1), MAX_VIDEO_PAGE_SIZE)
@@ -360,9 +364,9 @@ export const videosRouter = new Hono<AppEnv>()
       ? and(
           visibilityFilter,
           or(
-            lt(videoSortTimestamp, cursor.timestamp),
+            lt(videoSortTimestamp, new Date(cursor.timestamp).toISOString()),
             and(
-              eq(videoSortTimestamp, cursor.timestamp),
+              eq(videoSortTimestamp, new Date(cursor.timestamp).toISOString()),
               lt(video.id, cursor.id)
             )
           )
@@ -395,7 +399,7 @@ export const videosRouter = new Hono<AppEnv>()
     );
   })
   .get("/me", requireAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     const videos = await db
       .select()
@@ -409,7 +413,7 @@ export const videosRouter = new Hono<AppEnv>()
   })
   // oxlint-disable-next-line complexity -- Legacy video feed combines semantic, social, location, freshness, and engagement signals.
   .get("/feed", requireAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     const [profile] = await db
       .select()
@@ -423,11 +427,7 @@ export const videosRouter = new Hono<AppEnv>()
       .orderBy(desc(videoSortTimestamp), desc(video.id))
       .limit(FEED_CANDIDATE_LIMIT);
 
-    if (
-      c.env.SEARCH_INDEX &&
-      c.env.GOOGLE_GENERATIVE_AI_API_KEY &&
-      fallbackVideos.length > 0
-    ) {
+    if (c.env.GOOGLE_GENERATIVE_AI_API_KEY && fallbackVideos.length > 0) {
       const existingDocuments = await db
         .select({
           embeddingStatus: searchDocument.embeddingStatus,
@@ -480,54 +480,41 @@ export const videosRouter = new Hono<AppEnv>()
     const semanticScores = new Map<string, number>();
     let semanticVideos: (typeof video.$inferSelect)[] = [];
     const intent = profile ? buildFeedIntent(profile) : "";
-    if (intent && c.env.SEARCH_INDEX && c.env.GOOGLE_GENERATIVE_AI_API_KEY) {
+    if (intent && c.env.GOOGLE_GENERATIVE_AI_API_KEY) {
       const embedding = await generateEmbedding(c.env, intent, "query");
       const intentVector = embedding?.values;
       if (intentVector) {
-        const matches = await c.env.SEARCH_INDEX.query(intentVector, {
-          topK: FEED_CANDIDATE_LIMIT,
+        const documents = await semanticSearchDocuments({
+          db,
+          limit: FEED_CANDIDATE_LIMIT * 2,
+          vector: intentVector,
         });
-        const documentIds = matches.matches.map((match) => match.id);
-        if (documentIds.length > 0) {
-          const documents = await db
-            .select({
-              entityId: searchDocument.entityId,
-              id: searchDocument.id,
-            })
-            .from(searchDocument)
+        const semanticVideoIds: string[] = [];
+        for (const document of documents) {
+          if (document.entityType !== "video") {
+            continue;
+          }
+          semanticVideoIds.push(document.entityId);
+          semanticScores.set(
+            document.entityId,
+            similarityFromDistance(document.distance)
+          );
+        }
+        if (semanticVideoIds.length > 0) {
+          const rows = await db
+            .select()
+            .from(video)
             .where(
               and(
-                inArray(searchDocument.id, documentIds),
-                eq(searchDocument.entityType, "video")
+                inArray(video.id, semanticVideoIds),
+                eq(video.status, "ready"),
+                eq(video.visibility, "public")
               )
             );
-          const documentById = new Map(
-            documents.map((document) => [document.id, document.entityId])
-          );
-          const semanticVideoIds: string[] = [];
-          for (const match of matches.matches) {
-            const videoId = documentById.get(match.id);
-            if (videoId) {
-              semanticVideoIds.push(videoId);
-              semanticScores.set(videoId, match.score ?? 0);
-            }
-          }
-          if (semanticVideoIds.length > 0) {
-            const rows = await db
-              .select()
-              .from(video)
-              .where(
-                and(
-                  inArray(video.id, semanticVideoIds),
-                  eq(video.status, "ready"),
-                  eq(video.visibility, "public")
-                )
-              );
-            const rowById = new Map(rows.map((row) => [row.id, row]));
-            semanticVideos = semanticVideoIds
-              .map((id) => rowById.get(id))
-              .filter((row): row is (typeof rows)[number] => row !== undefined);
-          }
+          const rowById = new Map(rows.map((row) => [row.id, row]));
+          semanticVideos = semanticVideoIds
+            .map((id) => rowById.get(id))
+            .filter((row): row is (typeof rows)[number] => row !== undefined);
         }
       }
     }
@@ -550,7 +537,7 @@ export const videosRouter = new Hono<AppEnv>()
       candidateIds.length > 0
         ? db
             .select({
-              count: sql<number>`count(*)`,
+              count: sql<number>`count(*)::int`,
               videoId: videoLike.videoId,
             })
             .from(videoLike)
@@ -648,7 +635,7 @@ export const videosRouter = new Hono<AppEnv>()
     });
   })
   .post("/", requireAuth, zValidator("json", createVideoSchema), async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     const data = c.req.valid("json");
     const {
@@ -699,7 +686,7 @@ export const videosRouter = new Hono<AppEnv>()
     requireAuth,
     zValidator("json", uploadStateSchema),
     async (c) => {
-      const db = createDb(c.env.DB);
+      const db = createDb(c.env.HYPERDRIVE.connectionString);
       const { user: authUser } = c.var.authSession;
       const id = c.req.param("id");
       const { state } = c.req.valid("json");
@@ -731,7 +718,7 @@ export const videosRouter = new Hono<AppEnv>()
     }
   )
   .get("/:id/studio", requireAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     const id = c.req.param("id");
     const [record] = await db
@@ -761,7 +748,7 @@ export const videosRouter = new Hono<AppEnv>()
     requireVerifiedAuth,
     zValidator("json", createClipSchema),
     async (c) => {
-      const db = createDb(c.env.DB);
+      const db = createDb(c.env.HYPERDRIVE.connectionString);
       const { user: authUser } = c.var.authSession;
       const id = c.req.param("id");
       const data = c.req.valid("json");
@@ -832,7 +819,7 @@ export const videosRouter = new Hono<AppEnv>()
     }
   )
   .get("/:id", async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const id = await resolveVideoId(db, c.req.param("id"));
 
     await ensureShowcaseVideoInDb(db, id);
@@ -868,7 +855,9 @@ export const videosRouter = new Hono<AppEnv>()
     // Unpublished work (drafts, uploads, processing) is owner-only, even when
     // marked public. Ready videos skip the session lookup entirely.
     if (videoRecord.status !== "ready") {
-      const authSession = await createAuth(c.env.DB).api.getSession({
+      const authSession = await createAuth(
+        c.env.HYPERDRIVE.connectionString
+      ).api.getSession({
         headers: c.req.raw.headers,
       });
       if (authSession?.user?.id !== videoRecord.ownerUserId) {
@@ -880,7 +869,9 @@ export const videosRouter = new Hono<AppEnv>()
     }
 
     if (videoRecord.visibility !== "public") {
-      const authSession = await createAuth(c.env.DB).api.getSession({
+      const authSession = await createAuth(
+        c.env.HYPERDRIVE.connectionString
+      ).api.getSession({
         headers: c.req.raw.headers,
       });
       const viewerId = authSession?.user?.id;
@@ -960,7 +951,7 @@ export const videosRouter = new Hono<AppEnv>()
     );
   })
   .get("/:id/playback", requireAuth, requireVerifiedAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     const id = c.req.param("id");
     const [record] = await db
@@ -1034,7 +1025,7 @@ export const videosRouter = new Hono<AppEnv>()
     zValidator("json", updateVideoSchema),
     // oxlint-disable-next-line complexity
     async (c) => {
-      const db = createDb(c.env.DB);
+      const db = createDb(c.env.HYPERDRIVE.connectionString);
       const { user: authUser } = c.var.authSession;
       const id = c.req.param("id");
       const data = c.req.valid("json");
@@ -1192,7 +1183,7 @@ export const videosRouter = new Hono<AppEnv>()
     }
   )
   .delete("/:id", requireAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     const id = c.req.param("id");
     const [record] = await db
@@ -1233,14 +1224,14 @@ export const videosRouter = new Hono<AppEnv>()
     return c.json({ id, message: "Video deleted" }, HttpStatusCodes.OK);
   })
   .get("/:id/social", async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const id = c.req.param("id");
     await ensureShowcaseVideoInDb(db, id);
 
     const [counts] = await db
       .select({
-        comments: sql<number>`count(distinct ${videoComment.id})`,
-        likes: sql<number>`count(distinct ${videoLike.userId})`,
+        comments: sql<number>`count(distinct ${videoComment.id})::int`,
+        likes: sql<number>`count(distinct ${videoLike.userId})::int`,
         views: video.viewCount,
       })
       .from(video)
@@ -1253,13 +1244,16 @@ export const videosRouter = new Hono<AppEnv>()
           eq(video.visibility, "public")
         )
       )
+      .groupBy(video.id, video.viewCount)
       .limit(1);
 
     const views = counts?.views ?? 0;
 
     let hasLiked = false;
     try {
-      const authSession = await createAuth(c.env.DB).api.getSession({
+      const authSession = await createAuth(
+        c.env.HYPERDRIVE.connectionString
+      ).api.getSession({
         headers: c.req.raw.headers,
       });
       const viewerId = authSession?.user?.id;
@@ -1286,7 +1280,7 @@ export const videosRouter = new Hono<AppEnv>()
     );
   })
   .post("/:id/views", async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const id = c.req.param("id");
     await ensureShowcaseVideoInDb(db, id);
 
@@ -1308,7 +1302,9 @@ export const videosRouter = new Hono<AppEnv>()
 
     let viewerId: string | undefined;
     try {
-      const authSession = await createAuth(c.env.DB).api.getSession({
+      const authSession = await createAuth(
+        c.env.HYPERDRIVE.connectionString
+      ).api.getSession({
         headers: c.req.raw.headers,
       });
       viewerId = authSession?.user?.id;
@@ -1344,7 +1340,7 @@ export const videosRouter = new Hono<AppEnv>()
     "/:id/views/:viewId",
     zValidator("json", watchProgressSchema),
     async (c) => {
-      const db = createDb(c.env.DB);
+      const db = createDb(c.env.HYPERDRIVE.connectionString);
       const id = c.req.param("id");
       const viewId = c.req.param("viewId");
       const payload = c.req.valid("json");
@@ -1372,7 +1368,7 @@ export const videosRouter = new Hono<AppEnv>()
     }
   )
   .post("/:id/likes", requireAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     const id = c.req.param("id");
     await ensureShowcaseVideoInDb(db, id);
@@ -1418,7 +1414,7 @@ export const videosRouter = new Hono<AppEnv>()
     return c.json({ liked: true }, HttpStatusCodes.OK);
   })
   .delete("/:id/likes", requireAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     const id = c.req.param("id");
     await ensureShowcaseVideoInDb(db, id);
@@ -1430,7 +1426,7 @@ export const videosRouter = new Hono<AppEnv>()
     return c.json({ liked: false }, HttpStatusCodes.OK);
   })
   .get("/:id/comments", async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const id = c.req.param("id");
     await ensureShowcaseVideoInDb(db, id);
 
@@ -1472,7 +1468,7 @@ export const videosRouter = new Hono<AppEnv>()
       })
     ),
     async (c) => {
-      const db = createDb(c.env.DB);
+      const db = createDb(c.env.HYPERDRIVE.connectionString);
       const { user: authUser } = c.var.authSession;
       const id = c.req.param("id");
       const { content, replyToCommentId } = c.req.valid("json");
@@ -1594,7 +1590,7 @@ export const videosRouter = new Hono<AppEnv>()
     requireAuth,
     zValidator("json", pinCommentSchema),
     async (c) => {
-      const db = createDb(c.env.DB);
+      const db = createDb(c.env.HYPERDRIVE.connectionString);
       const { user: authUser } = c.var.authSession;
       const id = c.req.param("id");
       const commentId = c.req.param("commentId");

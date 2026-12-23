@@ -1,6 +1,6 @@
 import { createDb } from "@rallycaststv/db";
 import { venueVisit } from "@rallycaststv/db/schema/domain";
-import { and, count, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import * as HttpStatusCodes from "stoker/http-status-codes";
 
@@ -18,7 +18,7 @@ export const venueAnalyticsRouter = new Hono<AppEnv>().get(
   // oxlint-disable-next-line complexity -- Handler aggregates real presence, visits, peak hours and peak days.
   async (c) => {
     const param = c.req.param("id");
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const authUser = c.var.authSession?.user;
 
     const venueRecord = await findVenueByIdOrSlug({
@@ -46,7 +46,9 @@ export const venueAnalyticsRouter = new Hono<AppEnv>().get(
       try {
         await db
           .delete(venueVisit)
-          .where(sql`${venueVisit.createdAt} < ${retentionCutoff.getTime()}`);
+          .where(
+            sql`${venueVisit.createdAt} < ${retentionCutoff.toISOString()}`
+          );
       } catch (error) {
         console.error(
           JSON.stringify({
@@ -82,12 +84,12 @@ export const venueAnalyticsRouter = new Hono<AppEnv>().get(
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const todayVisits = await db
-      .select({ count: count() })
+      .select({ count: sql<number>`count(*)::int` })
       .from(venueVisit)
       .where(
         and(
           eq(venueVisit.venueId, venueId),
-          sql`${venueVisit.enteredAt} >= ${today.getTime()}`
+          sql`${venueVisit.enteredAt} >= ${today.toISOString()}`
         )
       );
 
@@ -95,17 +97,19 @@ export const venueAnalyticsRouter = new Hono<AppEnv>().get(
     weekStart.setDate(weekStart.getDate() - 7);
     weekStart.setHours(0, 0, 0, 0);
     const weekVisits = await db
-      .select({ count: count() })
+      .select({ count: sql<number>`count(*)::int` })
       .from(venueVisit)
       .where(
         and(
           eq(venueVisit.venueId, venueId),
-          sql`${venueVisit.enteredAt} >= ${weekStart.getTime()}`
+          sql`${venueVisit.enteredAt} >= ${weekStart.toISOString()}`
         )
       );
 
     const durations = await db
-      .select({ avgDuration: sql<number>`AVG(${venueVisit.durationMinutes})` })
+      .select({
+        avgDuration: sql<number>`AVG(${venueVisit.durationMinutes})::float`,
+      })
       .from(venueVisit)
       .where(
         and(
@@ -116,18 +120,18 @@ export const venueAnalyticsRouter = new Hono<AppEnv>().get(
 
     const peakHours = await db
       .select({
-        hour: sql<number>`strftime('%H', ${venueVisit.enteredAt} / 1000, 'unixepoch')`,
-        visits: count(),
+        hour: sql<number>`extract(hour from ${venueVisit.enteredAt})::int`,
+        visits: sql<number>`count(*)::int`,
       })
       .from(venueVisit)
       .where(
         and(
           eq(venueVisit.venueId, venueId),
-          sql`${venueVisit.enteredAt} >= ${weekStart.getTime()}`
+          sql`${venueVisit.enteredAt} >= ${weekStart.toISOString()}`
         )
       )
-      .groupBy(sql`strftime('%H', ${venueVisit.enteredAt} / 1000, 'unixepoch')`)
-      .orderBy(desc(count()))
+      .groupBy(sql`extract(hour from ${venueVisit.enteredAt})::int`)
+      .orderBy(desc(sql<number>`count(*)::int`))
       .limit(8);
 
     const monthStart = new Date();
@@ -135,18 +139,18 @@ export const venueAnalyticsRouter = new Hono<AppEnv>().get(
     monthStart.setHours(0, 0, 0, 0);
     const peakDays = await db
       .select({
-        day: sql<string>`strftime('%w', ${venueVisit.enteredAt} / 1000, 'unixepoch')`,
-        visits: count(),
+        day: sql<string>`extract(dow from ${venueVisit.enteredAt})::text`,
+        visits: sql<number>`count(*)::int`,
       })
       .from(venueVisit)
       .where(
         and(
           eq(venueVisit.venueId, venueId),
-          sql`${venueVisit.enteredAt} >= ${monthStart.getTime()}`
+          sql`${venueVisit.enteredAt} >= ${monthStart.toISOString()}`
         )
       )
-      .groupBy(sql`strftime('%w', ${venueVisit.enteredAt} / 1000, 'unixepoch')`)
-      .orderBy(desc(count()));
+      .groupBy(sql`extract(dow from ${venueVisit.enteredAt})::text`)
+      .orderBy(desc(sql<number>`count(*)::int`));
 
     const rawHeatScore = Math.min(
       100,

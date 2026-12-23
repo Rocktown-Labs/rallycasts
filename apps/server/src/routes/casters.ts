@@ -37,7 +37,7 @@ const availabilitySchema = z
 
 export const castersRouter = new Hono<AppEnv>()
   .get("/", async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const casters = await db
       .select({
         bio: casterProfile.bio,
@@ -54,7 +54,7 @@ export const castersRouter = new Hono<AppEnv>()
     return c.json({ casters }, HttpStatusCodes.OK);
   })
   .get("/me", requireAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user } = c.var.authSession;
     const [profile] = await db
       .select()
@@ -69,7 +69,7 @@ export const castersRouter = new Hono<AppEnv>()
     requireAuth,
     zValidator("json", casterProfileSchema),
     async (c) => {
-      const db = createDb(c.env.DB);
+      const db = createDb(c.env.HYPERDRIVE.connectionString);
       const { user } = c.var.authSession;
       const data = c.req.valid("json");
       const now = new Date();
@@ -109,7 +109,7 @@ export const castersRouter = new Hono<AppEnv>()
     requireAuth,
     zValidator("json", casterProfileSchema.partial()),
     async (c) => {
-      const db = createDb(c.env.DB);
+      const db = createDb(c.env.HYPERDRIVE.connectionString);
       const { user } = c.var.authSession;
       const data = c.req.valid("json");
 
@@ -135,7 +135,7 @@ export const castersRouter = new Hono<AppEnv>()
     requireAuth,
     zValidator("json", availabilitySchema),
     async (c) => {
-      const db = createDb(c.env.DB);
+      const db = createDb(c.env.HYPERDRIVE.connectionString);
       const { user } = c.var.authSession;
       const data = c.req.valid("json");
       const [profile] = await db
@@ -161,7 +161,7 @@ export const castersRouter = new Hono<AppEnv>()
     }
   )
   .get("/:id", async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const userId = c.req.param("id");
     const [profile] = await db
       .select({

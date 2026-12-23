@@ -38,7 +38,7 @@ const resultSchema = z.object({
 
 export const challengesRouter = new Hono<AppEnv>()
   .get("/me", requireAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     const records = await db
       .select({
@@ -62,7 +62,7 @@ export const challengesRouter = new Hono<AppEnv>()
     requireAuth,
     zValidator("json", createChallengeSchema),
     async (c) => {
-      const db = createDb(c.env.DB);
+      const db = createDb(c.env.HYPERDRIVE.connectionString);
       const { user: authUser } = c.var.authSession;
       const data = c.req.valid("json");
       if (data.challengedUserId === authUser.id) {
@@ -123,7 +123,7 @@ export const challengesRouter = new Hono<AppEnv>()
     requireAuth,
     zValidator("json", responseSchema),
     async (c) => {
-      const db = createDb(c.env.DB);
+      const db = createDb(c.env.HYPERDRIVE.connectionString);
       const { user: authUser } = c.var.authSession;
       const id = c.req.param("id");
       const { response } = c.req.valid("json");
@@ -190,7 +190,7 @@ export const challengesRouter = new Hono<AppEnv>()
     requireAuth,
     zValidator("json", resultSchema),
     async (c) => {
-      const db = createDb(c.env.DB);
+      const db = createDb(c.env.HYPERDRIVE.connectionString);
       const { user: authUser } = c.var.authSession;
       const id = c.req.param("id");
       const { result } = c.req.valid("json");

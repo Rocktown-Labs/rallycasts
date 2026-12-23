@@ -1,5 +1,5 @@
 import { createDb } from "@rallycaststv/db";
-import { venueVisit } from "@rallycaststv/db/schema/domain";
+import { venue, venueVisit } from "@rallycaststv/db/schema/domain";
 import { and, desc, eq } from "drizzle-orm";
 
 import type { RadarWebhookEvent } from "../routes/webhooks";
@@ -7,7 +7,7 @@ import type { RadarWebhookEvent } from "../routes/webhooks";
 export { VenuePresence } from "../durable-objects/venue-presence";
 
 export interface Env {
-  DB: D1Database;
+  HYPERDRIVE: Hyperdrive;
   VENUE_PRESENCE: DurableObjectNamespace;
 }
 
@@ -50,11 +50,13 @@ async function processGeofenceEvent(
     return;
   }
 
-  const venueRecord = await env.DB.prepare(
-    "select id from venue where id = ? limit 1"
-  )
-    .bind(venueId)
-    .first<{ id: string }>();
+  const db = createDb(env.HYPERDRIVE.connectionString);
+
+  const [venueRecord] = await db
+    .select({ id: venue.id })
+    .from(venue)
+    .where(eq(venue.id, venueId))
+    .limit(1);
   if (!venueRecord) {
     return;
   }
@@ -62,8 +64,6 @@ async function processGeofenceEvent(
   // Get the Durable Object for this venue
   const doId = env.VENUE_PRESENCE.idFromName(venueId);
   const presence = env.VENUE_PRESENCE.get(doId) as VenuePresenceStub;
-
-  const db = createDb(env.DB);
 
   if (event.type === "user.entered_geofence") {
     // Update real-time presence

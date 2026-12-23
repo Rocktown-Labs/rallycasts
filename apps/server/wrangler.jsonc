@@ -18,12 +18,11 @@
       "persist": true,
     },
   },
-  "d1_databases": [
+  "hyperdrive": [
     {
-      "binding": "DB",
-      "database_name": "rallycaststv-db",
-      "database_id": "00000000-0000-0000-0000-000000000000",
-      "migrations_dir": "../../packages/db/src/migrations",
+      "binding": "HYPERDRIVE",
+      "id": "00000000-0000-0000-0000-000000000002",
+      "localConnectionString": "postgres://postgres:postgres@127.0.0.1:5432/rallycasts_test",
     },
   ],
   "r2_buckets": [

@@ -106,7 +106,7 @@ export const placesRouter = new Hono<AppEnv>()
       const { placeId } = c.req.valid("json");
 
       try {
-        const db = createDb(c.env.DB);
+        const db = createDb(c.env.HYPERDRIVE.connectionString);
         const createdVenue = await findOrCreateVenueFromGooglePlace({
           db,
           env: c.env,
@@ -137,7 +137,7 @@ export const placesRouter = new Hono<AppEnv>()
     }
   )
   .get("/:id", async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const rawId = c.req.param("id");
     const cleanGoogleId = rawId.startsWith("google:") ? rawId.slice(7) : rawId;
 

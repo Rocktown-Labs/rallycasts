@@ -24,7 +24,7 @@ export const creatorAnalyticsRouter = new Hono<AppEnv>().get(
   "/",
   requireAuth,
   async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     const since = new Date(Date.now() - THIRTY_DAYS_MS);
 
@@ -46,8 +46,8 @@ export const creatorAnalyticsRouter = new Hono<AppEnv>().get(
 
     const [videoStats] = await db
       .select({
-        totalVideos: sql<number>`count(*)`,
-        totalViews: sql<number>`coalesce(sum(${video.viewCount}), 0)`,
+        totalVideos: sql<number>`count(*)::int`,
+        totalViews: sql<number>`coalesce(sum(${video.viewCount}), 0)::int`,
       })
       .from(video)
       .where(
@@ -56,8 +56,8 @@ export const creatorAnalyticsRouter = new Hono<AppEnv>().get(
 
     const [watchStats] = await db
       .select({
-        completedViews: sql<number>`coalesce(sum(case when ${videoView.completed} then 1 else 0 end), 0)`,
-        watchTimeSeconds: sql<number>`coalesce(sum(${videoView.watchedSeconds}), 0)`,
+        completedViews: sql<number>`coalesce(sum(case when ${videoView.completed} then 1 else 0 end), 0)::int`,
+        watchTimeSeconds: sql<number>`coalesce(sum(${videoView.watchedSeconds}), 0)::int`,
       })
       .from(videoView)
       .innerJoin(video, eq(videoView.videoId, video.id))
@@ -67,8 +67,8 @@ export const creatorAnalyticsRouter = new Hono<AppEnv>().get(
 
     const viewsByDay = await db
       .select({
-        date: sql<string>`date(${videoView.createdAt} / 1000, 'unixepoch')`,
-        views: sql<number>`count(*)`,
+        date: sql<string>`to_char(date_trunc('day', ${videoView.createdAt}), 'YYYY-MM-DD')`,
+        views: sql<number>`count(*)::int`,
       })
       .from(videoView)
       .innerJoin(video, eq(videoView.videoId, video.id))
@@ -79,11 +79,15 @@ export const creatorAnalyticsRouter = new Hono<AppEnv>().get(
           gte(videoView.createdAt, since)
         )
       )
-      .groupBy(sql`date(${videoView.createdAt} / 1000, 'unixepoch')`)
-      .orderBy(sql`date(${videoView.createdAt} / 1000, 'unixepoch')`);
+      .groupBy(
+        sql`to_char(date_trunc('day', ${videoView.createdAt}), 'YYYY-MM-DD')`
+      )
+      .orderBy(
+        sql`to_char(date_trunc('day', ${videoView.createdAt}), 'YYYY-MM-DD')`
+      );
 
     const [friendStats] = await db
-      .select({ count: sql<number>`count(*)` })
+      .select({ count: sql<number>`count(*)::int` })
       .from(friendship)
       .where(
         or(
@@ -93,17 +97,17 @@ export const creatorAnalyticsRouter = new Hono<AppEnv>().get(
       );
 
     const [followerStats] = await db
-      .select({ count: sql<number>`count(*)` })
+      .select({ count: sql<number>`count(*)::int` })
       .from(creatorFollow)
       .where(eq(creatorFollow.creatorUserId, authUser.id));
 
     const [followingStats] = await db
-      .select({ count: sql<number>`count(*)` })
+      .select({ count: sql<number>`count(*)::int` })
       .from(creatorFollow)
       .where(eq(creatorFollow.followerUserId, authUser.id));
 
     const [liveStats] = await db
-      .select({ count: sql<number>`count(*)` })
+      .select({ count: sql<number>`count(*)::int` })
       .from(liveStream)
       .where(eq(liveStream.ownerUserId, authUser.id));
 

@@ -85,7 +85,7 @@ const getMembership = async (
 
 export const organizationsRouter = new Hono<AppEnv>()
   .get("/", async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const records = await db
       .select()
       .from(organization)
@@ -96,7 +96,7 @@ export const organizationsRouter = new Hono<AppEnv>()
     );
   })
   .get("/me", requireAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     const records = await db
       .select({ organization, role: organizationMember.role })
@@ -118,7 +118,7 @@ export const organizationsRouter = new Hono<AppEnv>()
     );
   })
   .post("/", requireAuth, zValidator("json", organizationFields), async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     const data = c.req.valid("json");
     const record = {
@@ -154,7 +154,7 @@ export const organizationsRouter = new Hono<AppEnv>()
     );
   })
   .get("/:slug", optionalAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const [record] = await db
       .select()
       .from(organization)
@@ -211,8 +211,8 @@ export const organizationsRouter = new Hono<AppEnv>()
             name: user.name,
             username: user.username,
           },
-          commentCount: sql<number>`count(distinct ${postComment.id})`,
-          likeCount: sql<number>`count(distinct ${postLike.userId})`,
+          commentCount: sql<number>`count(distinct ${postComment.id})::int`,
+          likeCount: sql<number>`count(distinct ${postLike.userId})::int`,
           post,
         })
         .from(post)
@@ -220,7 +220,14 @@ export const organizationsRouter = new Hono<AppEnv>()
         .leftJoin(postLike, eq(postLike.postId, post.id))
         .leftJoin(postComment, eq(postComment.postId, post.id))
         .where(eq(post.organizationId, record.id))
-        .groupBy(post.id)
+        .groupBy(
+          post.id,
+          user.id,
+          user.displayUsername,
+          user.image,
+          user.name,
+          user.username
+        )
         .orderBy(desc(post.createdAt)),
     ]);
 
@@ -271,7 +278,7 @@ export const organizationsRouter = new Hono<AppEnv>()
     requireAuth,
     zValidator("json", organizationFields.partial().omit({ slug: true })),
     async (c) => {
-      const db = createDb(c.env.DB);
+      const db = createDb(c.env.HYPERDRIVE.connectionString);
       const { user: authUser } = c.var.authSession;
       const [record] = await db
         .select()
@@ -306,7 +313,7 @@ export const organizationsRouter = new Hono<AppEnv>()
     requireAuth,
     zValidator("json", addMemberSchema),
     async (c) => {
-      const db = createDb(c.env.DB);
+      const db = createDb(c.env.HYPERDRIVE.connectionString);
       const { user: authUser } = c.var.authSession;
       const [record] = await db
         .select()
@@ -369,7 +376,7 @@ export const organizationsRouter = new Hono<AppEnv>()
     }
   )
   .post("/:slug/join", requireAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     const [record] = await db
       .select()
@@ -405,7 +412,7 @@ export const organizationsRouter = new Hono<AppEnv>()
     );
   })
   .post("/:slug/leave", requireAuth, async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     const [record] = await db
       .select()
@@ -452,7 +459,7 @@ export const organizationsRouter = new Hono<AppEnv>()
     requireAuth,
     zValidator("json", organizationPostSchema),
     async (c) => {
-      const db = createDb(c.env.DB);
+      const db = createDb(c.env.HYPERDRIVE.connectionString);
       const { user: authUser } = c.var.authSession;
       const [record] = await db
         .select()
@@ -500,7 +507,7 @@ export const organizationsRouter = new Hono<AppEnv>()
     requireAuth,
     zValidator("json", organizationVideoSchema),
     async (c) => {
-      const db = createDb(c.env.DB);
+      const db = createDb(c.env.HYPERDRIVE.connectionString);
       const { user: authUser } = c.var.authSession;
       const [record] = await db
         .select()

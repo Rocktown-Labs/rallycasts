@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 
 import { runMaintenance } from "./maintenance";
 
-const db = createDb(env.DB);
+const db = createDb(env.HYPERDRIVE.connectionString);
 
 const insertUser = async (id: string, email: string) => {
   await db.insert(user).values({

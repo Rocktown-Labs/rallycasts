@@ -125,10 +125,10 @@ const isAdminEmail = (email: string): boolean =>
   adminEmails().includes(email.trim().toLowerCase());
 
 export const createAuth = (
-  database: D1Database,
+  connectionString: string,
   emailCallbacks?: AuthEmailCallbacks
 ) => {
-  const db = createDb(database);
+  const db = createDb(connectionString);
   const isLocalAuth = isLocalUrl(env.BETTER_AUTH_URL);
 
   // WebAuthn is bound to the serving origin, so passkeys are pinned to the
@@ -175,7 +175,7 @@ export const createAuth = (
       fallback: env.BETTER_AUTH_URL,
     },
     database: drizzleAdapter(db, {
-      provider: "sqlite",
+      provider: "pg",
       schema,
     }),
     databaseHooks: {

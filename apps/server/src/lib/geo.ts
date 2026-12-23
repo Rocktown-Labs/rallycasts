@@ -1,5 +1,5 @@
 import { and, gte, isNotNull, lte } from "drizzle-orm";
-import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
+import type { PgColumn } from "drizzle-orm/pg-core";
 
 const EARTH_RADIUS_MILES = 3959;
 export const MILES_PER_LATITUDE_DEGREE = 69;
@@ -48,8 +48,8 @@ export const locationBounds = (
   lat: number,
   lng: number,
   radiusMiles: number,
-  latitudeColumn: SQLiteColumn,
-  longitudeColumn: SQLiteColumn
+  latitudeColumn: PgColumn,
+  longitudeColumn: PgColumn
 ) => {
   const box = getBoundingBox(lat, lng, radiusMiles);
 

@@ -289,11 +289,10 @@ export const profileRouter = new Hono<AppEnv>()
     }
 
     const { user: authUser } = c.var.authSession;
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const allUsers = await db
       .select({ id: user.id, username: user.username })
-      .from(user)
-      .all();
+      .from(user);
 
     const currentUser = allUsers.find((u) => u.id === authUser.id);
     if (currentUser?.username?.toLowerCase() === usernameQuery) {
@@ -330,7 +329,7 @@ export const profileRouter = new Hono<AppEnv>()
     );
   })
   .get("/me", async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     const isPlatformAdmin = await isPlatformAdminUser(db, authUser.id);
     if (isPlatformAdmin) {
@@ -404,7 +403,7 @@ export const profileRouter = new Hono<AppEnv>()
     );
   })
   .patch("/me", zValidator("json", profileSchema), async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     const data = c.req.valid("json");
 
@@ -494,7 +493,7 @@ export const profileRouter = new Hono<AppEnv>()
     );
   })
   .post("/onboarding", zValidator("json", onboardingSchema), async (c) => {
-    const db = createDb(c.env.DB);
+    const db = createDb(c.env.HYPERDRIVE.connectionString);
     const { user: authUser } = c.var.authSession;
     const data = c.req.valid("json");
     const isPlatformAdmin = await isPlatformAdminUser(db, authUser.id);

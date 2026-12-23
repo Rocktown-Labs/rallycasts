@@ -147,7 +147,7 @@ export const uploadRouter = new Hono<AppEnv>()
         );
       }
 
-      const db = createDb(c.env.DB);
+      const db = createDb(c.env.HYPERDRIVE.connectionString);
       const { user: authUser } = c.var.authSession;
       const data = c.req.valid("json");
       const videoId = createId();
@@ -208,7 +208,7 @@ export const uploadRouter = new Hono<AppEnv>()
     zValidator("json", muxUploadStatusSchema),
     async (c) => {
       const { uploadId } = c.req.valid("json");
-      const db = createDb(c.env.DB);
+      const db = createDb(c.env.HYPERDRIVE.connectionString);
       const { user: authUser } = c.var.authSession;
       const [ownedVideo] = await db
         .select({ id: video.id })
