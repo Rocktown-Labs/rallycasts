@@ -263,6 +263,13 @@ export class EventCoordinator extends DurableObject<EventCoordinatorEnv> {
       return { error: "Match not found" as const };
     }
 
+    // A finished or cancelled match is closed: re-scoring it would overwrite a
+    // result that may already have advanced. Organizers correct results with
+    // the match PATCH endpoint instead.
+    if (match.status === "completed" || match.status === "cancelled") {
+      return { error: "Match is already closed" as const };
+    }
+
     const [record] = await db
       .select()
       .from(event)

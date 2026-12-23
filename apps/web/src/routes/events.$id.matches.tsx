@@ -21,6 +21,8 @@ import { getEventMatchesCollection, useLiveQuery } from "@/lib/collections";
 import type { BackendMatchRow } from "@/lib/collections";
 import { demoEnabled } from "@/lib/demo-data";
 import { useTestNotification, useUpdateMatch } from "@/lib/hooks";
+import { parseGameScore, summarizeBestOfThree } from "@/lib/match-scores";
+import type { GameScore } from "@/lib/match-scores";
 
 import { useEventContext } from "./events.$id";
 
@@ -285,8 +287,10 @@ function LiveMatchCard({
           </div>
         </div>
 
-        {currentUserId && bothPlayers && (canManage || isUserMatch) && (
+        {/* isUserMatch implies a signed-in user; so does canManage. */}
+        {bothPlayers && isOpen && (canManage || isUserMatch) && (
           <ScoreSubmitForm
+            canConfirm={canManage}
             key={`${row.match.id}-${row.match.status}`}
             matchesCollection={matchesCollection}
             row={row}
@@ -393,26 +397,41 @@ function PresetButtons({
   );
 }
 
-const updateMatchScore = (
+interface ScoreUpdate {
+  /** Organizers confirm on submit; a player's score waits for the opponent. */
+  canConfirm: boolean;
+  confirmedMessage?: string;
+  matchId: string;
+  playerOneScore: number;
+  playerTwoScore: number;
+  scoreNote?: string;
+  winnerUserId: string;
+}
+
+const updateMatchScore = async (
   matchesCollection: ReturnType<typeof getEventMatchesCollection>,
-  matchId: string,
-  playerOneScore: number,
-  playerTwoScore: number,
-  winnerUserId: string,
-  successMessage = "Score confirmed and match advanced.",
-  scoreNote?: string
+  update: ScoreUpdate
 ) => {
   try {
-    matchesCollection.update(matchId, (draft) => {
-      draft.match.playerOneScore = playerOneScore;
-      draft.match.playerTwoScore = playerTwoScore;
-      draft.match.winnerUserId = winnerUserId;
+    const transaction = matchesCollection.update(update.matchId, (draft) => {
+      draft.match.playerOneScore = update.playerOneScore;
+      draft.match.playerTwoScore = update.playerTwoScore;
+      draft.match.winnerUserId = update.winnerUserId;
       draft.match.status = "completed";
-      draft.scoreNote = scoreNote;
+      draft.scoreNote = update.scoreNote;
     });
-    toast.success(successMessage);
-  } catch {
-    toast.error("Could not submit score.");
+    await transaction.isPersisted.promise;
+    toast.success(
+      update.canConfirm
+        ? (update.confirmedMessage ?? "Score confirmed and match advanced.")
+        : "Score submitted. It counts once your opponent confirms it."
+    );
+  } catch (error) {
+    toast.error(
+      error instanceof Error && error.message
+        ? error.message
+        : "Could not submit score."
+    );
   }
 };
 
@@ -475,46 +494,6 @@ function ScoreInputs({
   );
 }
 
-interface GameScore {
-  one: string;
-  two: string;
-}
-
-/**
- * Best-of-3 entry: game scores per game; the match score stored is games won
- * (e.g. 2–1) and the game-by-game line travels as the submission note.
- */
-export const summarizeBestOfThree = (games: GameScore[]) => {
-  let oneWins = 0;
-  let twoWins = 0;
-  const played: string[] = [];
-  for (const game of games) {
-    if (game.one === "" || game.two === "") {
-      continue;
-    }
-    const one = Math.trunc(Number(game.one));
-    const two = Math.trunc(Number(game.two));
-    if (Number.isNaN(one) || Number.isNaN(two) || one === two) {
-      return null;
-    }
-    if (one > two) {
-      oneWins += 1;
-    } else {
-      twoWins += 1;
-    }
-    played.push(`${one}-${two}`);
-  }
-  if (Math.max(oneWins, twoWins) !== 2) {
-    return null;
-  }
-  return {
-    note: `Best of 3: ${played.join(", ")}`,
-    oneWins,
-    twoWins,
-    winner: oneWins > twoWins ? ("one" as const) : ("two" as const),
-  };
-};
-
 function BestOfThreeInputs({
   onSubmit,
   p1Name,
@@ -575,9 +554,11 @@ function BestOfThreeInputs({
 }
 
 function ScoreSubmitForm({
+  canConfirm,
   matchesCollection,
   row,
 }: {
+  canConfirm: boolean;
   matchesCollection: ReturnType<typeof getEventMatchesCollection>;
   row: BackendMatchRow;
 }) {
@@ -608,37 +589,33 @@ function ScoreSubmitForm({
     setPlayerOneScore(String(first));
     setPlayerTwoScore(String(second));
     setWinnerUserId(winner);
-    updateMatchScore(
-      matchesCollection,
-      match.id,
-      first,
-      second,
-      winner,
-      `Score ${first}–${second} confirmed and match advanced.`
-    );
+    void updateMatchScore(matchesCollection, {
+      canConfirm,
+      confirmedMessage: `Score ${first}–${second} confirmed and match advanced.`,
+      matchId: match.id,
+      playerOneScore: first,
+      playerTwoScore: second,
+      winnerUserId: winner,
+    });
   };
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
-    const firstScore = Math.trunc(Number(playerOneScore));
-    const secondScore = Math.trunc(Number(playerTwoScore));
+    const firstScore = parseGameScore(playerOneScore);
+    const secondScore = parseGameScore(playerTwoScore);
 
-    if (
-      Number.isNaN(firstScore) ||
-      Number.isNaN(secondScore) ||
-      !winnerUserId
-    ) {
-      toast.error("Enter both scores and choose a winner.");
+    if (firstScore === null || secondScore === null || !winnerUserId) {
+      toast.error("Enter both scores as whole numbers and choose a winner.");
       return;
     }
 
-    updateMatchScore(
-      matchesCollection,
-      match.id,
-      firstScore,
-      secondScore,
-      winnerUserId
-    );
+    void updateMatchScore(matchesCollection, {
+      canConfirm,
+      matchId: match.id,
+      playerOneScore: firstScore,
+      playerTwoScore: secondScore,
+      winnerUserId,
+    });
   };
 
   const submitBestOfThree = (games: GameScore[]) => {
@@ -648,15 +625,15 @@ function ScoreSubmitForm({
       return;
     }
     const winner = summary.winner === "one" ? p1UserId : p2UserId;
-    updateMatchScore(
-      matchesCollection,
-      match.id,
-      summary.oneWins,
-      summary.twoWins,
-      winner,
-      `Match ${summary.oneWins}–${summary.twoWins} confirmed and advanced.`,
-      summary.note
-    );
+    void updateMatchScore(matchesCollection, {
+      canConfirm,
+      confirmedMessage: `Match ${summary.oneWins}–${summary.twoWins} confirmed and advanced.`,
+      matchId: match.id,
+      playerOneScore: summary.oneWins,
+      playerTwoScore: summary.twoWins,
+      scoreNote: summary.note,
+      winnerUserId: winner,
+    });
   };
 
   return (

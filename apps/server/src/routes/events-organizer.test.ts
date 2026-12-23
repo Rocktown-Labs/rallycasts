@@ -318,6 +318,84 @@ describe("organizer mode on D1", () => {
     expect(finalAfter?.match.playerOneUserId).toBe(playerIds[0]);
     expect(finalAfter?.match.playerTwoUserId).toBeNull();
     expect(finalAfter?.playerOne?.name).toBe("Ava Top Seed");
+
+    // A confirmed match is closed: a second score must not overwrite it.
+    const rescore = await request(
+      `/api/v1/events/${eventId}/matches/${semiOne?.id}/scores`,
+      organizer.cookie,
+      "POST",
+      {
+        playerOneScore: 0,
+        playerTwoScore: 11,
+        winnerUserId: playerIds[3],
+      }
+    );
+    expect(rescore.status).toBe(409);
+    const unchanged = await getBracket(eventId, organizer.cookie);
+    expect(
+      unchanged.find(({ match }) => match.id === semiOne?.id)?.match
+        .winnerUserId
+    ).toBe(playerIds[0]);
+  });
+
+  it("keeps the existing bracket when a forced regeneration lacks players", async () => {
+    const organizer = await signUp("Regen Host");
+    const eventId = await createEvent(organizer.id, "single_elimination");
+    await addSeededWalkIns(eventId, organizer.cookie, names(2));
+    const path = `/api/v1/events/${eventId}/bracket/generate`;
+    const generated = await request(path, organizer.cookie, "POST", {});
+    expect(generated.status).toBe(201);
+
+    const registrations = await env.DB.prepare(
+      "select id from event_registration where event_id = ?"
+    )
+      .bind(eventId)
+      .all<{ id: string }>();
+    const cancelled = await request(
+      `/api/v1/events/${eventId}/registrations/${registrations.results[0]?.id}`,
+      organizer.cookie,
+      "PATCH",
+      { status: "cancelled" }
+    );
+    expect(cancelled.status).toBe(200);
+
+    const forced = await request(path, organizer.cookie, "POST", {
+      force: true,
+    });
+    expect(forced.status).toBe(400);
+    expect(await getBracket(eventId, organizer.cookie)).toHaveLength(1);
+  });
+
+  it("clears stale payment state when a cancelled paid player walks back in", async () => {
+    const organizer = await signUp("Revive Host");
+    const player = await signUp("Refunded Player");
+    const eventId = await createEvent(organizer.id, "single_elimination");
+    await env.DB.prepare(
+      "insert into event_registration (id, event_id, user_id, status, payment_status, paid_amount_cents) values (?, ?, ?, 'cancelled', 'refunded', 2500)"
+    )
+      .bind(`refunded-${crypto.randomUUID()}`, eventId, player.id)
+      .run();
+
+    const path = `/api/v1/events/${eventId}/registrations`;
+    const revived = await request(path, organizer.cookie, "POST", {
+      username: player.username,
+    });
+    expect(revived.status).toBe(201);
+    await expect(revived.json()).resolves.toMatchObject({
+      registration: {
+        paidAmountCents: 0,
+        paymentStatus: "not_required",
+        status: "checked_in",
+      },
+    });
+
+    await env.DB.prepare("update event set status = 'completed' where id = ?")
+      .bind(eventId)
+      .run();
+    const closed = await request(path, organizer.cookie, "POST", {
+      name: "Too Late",
+    });
+    expect(closed.status).toBe(409);
   });
 
   it("refuses a plain leave for a paid registration and asks for a refund", async () => {

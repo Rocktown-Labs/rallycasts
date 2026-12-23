@@ -9,7 +9,7 @@ import {
   organizationMember,
   userProfile,
 } from "@rallycaststv/db/schema/domain";
-import { and, asc, desc, eq, gte, inArray, ne, or } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { Hono } from "hono";
 import type { Context } from "hono";
@@ -219,6 +219,9 @@ const getEventCoordinator = (
   const id = namespace.idFromName(eventId);
   return namespace.get(id) as unknown as EventCoordinatorStub;
 };
+
+/** Upsert condition: the existing registration's payment no longer applies. */
+const staleWalkInPayment = sql`(${eventRegistration.status} = 'cancelled' OR ${eventRegistration.paymentStatus} IN ('refunded', 'failed'))`;
 
 const getManageableEvent = async (
   db: ReturnType<typeof createDb>,
@@ -1369,10 +1372,6 @@ export const eventsRouter = new Hono<AppEnv>()
         );
       }
 
-      if (force) {
-        await db.delete(eventMatch).where(eq(eventMatch.eventId, id));
-      }
-
       const registrations = await db
         .select()
         .from(eventRegistration)
@@ -1389,6 +1388,12 @@ export const eventsRouter = new Hono<AppEnv>()
           { message: "At least two players are required for a bracket" },
           HttpStatusCodes.BAD_REQUEST
         );
+      }
+
+      // Only clear the old bracket (and its scores) once a new one can be
+      // built, so a failed regeneration never leaves the event empty.
+      if (force) {
+        await db.delete(eventMatch).where(eq(eventMatch.eventId, id));
       }
 
       const courtLabels = JSON.parse(
@@ -1638,6 +1643,12 @@ export const eventsRouter = new Hono<AppEnv>()
           HttpStatusCodes.NOT_FOUND
         );
       }
+      if (record.status === "cancelled" || record.status === "completed") {
+        return c.json(
+          { message: `Walk-ins are closed for a ${record.status} event` },
+          HttpStatusCodes.CONFLICT
+        );
+      }
       const { name, username } = c.req.valid("json");
 
       // Walk-ins: an existing player by username, or a guest player record
@@ -1683,8 +1694,12 @@ export const eventsRouter = new Hono<AppEnv>()
           userId: playerId,
         })
         .onConflictDoUpdate({
+          // Reviving a cancelled, refunded or failed registration starts a
+          // fresh walk-in entry, so its old payment state must not carry over.
           set: {
             checkedInAt: new Date(),
+            paidAmountCents: sql`CASE WHEN ${staleWalkInPayment} THEN 0 ELSE ${eventRegistration.paidAmountCents} END`,
+            paymentStatus: sql`CASE WHEN ${staleWalkInPayment} THEN 'not_required' ELSE ${eventRegistration.paymentStatus} END`,
             status: "checked_in",
             updatedAt: new Date(),
           },
@@ -1752,11 +1767,13 @@ export const eventsRouter = new Hono<AppEnv>()
       });
 
       if ("error" in result) {
+        const errorStatus = {
+          "Match is already closed": HttpStatusCodes.CONFLICT,
+          "Match not found": HttpStatusCodes.NOT_FOUND,
+        } as Record<string, 404 | 409>;
         return c.json(
           { message: result.error },
-          result.error === "Match not found"
-            ? HttpStatusCodes.NOT_FOUND
-            : HttpStatusCodes.BAD_REQUEST
+          errorStatus[result.error] ?? HttpStatusCodes.BAD_REQUEST
         );
       }
 
