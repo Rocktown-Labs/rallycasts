@@ -10,6 +10,7 @@ import {
   postLike,
   video,
 } from "@rallycaststv/db/schema/domain";
+import { league } from "@rallycaststv/db/schema/leagues";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import * as HttpStatusCodes from "stoker/http-status-codes";
@@ -20,6 +21,12 @@ import { createId } from "../lib/ids";
 import { toPublicVideo } from "../lib/public-data";
 import type { AppEnv } from "../lib/types";
 import { optionalAuth, requireAuth } from "../middleware/auth";
+import {
+  listNextSessions,
+  PUBLIC_STATUSES,
+  toLeagueSummary,
+  toOrganizationSummary,
+} from "./leagues/shared";
 
 const organizationFields = z.object({
   bio: z.string().max(1000).optional(),
@@ -167,78 +174,94 @@ export const organizationsRouter = new Hono<AppEnv>()
       );
     }
 
-    const [members, events, videos, postsWithMetrics] = await Promise.all([
-      db
-        .select({
-          role: organizationMember.role,
-          user: {
-            id: user.id,
-            image: user.image,
-            name: user.name,
-            username: user.username,
-          },
-        })
-        .from(organizationMember)
-        .innerJoin(user, eq(organizationMember.userId, user.id))
-        .where(eq(organizationMember.organizationId, record.id)),
-      db
-        .select()
-        .from(event)
-        .where(
-          and(
-            eq(event.organizationId, record.id),
-            eq(event.status, "published")
+    const [members, events, videos, postsWithMetrics, leagueRows] =
+      await Promise.all([
+        db
+          .select({
+            role: organizationMember.role,
+            user: {
+              id: user.id,
+              image: user.image,
+              name: user.name,
+              username: user.username,
+            },
+          })
+          .from(organizationMember)
+          .innerJoin(user, eq(organizationMember.userId, user.id))
+          .where(eq(organizationMember.organizationId, record.id)),
+        db
+          .select()
+          .from(event)
+          .where(
+            and(
+              eq(event.organizationId, record.id),
+              eq(event.status, "published")
+            )
           )
-        )
-        .orderBy(desc(event.startsAt)),
-      db
-        .select()
-        .from(video)
-        .where(
-          and(
-            eq(video.organizationId, record.id),
-            eq(video.status, "ready"),
-            eq(video.visibility, "public")
+          .orderBy(desc(event.startsAt)),
+        db
+          .select()
+          .from(video)
+          .where(
+            and(
+              eq(video.organizationId, record.id),
+              eq(video.status, "ready"),
+              eq(video.visibility, "public")
+            )
           )
-        )
-        .orderBy(desc(video.createdAt)),
-      db
-        .select({
-          author: {
-            displayUsername: user.displayUsername,
-            id: user.id,
-            image: user.image,
-            name: user.name,
-            username: user.username,
-          },
-          commentCount: sql<number>`count(distinct ${postComment.id})`,
-          likeCount: sql<number>`count(distinct ${postLike.userId})`,
-          post,
-        })
-        .from(post)
-        .innerJoin(user, eq(post.userId, user.id))
-        .leftJoin(postLike, eq(postLike.postId, post.id))
-        .leftJoin(postComment, eq(postComment.postId, post.id))
-        .where(eq(post.organizationId, record.id))
-        .groupBy(post.id)
-        .orderBy(desc(post.createdAt)),
-    ]);
+          .orderBy(desc(video.createdAt)),
+        db
+          .select({
+            author: {
+              displayUsername: user.displayUsername,
+              id: user.id,
+              image: user.image,
+              name: user.name,
+              username: user.username,
+            },
+            commentCount: sql<number>`count(distinct ${postComment.id})`,
+            likeCount: sql<number>`count(distinct ${postLike.userId})`,
+            post,
+          })
+          .from(post)
+          .innerJoin(user, eq(post.userId, user.id))
+          .leftJoin(postLike, eq(postLike.postId, post.id))
+          .leftJoin(postComment, eq(postComment.postId, post.id))
+          .where(eq(post.organizationId, record.id))
+          .groupBy(post.id)
+          .orderBy(desc(post.createdAt)),
+        db
+          .select()
+          .from(league)
+          .where(
+            and(
+              eq(league.organizationId, record.id),
+              eq(league.visibility, "public"),
+              inArray(league.status, [...PUBLIC_STATUSES])
+            )
+          ),
+      ]);
 
     const authUserId = c.var.authSession?.user?.id;
-    let userLikedPostIds = new Set<string>();
-    if (authUserId && postsWithMetrics.length > 0) {
-      const postIds = postsWithMetrics.map((item) => item.post.id);
-      const likedRows = await db
-        .select({ postId: postLike.postId })
-        .from(postLike)
-        .where(
-          and(
-            eq(postLike.userId, authUserId),
-            inArray(postLike.postId, postIds)
-          )
-        );
-      userLikedPostIds = new Set(likedRows.map((r) => r.postId));
-    }
+    const postIds = postsWithMetrics.map((item) => item.post.id);
+    const [likedRows, nextSessions] = await Promise.all([
+      authUserId && postIds.length > 0
+        ? db
+            .select({ postId: postLike.postId })
+            .from(postLike)
+            .where(
+              and(
+                eq(postLike.userId, authUserId),
+                inArray(postLike.postId, postIds)
+              )
+            )
+        : Promise.resolve<{ postId: string }[]>([]),
+      listNextSessions(
+        db,
+        leagueRows.map((row) => row.id)
+      ),
+    ]);
+    const userLikedPostIds = new Set(likedRows.map((r) => r.postId));
 
     const formattedPosts = postsWithMetrics.map((item) => ({
       ...item.post,
@@ -253,10 +276,38 @@ export const organizationsRouter = new Hono<AppEnv>()
       : null;
     const isMember = Boolean(userMembership);
 
+    const canSeeJoinCode =
+      userMembership?.role === "owner" || userMembership?.role === "admin";
+    const organizationSummary = toOrganizationSummary(record);
+    const leagues = leagueRows
+      .map((row) =>
+        toLeagueSummary(row, {
+          includeJoinCode: canSeeJoinCode,
+          nextSession: nextSessions.get(row.id) ?? null,
+          organization: organizationSummary,
+        })
+      )
+      .toSorted((left, right) => {
+        const leftNext = left.nextSession?.scheduledAt ?? null;
+        const rightNext = right.nextSession?.scheduledAt ?? null;
+        if (leftNext && rightNext && leftNext !== rightNext) {
+          return leftNext < rightNext ? -1 : 1;
+        }
+        if (leftNext && !rightNext) {
+          return -1;
+        }
+        if (!leftNext && rightNext) {
+          return 1;
+        }
+        return right.updatedAt.localeCompare(left.updatedAt);
+      })
+      .slice(0, 50);
+
     return c.json(
       {
         events,
         isMember,
+        leagues,
         members,
         organization: toPublicOrganization(record),
         posts: formattedPosts,

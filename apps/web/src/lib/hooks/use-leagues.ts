@@ -4,73 +4,39 @@ import { apiClient } from "@/lib/api-client";
 
 import { readApiJson } from "./api";
 
-export type LeagueFormat =
-  | "doubles_fixed"
-  | "ladder"
-  | "mlp_draft"
-  | "singles"
-  | "squad_ab";
+export type LeagueContainer = "league" | "ladder";
+export type LeagueSessionFormat =
+  | "social_rotate"
+  | "fixed_shuffle"
+  | "pool_play"
+  | "up_down_ladder";
+export type LeagueVisibility = "public" | "private" | "hidden";
 
-export type LeagueRegistrationMode =
-  | "direct"
-  | "draft_async"
-  | "draft_live"
-  | "rolling_pool";
-
-export interface LeagueRecord {
-  casterMode: "none" | "optional" | "required";
-  currentUnits: number;
-  entryFeeCents: number;
-  format: LeagueFormat;
-  id: string;
-  isVideoLeague: boolean;
-  locationLabel: string;
-  matchWindowDays: number;
-  maxUnits: number;
-  name: string;
-  registrationMode: LeagueRegistrationMode;
-  seasonWeeks: number;
-  startTrigger: "manual" | "on_full" | "scheduled";
-  status:
-    | "active"
-    | "cancelled"
-    | "completed"
-    | "drafting"
-    | "playoffs"
-    | "recruiting";
-}
-
-export interface LeagueMatchup {
-  awayTeamId: string;
-  homeTeamId: string;
-  id: string;
-  leagueId: string;
-  status: string;
-  weekNumber: number;
-}
-
-export interface LeagueStanding {
-  id: string;
-  matchesLost: number;
-  matchesWon: number;
-  name: string;
-  pointsDiff: number;
-  teamPoints: number;
-}
-
-interface LeagueInput {
-  casterMode?: "none" | "optional" | "required";
+export interface CreateLeagueInput {
+  containerType: LeagueContainer;
+  courtLabels?: string[];
+  description?: string;
+  divisionLabel?: string;
   entryFeeCents?: number;
-  format: LeagueFormat;
-  isVideoLeague?: boolean;
   locationLabel: string;
-  matchWindowDays?: number;
-  maxUnits: number;
+  maxUnits?: number;
   name: string;
-  registrationMode?: LeagueRegistrationMode;
+  organizationId: string;
   seasonWeeks?: number;
-  startTrigger?: "manual" | "on_full" | "scheduled";
-  status?: LeagueRecord["status"];
+  sessionFormat: LeagueSessionFormat;
+  visibility?: LeagueVisibility;
+}
+
+export interface UpdateLeagueInput {
+  courtLabels?: string[];
+  description?: string | null;
+  divisionLabel?: string | null;
+  entryFeeCents?: number;
+  locationLabel?: string;
+  maxUnits?: number;
+  name?: string;
+  seasonWeeks?: number;
+  visibility?: LeagueVisibility;
 }
 
 export const useMyLeagues = () =>
@@ -95,7 +61,7 @@ export const useCreateLeague = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (json: LeagueInput) =>
+    mutationFn: (json: CreateLeagueInput) =>
       readApiJson(apiClient.api.v1.leagues.$post({ json })),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["leagues"] });
@@ -107,7 +73,7 @@ export const useUpdateLeague = (id: string) => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (json: Partial<LeagueInput>) =>
+    mutationFn: (json: UpdateLeagueInput) =>
       readApiJson(
         apiClient.api.v1.leagues[":id"].$patch({
           json,

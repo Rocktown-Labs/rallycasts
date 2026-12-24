@@ -10,18 +10,11 @@ import {
 import { Plus, Users } from "lucide-react";
 
 import { useMyLeagues } from "@/lib/hooks";
+import { leagueCapacityCopy, leagueFormatLabels } from "@/lib/league-labels";
 
 export const Route = createFileRoute("/_auth/u/organizer/leagues")({
   component: OrganizerLeaguesPage,
 });
-
-const formatLabels = {
-  doubles_fixed: "Fixed doubles",
-  ladder: "Ladder",
-  mlp_draft: "MLP draft",
-  singles: "Singles",
-  squad_ab: "A/B squads",
-} as const;
 
 function OrganizerLeaguesPage() {
   const navigate = useNavigate();
@@ -96,7 +89,9 @@ function OrganizerLeaguesPage() {
                   <div className="flex items-start justify-between gap-3">
                     <div>
                       <p className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">
-                        {formatLabels[league.format]}
+                        {league.sessionFormat
+                          ? leagueFormatLabels[league.sessionFormat]
+                          : league.containerType}
                       </p>
                       <h2 className="mt-1 text-lg font-bold">{league.name}</h2>
                     </div>
@@ -109,9 +104,18 @@ function OrganizerLeaguesPage() {
                   </p>
                   <div className="text-muted-foreground flex items-center justify-between text-xs">
                     <span>
-                      {league.currentUnits}/{league.maxUnits} units
+                      {league.currentUnits}/{league.maxUnits}{" "}
+                      {
+                        leagueCapacityCopy({
+                          matchupType: league.matchupType,
+                          sessionFormat: league.sessionFormat,
+                        }).plural
+                      }
                     </span>
-                    <span>{league.seasonWeeks} weeks</span>
+                    <span>
+                      {league.organization?.name ?? "Club"} ·{" "}
+                      {league.seasonWeeks} weeks
+                    </span>
                   </div>
                 </CardContent>
               </Card>

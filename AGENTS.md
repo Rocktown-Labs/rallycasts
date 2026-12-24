@@ -48,6 +48,14 @@ Before requesting review or merging, run the checks that apply to the changed pa
 
 If formatting or lint issues are found, run `bun run fix`, then rerun the failing gate.
 
+## Web & Mobile Feature Parity
+
+- Every user-facing feature added to `apps/web` must have parity in `apps/native` (Expo / React Native), using the shared typed server API (`hc<AppType>`).
+- Ship parity in the same PR, or immediately in a paired mobile parity PR.
+- New UI on both platforms uses flat dark surfaces and solid platform green (`bg-primary` / `border-primary` / `text-primary` on web; `#005c23` on mobile), with zero gradients and zero neon lime (`#bcdf21` / `secondary` / `accent` / `brand-yellow`).
+- Never display internal jargon such as "units" in user-facing copy. Always say "players" or "teams" to match the format.
+- Run `bun run check-types --filter=native` (and `bun run check-types` across all packages) before requesting review.
+
 ## Pull Request Body
 
 PR bodies should include:
