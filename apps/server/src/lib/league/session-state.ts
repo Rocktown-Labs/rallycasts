@@ -1,7 +1,7 @@
 import type { GeneratedBye, SessionPlanState } from "./types";
 
 /** Keeps plan state small enough to store as JSON on the session row. */
-export const HISTORY_CAP = 200;
+export const HISTORY_CAP = 4096;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const WEEK_DAYS = 7;

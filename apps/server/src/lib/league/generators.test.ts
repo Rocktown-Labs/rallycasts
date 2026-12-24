@@ -167,7 +167,38 @@ describe("shared generator rules", () => {
   });
 });
 
+const distinctPairs = (
+  rounds: GeneratedSessionRound[],
+  side: "partner" | "opponent"
+) =>
+  new Set(
+    rounds.flatMap((round) =>
+      round.matchups.flatMap((m) =>
+        side === "partner"
+          ? [m.sideA, m.sideB].map((s) =>
+              pairKey(s[0]?.userId ?? "", s[1]?.userId ?? "")
+            )
+          : [pairKey(m.sideA[0]?.userId ?? "", m.sideB[0]?.userId ?? "")]
+      )
+    )
+  ).size;
+
 describe("Social Rotate", () => {
+  it.each([
+    ["doubles", "partner"],
+    ["singles", "opponent"],
+  ] as const)("5 %s players meet all 10 pairs in 5 rounds", (type, side) => {
+    const rounds = runRounds(
+      input(
+        "social_rotate",
+        { participants: players(5) },
+        { matchupType: type, roundsPerNight: 5 }
+      ),
+      5
+    );
+    expect(distinctPairs(rounds, side)).toBe(10);
+  });
+
   it("regenerating a round does not double-count it", () => {
     const base = input("social_rotate", { participants: players(10) });
     const [first] = runRounds(base, 1);

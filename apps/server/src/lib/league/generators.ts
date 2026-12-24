@@ -251,29 +251,32 @@ const validateCommon = (
 // Social Rotate: new partners every round, sit-outs rotate fairly.
 // ---------------------------------------------------------------------------
 
-const pickSitOuts = (
+type Pair = [Participant, Participant];
+type CandidateOrder = "weakest_first" | "closest_first";
+
+interface SitOutPick {
+  playing: Participant[];
+  sitting: Participant[];
+}
+
+interface Fairness {
+  played: Record<string, number>;
+  byes: Map<string, number>;
+}
+
+/** Upper bound on search steps for one pairing search. */
+const PAIRING_SEARCH_BUDGET = 50_000;
+/** Search steps allowed when checking that the next round still works. */
+const LOOKAHEAD_BUDGET = 2000;
+/** Repeat-free pairings tried per sit-out choice before settling. */
+const LOOKAHEAD_LEAVES = 32;
+/** Sit-out choices tried among players tied on fairness. */
+const SIT_OUT_WINDOWS = 16;
+
+const splitSitting = (
   ordered: Participant[],
-  count: number,
-  state: SessionPlanState | null,
-  seed: string
-) => {
-  if (count === 0) {
-    return { playing: ordered, sitting: [] as Participant[] };
-  }
-  const played = state?.roundCounters ?? {};
-  const byes = byeCounts(state);
-  const rank = new Map(
-    ordered.map((participant, index) => [participant.userId, index])
-  );
-  const sitting = ordered
-    .toSorted(
-      (a, b) =>
-        (played[b.userId] ?? 0) - (played[a.userId] ?? 0) ||
-        (byes.get(a.userId) ?? 0) - (byes.get(b.userId) ?? 0) ||
-        (rank.get(b.userId) ?? 0) - (rank.get(a.userId) ?? 0) ||
-        tieHash(seed, a.userId) - tieHash(seed, b.userId)
-    )
-    .slice(0, count);
+  sitting: Participant[]
+): SitOutPick => {
   const sittingIds = new Set(sitting.map((participant) => participant.userId));
   return {
     playing: ordered.filter(
@@ -284,24 +287,74 @@ const pickSitOuts = (
 };
 
 /**
- * Greedy pairing. Each round the strongest unpaired player takes the first
- * candidate (in `candidateOrder`) they haven't been paired with yet; if
- * everyone is a repeat, the first candidate.
+ * Who could sit out, best first: fewest rounds played, then fewest byes, then
+ * weakest. The first option is the default; later ones swap in other players
+ * tied with it on rounds played and byes.
+ */
+const sitOutOptions = (args: {
+  ordered: Participant[];
+  count: number;
+  fairness: Fairness;
+  seed: string;
+}): SitOutPick[] => {
+  const { count, ordered } = args;
+  if (count === 0) {
+    return [{ playing: ordered, sitting: [] }];
+  }
+  const { byes, played } = args.fairness;
+  const rank = new Map(
+    ordered.map((participant, index) => [participant.userId, index])
+  );
+  const fairness = (a: Participant, b: Participant) =>
+    (played[b.userId] ?? 0) - (played[a.userId] ?? 0) ||
+    (byes.get(a.userId) ?? 0) - (byes.get(b.userId) ?? 0);
+  const sorted = ordered.toSorted(
+    (a, b) =>
+      fairness(a, b) ||
+      (rank.get(b.userId) ?? 0) - (rank.get(a.userId) ?? 0) ||
+      tieHash(args.seed, a.userId) - tieHash(args.seed, b.userId)
+  );
+  const boundary = sorted[count - 1];
+  if (!boundary) {
+    return [splitSitting(ordered, sorted)];
+  }
+  const must = sorted.filter((p) => fairness(p, boundary) < 0);
+  const tied = sorted.filter((p) => fairness(p, boundary) === 0);
+  const need = count - must.length;
+  const options: SitOutPick[] = [];
+  for (
+    let start = 0;
+    start + need <= tied.length && options.length < SIT_OUT_WINDOWS;
+    start += 1
+  ) {
+    options.push(
+      splitSitting(ordered, [...must, ...tied.slice(start, start + need)])
+    );
+  }
+  return options;
+};
+
+const candidatesFor = (pool: Participant[], candidateOrder: CandidateOrder) =>
+  candidateOrder === "weakest_first" ? pool.toReversed() : pool;
+
+/**
+ * Greedy pairing. The strongest unpaired player takes the first candidate
+ * (in `candidateOrder`) they haven't been paired with yet; if everyone is a
+ * repeat, the first candidate.
  */
 const greedyPairs = (
   ordered: Participant[],
   history: Set<string>,
-  candidateOrder: "weakest_first" | "closest_first"
-): [Participant, Participant][] => {
+  candidateOrder: CandidateOrder
+): Pair[] => {
   const pool = [...ordered];
-  const pairs: [Participant, Participant][] = [];
+  const pairs: Pair[] = [];
   while (pool.length >= 2) {
     const first = pool.shift();
     if (!first) {
       break;
     }
-    const candidates =
-      candidateOrder === "weakest_first" ? pool.toReversed() : pool;
+    const candidates = candidatesFor(pool, candidateOrder);
     const partner =
       candidates.find(
         (candidate) => !history.has(pairKey(first.userId, candidate.userId))
@@ -314,6 +367,171 @@ const greedyPairs = (
   }
   return pairs;
 };
+
+/**
+ * Walks repeat-free pairings in the greedy pass's candidate order and returns
+ * the first one `accept` takes. Returns null when there is none or the step
+ * budget runs out.
+ */
+const findRepeatFreePairs = (args: {
+  ordered: Participant[];
+  history: Set<string>;
+  candidateOrder: CandidateOrder;
+  budget: number;
+  accept?: (pairs: Pair[]) => boolean;
+}): Pair[] | null => {
+  let steps = 0;
+  const search = (pool: Participant[], chosen: Pair[]): Pair[] | null => {
+    const [first, ...rest] = pool;
+    if (!first || rest.length === 0) {
+      return !args.accept || args.accept(chosen) ? chosen : null;
+    }
+    for (const candidate of candidatesFor(rest, args.candidateOrder)) {
+      steps += 1;
+      if (steps > args.budget) {
+        return null;
+      }
+      if (!args.history.has(pairKey(first.userId, candidate.userId))) {
+        const found = search(
+          rest.filter((p) => p !== candidate),
+          [...chosen, [first, candidate]]
+        );
+        if (found) {
+          return found;
+        }
+      }
+    }
+    return null;
+  };
+  return search(args.ordered, []);
+};
+
+interface SocialPlanArgs {
+  ordered: Participant[];
+  count: number;
+  fairness: Fairness;
+  seed: string;
+  history: Set<string>;
+  candidateOrder: CandidateOrder;
+  lookahead: boolean;
+}
+
+/** Fairness after `pick` plays this round. */
+const fairnessAfter = (fairness: Fairness, pick: SitOutPick): Fairness => {
+  const played = { ...fairness.played };
+  for (const participant of pick.playing) {
+    played[participant.userId] = (played[participant.userId] ?? 0) + 1;
+  }
+  const byes = new Map(fairness.byes);
+  for (const participant of pick.sitting) {
+    byes.set(participant.userId, (byes.get(participant.userId) ?? 0) + 1);
+  }
+  return { byes, played };
+};
+
+/** Whether the round after `pairs` can still be played with no repeats. */
+const nextRoundWorks = (
+  args: SocialPlanArgs,
+  pick: SitOutPick,
+  pairs: Pair[]
+) => {
+  const history = new Set(args.history);
+  for (const [a, b] of pairs) {
+    history.add(pairKey(a.userId, b.userId));
+  }
+  return sitOutOptions({
+    ...args,
+    fairness: fairnessAfter(args.fairness, pick),
+  })
+    .slice(0, 1 + args.count)
+    .some(
+      (next) =>
+        findRepeatFreePairs({
+          budget: LOOKAHEAD_BUDGET,
+          candidateOrder: args.candidateOrder,
+          history,
+          ordered: next.playing,
+        }) !== null
+    );
+};
+
+/**
+ * Chooses who sits and how everyone pairs. Prefers a repeat-free pairing
+ * that leaves the next round repeat-free too, then any repeat-free pairing,
+ * then the greedy pass (which repeats as little as it can).
+ */
+type SocialPlan = SitOutPick & { pairs: Pair[] };
+
+/**
+ * Searches one sit-out choice. `best` is a repeat-free pairing that passes
+ * the lookahead; `first` is the first repeat-free pairing seen.
+ */
+const searchPick = (args: SocialPlanArgs, pick: SitOutPick) => {
+  let leaves = 0;
+  let first: Pair[] | null = null;
+  const best = findRepeatFreePairs({
+    accept: (pairs) => {
+      leaves += 1;
+      first ??= pairs;
+      return (
+        !args.lookahead ||
+        leaves > LOOKAHEAD_LEAVES ||
+        nextRoundWorks(args, pick, pairs)
+      );
+    },
+    budget: PAIRING_SEARCH_BUDGET,
+    candidateOrder: args.candidateOrder,
+    history: args.history,
+    ordered: pick.playing,
+  });
+  return { best: leaves <= LOOKAHEAD_LEAVES ? best : null, first };
+};
+
+/**
+ * Chooses who sits and how everyone pairs. Prefers a repeat-free pairing
+ * that leaves the next round repeat-free too, then any repeat-free pairing,
+ * then the greedy pass (which repeats as little as it can).
+ */
+const planSocialRound = (args: SocialPlanArgs): SocialPlan => {
+  const options = sitOutOptions(args);
+  let feasible: SocialPlan | null = null;
+  for (const pick of options) {
+    const { best, first } = searchPick(args, pick);
+    if (best) {
+      return { ...pick, pairs: best };
+    }
+    if (first && !feasible) {
+      feasible = { ...pick, pairs: first };
+    }
+  }
+  const [fallback = splitSitting(args.ordered, [])] = options;
+  return (
+    feasible ?? {
+      ...fallback,
+      pairs: greedyPairs(fallback.playing, args.history, args.candidateOrder),
+    }
+  );
+};
+
+const socialPlanArgs = (
+  input: RoundGeneratorInput,
+  previous: SessionPlanState | null,
+  ordered: Participant[],
+  singles: boolean
+): SocialPlanArgs => ({
+  candidateOrder: singles ? "closest_first" : "weakest_first",
+  count: ordered.length % (singles ? SINGLES_POD : DOUBLES_POD),
+  fairness: {
+    byes: byeCounts(previous),
+    played: previous?.roundCounters ?? {},
+  },
+  history: new Set(
+    singles ? previous?.opponentHistory : previous?.partnerHistory
+  ),
+  lookahead: input.roundNumber < input.league.roundsPerNight,
+  ordered,
+  seed: input.seed ?? input.league.id,
+});
 
 export const generateSocialRotateRound: RoundGenerator = (input) => {
   const valid = validateCommon(input, input.league.roundsPerNight);
@@ -335,12 +553,8 @@ export const generateSocialRotateRound: RoundGenerator = (input) => {
     previous?.seedSource ??
     detectSeedSource(input.participants);
   const ordered = orderParticipants(input.participants, seedSource);
-  const groupSize = singles ? SINGLES_POD : DOUBLES_POD;
-  const { playing, sitting } = pickSitOuts(
-    ordered,
-    ordered.length % groupSize,
-    previous,
-    input.seed ?? input.league.id
+  const { pairs, playing, sitting } = planSocialRound(
+    socialPlanArgs(input, previous, ordered, singles)
   );
   const rank = new Map(
     ordered.map((participant, index) => [participant.userId, index])
@@ -350,21 +564,11 @@ export const generateSocialRotateRound: RoundGenerator = (input) => {
   const opponentPairs: string[] = [];
 
   if (singles) {
-    const pairs = greedyPairs(
-      playing,
-      new Set(previous?.opponentHistory),
-      "closest_first"
-    );
     for (const [index, [a, b]] of pairs.entries()) {
       matchups.push(individualMatchup(input, index, [a], [b]));
       opponentPairs.push(pairKey(a.userId, b.userId));
     }
   } else {
-    const pairs = greedyPairs(
-      playing,
-      new Set(previous?.partnerHistory),
-      "weakest_first"
-    );
     const average = (pair: [Participant, Participant]) =>
       ((rank.get(pair[0].userId) ?? 0) + (rank.get(pair[1].userId) ?? 0)) / 2;
     const sorted = pairs.toSorted(
