@@ -287,7 +287,7 @@ const splitSitting = (
 };
 
 /**
- * Who could sit out, best first: fewest rounds played, then fewest byes, then
+ * Who could sit out, best first: most rounds played, then fewest byes, then
  * weakest. The first option is the default; later ones swap in other players
  * tied with it on rounds played and byes.
  */
