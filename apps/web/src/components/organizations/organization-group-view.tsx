@@ -767,7 +767,7 @@ export function OrganizationGroupView({
       {/* 3. STICKY NAVIGATION TABS */}
       <nav
         aria-label="Organization sections"
-        className="border-border/60 bg-background/95 sticky top-0 z-30 border-b backdrop-blur-md"
+        className="border-border/60 bg-background/95 sticky top-(--header-height) z-20 border-b backdrop-blur-md"
       >
         <div className="mx-auto flex max-w-7xl scrollbar-none items-center overflow-x-auto px-4 sm:px-6 lg:px-8">
           {(
