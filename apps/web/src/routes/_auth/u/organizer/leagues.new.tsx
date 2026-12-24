@@ -7,6 +7,11 @@ import { toast } from "sonner";
 
 import { useCreateLeague, useMyOrganizations } from "@/lib/hooks";
 import type { LeagueContainer, LeagueSessionFormat } from "@/lib/hooks";
+import {
+  LEAGUE_CAPACITY_MAX,
+  LEAGUE_CAPACITY_MIN,
+  leagueCapacityCopy,
+} from "@/lib/league-labels";
 
 export const Route = createFileRoute("/_auth/u/organizer/leagues/new")({
   component: NewLeaguePage,
@@ -80,6 +85,9 @@ function NewLeaguePage() {
   const selectedPreset =
     presets.find((preset) => preset.sessionFormat === sessionFormat) ??
     presets[0];
+  const capacityCopy = leagueCapacityCopy({
+    sessionFormat: selectedPreset.sessionFormat,
+  });
 
   const selectFormat = (nextFormat: LeagueSessionFormat) => {
     const preset =
@@ -236,10 +244,10 @@ function NewLeaguePage() {
               />
             </Field>
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Units (4–512)">
+              <Field label={capacityCopy.label}>
                 <Input
-                  max={512}
-                  min={4}
+                  max={LEAGUE_CAPACITY_MAX}
+                  min={LEAGUE_CAPACITY_MIN}
                   onChange={(event) => {
                     setMaxUnitsTouched(true);
                     setMaxUnits(event.target.value);

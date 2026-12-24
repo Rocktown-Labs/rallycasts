@@ -11,7 +11,12 @@ import {
   useLeagueStandings,
   useUpdateLeague,
 } from "@/lib/hooks/use-leagues";
-import { leagueFormatLabels } from "@/lib/league-labels";
+import {
+  LEAGUE_CAPACITY_MAX,
+  LEAGUE_CAPACITY_MIN,
+  leagueCapacityCopy,
+  leagueFormatLabels,
+} from "@/lib/league-labels";
 
 export const Route = createFileRoute("/_auth/u/organizer/leagues/$id")({
   component: LeagueEditorPage,
@@ -79,6 +84,10 @@ function LeagueEditorPage() {
   const formatLabel = league.sessionFormat
     ? leagueFormatLabels[league.sessionFormat]
     : league.containerType;
+  const capacityCopy = leagueCapacityCopy({
+    matchupType: league.matchupType,
+    sessionFormat: league.sessionFormat,
+  });
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -121,13 +130,13 @@ function LeagueEditorPage() {
           <div className="grid gap-3 sm:grid-cols-2">
             <label
               className="grid gap-1.5 text-sm font-semibold"
-              htmlFor="league-units"
+              htmlFor="league-capacity"
             >
-              Units (4–512)
+              {capacityCopy.label}
               <Input
-                id="league-units"
-                max={512}
-                min={4}
+                id="league-capacity"
+                max={LEAGUE_CAPACITY_MAX}
+                min={LEAGUE_CAPACITY_MIN}
                 onChange={(event) => setMaxUnits(event.target.value)}
                 type="number"
                 value={maxUnits}

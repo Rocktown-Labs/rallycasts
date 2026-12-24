@@ -10,7 +10,7 @@ import {
 import { Plus, Users } from "lucide-react";
 
 import { useMyLeagues } from "@/lib/hooks";
-import { leagueFormatLabels } from "@/lib/league-labels";
+import { leagueCapacityCopy, leagueFormatLabels } from "@/lib/league-labels";
 
 export const Route = createFileRoute("/_auth/u/organizer/leagues")({
   component: OrganizerLeaguesPage,
@@ -104,7 +104,13 @@ function OrganizerLeaguesPage() {
                   </p>
                   <div className="text-muted-foreground flex items-center justify-between text-xs">
                     <span>
-                      {league.currentUnits}/{league.maxUnits} units
+                      {league.currentUnits}/{league.maxUnits}{" "}
+                      {
+                        leagueCapacityCopy({
+                          matchupType: league.matchupType,
+                          sessionFormat: league.sessionFormat,
+                        }).plural
+                      }
                     </span>
                     <span>
                       {league.organization?.name ?? "Club"} ·{" "}
