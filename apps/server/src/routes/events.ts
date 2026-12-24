@@ -1040,13 +1040,16 @@ export const eventsRouter = new Hono<AppEnv>()
       }
     }
 
+    // Official RallyCasts branding follows the chosen host: an admin hosting
+    // through a club publishes as that club, not as RallyCasts.
+    const isOfficialEvent = isPlatformAdmin && !data.organizationId;
     const record = {
       ...eventData,
       brandingJson: branding ? JSON.stringify(branding) : null,
       courtLabels: undefined,
       courtLabelsJson: JSON.stringify(data.courtLabels),
-      hostLabel: isPlatformAdmin ? "RallyCasts" : undefined,
-      hostType: isPlatformAdmin
+      hostLabel: isOfficialEvent ? "RallyCasts" : undefined,
+      hostType: isOfficialEvent
         ? ("rallycasts" as const)
         : ("organizer" as const),
       id: createId(),

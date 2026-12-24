@@ -90,7 +90,7 @@ export const WizardPreview = ({
   return (
     <aside
       aria-label="Live event preview"
-      className="grid gap-4 lg:sticky lg:top-20"
+      className="grid gap-4 lg:sticky lg:top-[calc(var(--header-height)+1rem)]"
     >
       <div className="border-border bg-card overflow-hidden rounded-xl border">
         <div className="border-border grid gap-3 border-b p-5">

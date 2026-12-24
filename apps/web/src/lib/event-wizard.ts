@@ -14,6 +14,8 @@ export const DEFAULT_CAPACITY = 16;
 /** Server limits for `courtLabels` in `POST /api/v1/events`. */
 export const MAX_COURTS = 50;
 export const MAX_COURT_LABEL_LENGTH = 40;
+/** Server cap for `entryFeeCents` in `POST /api/v1/events` ($10,000). */
+export const MAX_ENTRY_FEE_CENTS = 1_000_000;
 export const MIN_CAPACITY = 2;
 export const CAPACITY_PRESETS = [8, 16, 32, 64, 128] as const;
 export const DEMO_SEED_MAX_PLAYERS = 64;
@@ -223,7 +225,8 @@ export const bracketPreviewText = (
 
 /**
  * Parses a dollar amount into whole cents. Returns null for anything that is
- * not a non-negative amount with at most 2 decimals.
+ * not a non-negative amount with at most 2 decimals, or that exceeds the
+ * server's $10,000 cap.
  */
 export const parseEntryFeeCents = (raw: string) => {
   const trimmed = raw.trim();
@@ -233,7 +236,8 @@ export const parseEntryFeeCents = (raw: string) => {
   if (!/^\d+(?:\.\d{0,2})?$/u.test(trimmed)) {
     return null;
   }
-  return Math.round(Number(trimmed) * 100);
+  const cents = Math.round(Number(trimmed) * 100);
+  return cents > MAX_ENTRY_FEE_CENTS ? null : cents;
 };
 
 export interface FeeBreakdown {

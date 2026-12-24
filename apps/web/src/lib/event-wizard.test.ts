@@ -101,6 +101,8 @@ describe("entry fees", () => {
     expect(parseEntryFeeCents("")).toBe(0);
     expect(parseEntryFeeCents("abc")).toBeNull();
     expect(parseEntryFeeCents("1.999")).toBeNull();
+    expect(parseEntryFeeCents("10000")).toBe(1_000_000);
+    expect(parseEntryFeeCents("10000.01")).toBeNull();
   });
 
   it("applies the 10% platform fee and projects the club net", () => {

@@ -776,8 +776,8 @@ export const EventWizard = ({ requestedOrgId }: EventWizardProps) => {
         </div>
       </div>
 
-      {/* Mobile thumb-zone action bar */}
-      <div className="border-border bg-background/95 fixed inset-x-0 bottom-0 z-40 border-t px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] md:hidden">
+      {/* Mobile thumb-zone action bar, stacked above the 4rem MobileBottomNav */}
+      <div className="border-border bg-background/95 fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-40 border-t px-4 pt-3 pb-3 backdrop-blur md:hidden">
         <MobileSummary
           bracketType={bracketType}
           capacity={capacity}

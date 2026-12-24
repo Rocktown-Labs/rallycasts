@@ -438,6 +438,38 @@ describe("events API", () => {
     expect(editorAttempt.status).toBe(403);
   });
 
+  it("brands admin events as RallyCasts only when no club hosts them", async () => {
+    const admin = await signUp("Admin With Club");
+    await promoteToAdmin(admin.id);
+    await activateOrganizer(admin.cookie);
+    const slug = `admin-club-${crypto.randomUUID().slice(0, 6)}`;
+    const createOrganization = await jsonRequest(
+      "/api/v1/organizations",
+      admin.cookie,
+      { city: "Austin", name: "Admin Club", slug, state: "TX" }
+    );
+    expect(createOrganization.status).toBe(201);
+    const { organization } = (await createOrganization.json()) as {
+      organization: { id: string };
+    };
+
+    const [clubHosted, official] = await Promise.all([
+      jsonRequest("/api/v1/events", admin.cookie, draft(organization.id)),
+      jsonRequest("/api/v1/events", admin.cookie, draft()),
+    ]);
+    expect([clubHosted.status, official.status]).toEqual([201, 201]);
+    const clubBody = (await clubHosted.json()) as {
+      event: { hostLabel?: string | null };
+    };
+    expect(clubBody).toMatchObject({
+      event: { hostType: "organizer", organizationId: organization.id },
+    });
+    expect(clubBody.event.hostLabel ?? null).toBeNull();
+    await expect(official.json()).resolves.toMatchObject({
+      event: { hostLabel: "RallyCasts", hostType: "rallycasts" },
+    });
+  });
+
   it("round-trips tournament branding and rejects invalid accent colors", async () => {
     const organizer = await signUp("Brand Studio");
     await promoteToAdmin(organizer.id);

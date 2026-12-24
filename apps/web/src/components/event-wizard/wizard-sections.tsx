@@ -545,7 +545,8 @@ const FeeMath = ({
   if (parsedFeeCents === null || parsedFeeCents <= 0) {
     return (
       <span className="text-destructive">
-        Enter a dollar amount like 25 or 25.00, or switch to Free.
+        Enter a dollar amount up to $10,000, like 25 or 25.00, or switch to
+        Free.
       </span>
     );
   }

@@ -53,7 +53,7 @@ export default function AppShell({ children }: { children?: ReactNode } = {}) {
           data-sidebar-collapsed={collapsed}
         >
           <SiteHeader />
-          <main className="min-w-0 flex-1 overflow-x-hidden px-4 pt-6 pb-24 md:px-8 md:pb-10">
+          <main className="min-w-0 flex-1 overflow-x-clip px-4 pt-6 pb-24 md:px-8 md:pb-10">
             {children ?? <Outlet />}
           </main>
         </div>
