@@ -104,6 +104,19 @@ describe("selectPlayoffField", () => {
     ]);
   });
 
+  it("scopes to the named division even when it is the only one", () => {
+    const standings = [
+      row("a", 1, { divisionId: "d1" }),
+      row("b", 2, { divisionId: "d1" }),
+    ];
+    const result = selectPlayoffField({
+      divisionId: "d2",
+      qualifiers: 2,
+      standings,
+    });
+    expect(!result.ok && result.code).toBe("NOT_ENOUGH_ELIGIBLE");
+  });
+
   it("enters teams through their captain with the team name", () => {
     const teams = new Map([
       ["t1", { captainUserId: "u1", name: "Dinkers" }],

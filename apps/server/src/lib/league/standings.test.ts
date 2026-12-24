@@ -216,6 +216,23 @@ describe("computeSeasonStandings (league)", () => {
     expect(c).toMatchObject({ matchesLost: 1, sessionsPlayed: 2 });
   });
 
+  it("counts a sitting-out check-in as attendance but not a withdrawal", () => {
+    const standings = computeSeasonStandings(
+      leagueSource({
+        checkIns: [
+          { sessionId: "s2", status: "sitting_out", userId: "c" },
+          { sessionId: "s2", status: "withdrawn", userId: "a" },
+        ],
+        matchups: [singles("s1", 1, "a", "c", [11, 5])],
+        sessions: sessions.slice(0, 2),
+        subjects: [user("a"), user("c")],
+      })
+    );
+    const byId = new Map(standings.map((row) => [row.subjectId, row]));
+    expect(byId.get("c")?.sessionsPlayed).toBe(2);
+    expect(byId.get("a")?.sessionsPlayed).toBe(1);
+  });
+
   it("ranks each division separately", () => {
     const standings = computeSeasonStandings(
       leagueSource({

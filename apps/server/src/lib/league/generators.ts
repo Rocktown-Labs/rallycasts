@@ -1,7 +1,7 @@
 import { sideLabel } from "./labels";
 import { DEFAULT_LADDER_STEP_FLOOR } from "./presets";
 import { pairKey } from "./roster";
-import { byeCounts, mergePlanState } from "./session-state";
+import { byeCounts, mergePlanState, rewindPlanState } from "./session-state";
 import { initialLadderStep, placeNewcomerStep } from "./standings";
 import { fail, ok } from "./types";
 import type {
@@ -196,11 +196,14 @@ const baseState = (
   version: 1,
 });
 
-/** The previous state, unless this round starts a fresh plan. */
+/**
+ * The previous state rewound to just before this round, unless this round
+ * starts a fresh plan. Rewinding makes regenerating a voided round safe.
+ */
 const continuingState = (input: RoundGeneratorInput) =>
   input.roundNumber > 1 &&
   input.previousState?.preset === input.league.sessionFormat
-    ? input.previousState
+    ? rewindPlanState(input.previousState, input.roundNumber)
     : null;
 
 const findDuplicate = (ids: string[]) => {
@@ -769,7 +772,8 @@ const poolPlayLimit = (input: RoundGeneratorInput) => {
         (input.teams?.length ?? 0) /
           poolCount(input.teams?.length ?? 0, input.league.poolSize)
       );
-  return Math.max(input.league.roundsPerNight, circleRounds(largest));
+  // Pool play runs each pool's full round robin.
+  return Math.max(1, circleRounds(largest));
 };
 
 export const generatePoolPlayRound: RoundGenerator = (input) => {
@@ -805,6 +809,12 @@ export const generatePoolPlayRound: RoundGenerator = (input) => {
       pooled.add(id);
     }
     if (input.roundNumber > circleRounds(pool.teamIds.length)) {
+      for (const id of pool.teamIds) {
+        const team = byId.get(id);
+        if (team) {
+          byes.push(...teamByes(team, input.roundNumber, "pool_complete"));
+        }
+      }
       continue;
     }
     const round = pairTeams(

@@ -6,6 +6,7 @@ import {
   generateSessionTimestamps,
   mergePlanState,
   nextSessionNumber,
+  rewindPlanState,
 } from "./session-state";
 import type { SessionPlanState } from "./types";
 
@@ -52,6 +53,33 @@ describe("mergePlanState", () => {
     expect(next.partnerHistory?.[0]).toBe("p50");
   });
 
+  it("replaces a regenerated round instead of double-counting it", () => {
+    const update = { playedIds: ["a", "b"], roundNumber: 1 };
+    const once = mergePlanState(empty, update);
+    const twice = mergePlanState(once, update);
+    expect(twice.roundCounters).toEqual({ a: 1, b: 1 });
+    const swapped = mergePlanState(twice, { playedIds: ["a"], roundNumber: 1 });
+    expect(swapped.roundCounters).toEqual({ a: 1 });
+  });
+
+  it("rewinds byes and counters from a round onward", () => {
+    let state = mergePlanState(empty, {
+      byes: [{ userId: "c" }],
+      partnerPairs: ["a|b"],
+      playedIds: ["a", "b"],
+      roundNumber: 1,
+    });
+    state = mergePlanState(state, {
+      byes: [{ userId: "a" }],
+      playedIds: ["b", "c"],
+      roundNumber: 2,
+    });
+    const rewound = rewindPlanState(state, 2);
+    expect(rewound.roundCounters).toEqual({ a: 1, b: 1 });
+    expect(rewound.byesByRound).toEqual({ 1: ["c"] });
+    expect(rewound.partnerHistory).toEqual(["a|b"]);
+  });
+
   it("counts byes across rounds", () => {
     const counts = byeCounts({
       ...empty,
@@ -87,6 +115,15 @@ describe("generateSessionTimestamps", () => {
       "2026-03-05T18:00:00.000Z",
       "2026-03-12T18:00:00.000Z",
     ]);
+  });
+
+  it("ignores an invalid start time", () => {
+    const [date] = generateSessionTimestamps({
+      count: 1,
+      startAt: start,
+      startTime: "24:00",
+    });
+    expect(date?.toISOString()).toBe(start.toISOString());
   });
 
   it("skips dates without shortening the season", () => {

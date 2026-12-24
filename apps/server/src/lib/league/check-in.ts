@@ -59,7 +59,8 @@ export const checkInTokenWindow = (args: {
 
 /**
  * Valid from `opensAt` (inclusive) until `expiresAt` (exclusive). A missing
- * token or expiry means the link was revoked.
+ * token or expiry means the link was revoked. This checks only the window and
+ * presence: the caller finds the session by token, so a match is implied.
  */
 export const isCheckInTokenValid = (args: {
   token: string | null;
@@ -182,6 +183,15 @@ export interface CheckInSummary {
   lateUserIds: string[];
 }
 
+const isEligibleForRound = (
+  row: CheckInRecord | undefined,
+  checkInMode: boolean,
+  roundNumber: number
+) =>
+  checkInMode
+    ? row !== undefined && isAvailableForRound(row, roundNumber)
+    : row?.status !== "sitting_out" && row?.status !== "withdrawn";
+
 /**
  * Counts for the check-in desk. With check-in off, every active roster
  * member plays unless explicitly sitting out.
@@ -218,7 +228,7 @@ export const summarizeCheckIn = (args: {
       } else if (row?.status === "checked_in") {
         lateUserIds.push(member.userId);
       }
-    } else if (row?.status !== "withdrawn") {
+    } else if (isEligibleForRound(row, false, args.nextRound)) {
       availableUserIds.push(member.userId);
     }
   }
@@ -289,7 +299,11 @@ export interface EligibleRosterMember {
   divisionId?: string | null;
 }
 
-type StandingSnapshot = Map<
+/**
+ * Standing per user for seeding. Callers build it from `ComputedStanding`,
+ * mapping `rank` to `standingRank`.
+ */
+export type StandingSnapshot = Map<
   string,
   { standingRank?: number | null; ladderStep?: number | null }
 >;
@@ -301,15 +315,6 @@ const inDivisionScope = (
   divisionId === undefined ||
   divisionId === null ||
   member.divisionId === divisionId;
-
-const isEligibleForRound = (
-  row: CheckInRecord | undefined,
-  checkInMode: boolean,
-  roundNumber: number
-) =>
-  checkInMode
-    ? row !== undefined && isAvailableForRound(row, roundNumber)
-    : row?.status !== "sitting_out" && row?.status !== "withdrawn";
 
 const toParticipant = (
   member: EligibleRosterMember,
@@ -325,7 +330,7 @@ const toParticipant = (
     ladderStep: standing?.ladderStep ?? null,
     rating: member.rating ?? null,
     standingRank: standing?.standingRank ?? null,
-    status: row?.status ?? "checked_in",
+    status: row?.status,
     teamId: member.teamId ?? null,
     teamName: member.teamName ?? null,
     userId: member.userId,

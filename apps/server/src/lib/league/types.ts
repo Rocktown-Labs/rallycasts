@@ -153,7 +153,9 @@ export type ByeReason =
   /** Arrived after ladder pods were locked for the night. */
   | "not_in_pod"
   /** Opponent team is unavailable this round. */
-  | "opponent_unavailable";
+  | "opponent_unavailable"
+  /** The team's pool already finished its round robin. */
+  | "pool_complete";
 
 export interface GeneratedBye {
   roundNumber: number;
@@ -183,6 +185,8 @@ export interface SessionPlanState {
   /** pairKey list (social rotate / fixed). */
   opponentHistory?: string[];
   byesByRound?: Record<number, string[]>;
+  /** Ids that played in each round; the source of `roundCounters`. */
+  playedByRound?: Record<number, string[]>;
   /** participantId -> games played this session. */
   roundCounters?: Record<string, number>;
 }

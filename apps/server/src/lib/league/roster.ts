@@ -5,6 +5,10 @@ import type { DomainResult, SideSlot } from "./types";
 export const pairKey = (a: string, b: string): string =>
   a < b ? `${a}|${b}` : `${b}|${a}`;
 
+/**
+ * A_TEAM and B_TEAM count as starters. Team presets use one starter line, so
+ * the A/B split is only a label for organizers.
+ */
 export type SquadLine = "STARTER" | "SUB" | "A_TEAM" | "B_TEAM";
 
 export interface TeamRosterMember {

@@ -65,7 +65,10 @@ export const isValidGameScore = (
   if (high < rules.pointTarget || high - low < rules.winBy) {
     return { reason: "GAME_NOT_FINISHED", valid: false };
   }
-  if (high > rules.pointTarget && high - low !== rules.winBy) {
+  if (
+    high > rules.pointTarget &&
+    (rules.winBy < 2 || high - low !== rules.winBy)
+  ) {
     return { reason: "IMPOSSIBLE_SCORE", valid: false };
   }
   return { valid: true, winner };

@@ -29,6 +29,13 @@ describe("isValidGameScore", () => {
     },
     { a: 21, b: 19, rules: { ...to11, pointTarget: 21 }, valid: true },
     { a: 11, b: 10, rules: { ...to11, winBy: 1 }, valid: true },
+    {
+      a: 12,
+      b: 11,
+      reason: "IMPOSSIBLE_SCORE",
+      rules: { ...to11, winBy: 1 },
+      valid: false,
+    },
     { a: -1, b: 11, reason: "OUT_OF_RANGE", rules: to11, valid: false },
     { a: 11.5, b: 9, reason: "OUT_OF_RANGE", rules: to11, valid: false },
     { a: 100, b: 98, reason: "OUT_OF_RANGE", rules: to11, valid: false },

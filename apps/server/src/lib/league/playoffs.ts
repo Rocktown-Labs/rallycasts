@@ -58,13 +58,10 @@ export const selectPlayoffField = (args: {
     });
   }
   const rows = args.standings
-    .filter(
-      (row) =>
-        divisions.size <= 1 || row.divisionId === (args.divisionId ?? null)
-    )
+    .filter((row) => !args.divisionId || row.divisionId === args.divisionId)
     .filter((row) => args.includeIneligible === true || row.eligible)
     .toSorted((a, b) => a.rank - b.rank);
-  if (rows.length < MIN_PLAYOFF_QUALIFIERS || rows.length < args.qualifiers) {
+  if (rows.length < args.qualifiers) {
     return fail(
       "NOT_ENOUGH_ELIGIBLE",
       `Only ${rows.length} eligible for ${args.qualifiers} playoff spots.`,

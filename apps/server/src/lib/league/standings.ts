@@ -489,9 +489,9 @@ export const computeSeasonStandings = (
       }
     }
   }
-  // A checked-in player who sat out every round still attended.
+  // Anyone present that night attended, even if they sat out every round.
   for (const checkIn of source.checkIns ?? []) {
-    if (checkIn.status === "checked_in") {
+    if (checkIn.status !== "withdrawn") {
       markPlayed(checkIn.userId, checkIn.sessionId);
     }
   }
@@ -542,19 +542,6 @@ export const computeSeasonStandings = (
 
   return rankByDivision(rows, source);
 };
-
-export interface LadderPodResult {
-  podIndex: number;
-  memberUserIds: string[];
-  placements: {
-    userId: string;
-    matchWins: number;
-    pointDiff: number;
-    seedStep: number;
-    headToHeadWins?: number;
-  }[];
-  incomplete?: boolean;
-}
 
 export interface LadderMove {
   userId: string;

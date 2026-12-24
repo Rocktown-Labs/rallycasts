@@ -168,6 +168,16 @@ describe("shared generator rules", () => {
 });
 
 describe("Social Rotate", () => {
+  it("regenerating a round does not double-count it", () => {
+    const base = input("social_rotate", { participants: players(10) });
+    const [first] = runRounds(base, 1);
+    const again = (state: SessionPlanState | null) =>
+      unwrap(generateRound({ ...base, previousState: state, roundNumber: 2 }));
+    const once = again(first?.planState ?? null);
+    const twice = again(once.planState);
+    expect(twice.planState.roundCounters).toEqual(once.planState.roundCounters);
+  });
+
   it.each(SIZES)(
     "doubles: %i players fill courts and rotate sit-outs",
     (count) => {
@@ -491,6 +501,17 @@ describe("Pool Play", () => {
       )
     );
     expect(!fourth.ok && fourth.code).toBe("ROUNDS_EXHAUSTED");
+  });
+
+  it("gives pool_complete byes once a small pool has finished", () => {
+    const rounds = runRounds(input("pool_play", { teams: teams(5) }), 2);
+    const sizes = rounds[0]?.planState.pools?.map((p) => p.teamIds.length);
+    expect(sizes).toEqual([3, 2]);
+    const smallPool = new Set(rounds[0]?.planState.pools?.[1]?.teamIds);
+    const idle = (rounds[1]?.byes ?? []).filter(
+      (bye) => bye.reason === "pool_complete"
+    );
+    expect(new Set(idle.map((bye) => bye.teamId))).toEqual(smallPool);
   });
 
   it("gives a bye when the opponent can't field a side", () => {

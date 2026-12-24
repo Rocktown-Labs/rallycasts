@@ -215,7 +215,7 @@ export const resolveLeagueDefaults = (input: {
     matchupType,
     preset,
     roundsPerNight: singlesLadder ? 1 : preset.defaultRoundsPerNight,
-    sort: preset.defaultSort,
+    sort: [...preset.defaultSort],
   });
 };
 

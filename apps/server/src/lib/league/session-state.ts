@@ -34,19 +34,61 @@ export interface PlanStateUpdate {
   byes?: Pick<GeneratedBye, "userId" | "teamId">[];
 }
 
+const countPlayed = (playedByRound: Record<number, string[]>) => {
+  const counters: Record<string, number> = {};
+  for (const ids of Object.values(playedByRound)) {
+    for (const id of ids) {
+      counters[id] = (counters[id] ?? 0) + 1;
+    }
+  }
+  return counters;
+};
+
+const keepRoundsBefore = <T>(
+  byRound: Record<number, T> | undefined,
+  roundNumber: number
+): Record<number, T> => {
+  const kept: Record<number, T> = {};
+  for (const [key, value] of Object.entries(byRound ?? {})) {
+    if (Number(key) < roundNumber) {
+      kept[Number(key)] = value;
+    }
+  }
+  return kept;
+};
+
+/**
+ * Drops what rounds `roundNumber` and later recorded, so a voided round can
+ * be regenerated from the stored state. Partner and opponent history is
+ * kept: it only steers later rounds away from pairs that were already
+ * drawn.
+ */
+export const rewindPlanState = (
+  state: SessionPlanState,
+  roundNumber: number
+): SessionPlanState => {
+  const playedByRound = keepRoundsBefore(state.playedByRound, roundNumber);
+  return {
+    ...state,
+    byesByRound: keepRoundsBefore(state.byesByRound, roundNumber),
+    playedByRound,
+    roundCounters: countPlayed(playedByRound),
+  };
+};
+
 /**
  * Folds one generated round into the plan state. Pure: returns a new object.
- * Regenerating the same round replaces that round's bye list, so it is safe
- * to call again after a void-and-regenerate.
+ * The round's played and bye lists replace any earlier entry for the same
+ * round, so merging a round twice doesn't double-count it.
  */
 export const mergePlanState = (
   previous: SessionPlanState,
   update: PlanStateUpdate
 ): SessionPlanState => {
-  const roundCounters = { ...previous.roundCounters };
-  for (const id of new Set(update.playedIds)) {
-    roundCounters[id] = (roundCounters[id] ?? 0) + 1;
-  }
+  const playedByRound = {
+    ...previous.playedByRound,
+    [update.roundNumber]: [...new Set(update.playedIds)],
+  };
   const byeIds = [
     ...new Set((update.byes ?? []).map((bye) => bye.teamId ?? bye.userId)),
   ];
@@ -61,7 +103,8 @@ export const mergePlanState = (
       ...(previous.partnerHistory ?? []),
       ...(update.partnerPairs ?? []),
     ]),
-    roundCounters,
+    playedByRound,
+    roundCounters: countPlayed(playedByRound),
   };
   return next;
 };
@@ -79,7 +122,7 @@ export const byeCounts = (state: SessionPlanState | null) => {
 
 const toDateKey = (date: Date) => date.toISOString().slice(0, 10);
 
-const TIME_PATTERN = /^(?<hours>\d{2}):(?<minutes>\d{2})$/u;
+const TIME_PATTERN = /^(?<hours>[01]\d|2[0-3]):(?<minutes>[0-5]\d)$/u;
 
 /**
  * Weekly session dates for a season. Dates are handled in UTC so the result
