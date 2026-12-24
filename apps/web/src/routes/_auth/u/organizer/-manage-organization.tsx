@@ -334,7 +334,10 @@ const ManageOrganizationEditor = ({
               brackets, and match flow.
             </p>
           </div>
-          <Link to="/u/organizer/tournaments/new">
+          <Link
+            search={{ orgId: organization.id }}
+            to="/u/organizer/tournaments/new"
+          >
             <Button className="rounded-lg">
               <Plus className="size-4" />
               Host a tournament

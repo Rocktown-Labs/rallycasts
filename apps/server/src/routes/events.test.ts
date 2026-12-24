@@ -53,6 +53,7 @@ const signUp = async (name: string, email?: string) => {
   return {
     cookie: cookie ?? "",
     id: body.user.id,
+    username,
   };
 };
 
@@ -95,6 +96,15 @@ const activateOrganizer = (cookie: string) =>
     },
     "PATCH"
   );
+
+const draft = (organizationId?: string) => ({
+  capacity: 24,
+  eventType: "tournament",
+  name: "Club Saturday Knockout",
+  organizationId,
+  startsAt: new Date("2027-07-10T15:00:00.000Z").toISOString(),
+  status: "draft",
+});
 
 describe("events API", () => {
   beforeEach(() => {
@@ -359,6 +369,73 @@ describe("events API", () => {
     await expect(response.json()).resolves.toMatchObject({
       message: "Organizer profile required",
     });
+  });
+
+  it("requires non-admin organizers to host through an organization they manage", async () => {
+    const owner = await signUp("Club Owner");
+    const clubAdmin = await signUp("Club Admin");
+    const editor = await signUp("Club Editor");
+    await Promise.all(
+      [owner, clubAdmin, editor].map((member) =>
+        env.DB.prepare(
+          "insert into user_profile (user_id, is_organizer) values (?, 1) on conflict(user_id) do update set is_organizer = 1"
+        )
+          .bind(member.id)
+          .run()
+      )
+    );
+    const slug = `wizard-club-${crypto.randomUUID().slice(0, 6)}`;
+    const createOrganization = await jsonRequest(
+      "/api/v1/organizations",
+      owner.cookie,
+      { city: "Austin", name: "Wizard Club", slug, state: "TX" }
+    );
+    expect(createOrganization.status).toBe(201);
+    const { organization } = (await createOrganization.json()) as {
+      organization: { id: string };
+    };
+    const added = await Promise.all(
+      (
+        [
+          [clubAdmin, "admin"],
+          [editor, "editor"],
+        ] as const
+      ).map(([member, role]) =>
+        jsonRequest(`/api/v1/organizations/${slug}/members`, owner.cookie, {
+          role,
+          username: member.username,
+        })
+      )
+    );
+    expect(added.map((response) => response.status)).toEqual([200, 200]);
+
+    const personal = await jsonRequest("/api/v1/events", owner.cookie, draft());
+    expect(personal.status).toBe(403);
+    await expect(personal.json()).resolves.toMatchObject({
+      message: "An organization is required to host an event.",
+    });
+
+    const hosted = await Promise.all(
+      [owner, clubAdmin].map((member) =>
+        jsonRequest("/api/v1/events", member.cookie, draft(organization.id))
+      )
+    );
+    expect(hosted.map((response) => response.status)).toEqual([201, 201]);
+    const hostedBodies = await Promise.all(
+      hosted.map((response) => response.json())
+    );
+    for (const body of hostedBodies) {
+      expect(body).toMatchObject({
+        event: { capacity: 24, organizationId: organization.id },
+      });
+    }
+
+    const editorAttempt = await jsonRequest(
+      "/api/v1/events",
+      editor.cookie,
+      draft(organization.id)
+    );
+    expect(editorAttempt.status).toBe(403);
   });
 
   it("round-trips tournament branding and rejects invalid accent colors", async () => {

@@ -363,20 +363,25 @@ function OrganizationAboutTab({
 
 interface OrganizationEventsTabProps {
   canManage: boolean;
+  organizationId: string;
   events: OrganizationGroupViewProps["data"]["events"];
 }
 
 function OrganizationEventsTab({
   canManage,
   events,
+  organizationId,
 }: OrganizationEventsTabProps) {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <h2 className="text-xl font-bold">Tournaments &amp; Events</h2>
         {canManage ? (
-          <Link to="/u/organizer/tournaments/new">
-            <Button size="sm">Create Tournament</Button>
+          <Link
+            search={{ orgId: organizationId }}
+            to="/u/organizer/tournaments/new"
+          >
+            <Button size="sm">Host a tournament</Button>
           </Link>
         ) : null}
       </div>
@@ -872,7 +877,11 @@ export function OrganizationGroupView({
 
         {/* TAB 3: EVENTS & TOURNEYS */}
         {activeTab === "events" ? (
-          <OrganizationEventsTab canManage={canManage} events={events} />
+          <OrganizationEventsTab
+            canManage={canManage}
+            events={events}
+            organizationId={organization.id}
+          />
         ) : null}
 
         {/* TAB 4: MEDIA GALLERY */}

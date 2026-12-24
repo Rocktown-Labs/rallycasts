@@ -1006,6 +1006,14 @@ export const eventsRouter = new Hono<AppEnv>()
         HttpStatusCodes.FORBIDDEN
       );
     }
+    // Events belong to a club: only platform admins may host without one
+    // (official RallyCasts events).
+    if (!(data.organizationId || isPlatformAdmin)) {
+      return c.json(
+        { message: "An organization is required to host an event." },
+        HttpStatusCodes.FORBIDDEN
+      );
+    }
     let { venueId } = eventData;
     if (googlePlaceId) {
       try {
