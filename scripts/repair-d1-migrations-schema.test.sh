@@ -15,6 +15,9 @@ FAIL=0
 
 cleanup() {
   rm -rf "$TEST_DIR"
+  if [ -n "${FIXTURE_FILE:-}" ]; then
+    rm -f "$FIXTURE_FILE"
+  fi
 }
 trap cleanup EXIT
 
@@ -59,8 +62,12 @@ NEW_STEM="$(ls "$REPO_ROOT/packages/db/src/migrations/"*.sql \
   | xargs -n1 basename | sed 's/\.sql$//' \
   | grep -vxF -f <(printf '%s\n' "$BASELINE_STEMS") | tail -n1)"
 if [ -z "$NEW_STEM" ]; then
-  echo "FAIL: expected at least one migration in the repo that is not yet in the baseline manifest"
-  exit 1
+  # Every repo migration is already recorded in the baseline. Materialize a
+  # temporary fixture migration so a regression where the repair script starts
+  # scanning the migrations directory actually records it and fails the check.
+  NEW_STEM="9999_unseeded_test_fixture"
+  FIXTURE_FILE="$REPO_ROOT/packages/db/src/migrations/$NEW_STEM.sql"
+  printf -- '-- test fixture: must stay unrecorded\nSELECT 1;\n' > "$FIXTURE_FILE"
 fi
 echo "Unseeded sample migration: $NEW_STEM"
 

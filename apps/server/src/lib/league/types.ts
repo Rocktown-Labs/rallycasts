@@ -13,6 +13,17 @@ export type SessionFormat =
   | "pool_play"
   | "up_down_ladder";
 export type MatchupType = "doubles" | "singles" | "team";
+
+/** Runtime enum values for request validation, kept next to their types. */
+export const LEAGUE_CONTAINERS = [
+  "league",
+  "ladder",
+] as const satisfies readonly LeagueContainer[];
+export const MATCHUP_TYPES = [
+  "doubles",
+  "singles",
+  "team",
+] as const satisfies readonly MatchupType[];
 export type SessionStatus =
   | "scheduled"
   | "check_in"
@@ -81,6 +92,7 @@ export type LeagueErrorCode =
   | "PLAYOFF_ALREADY_SEEDED"
   | "PLAYOFF_EVENT_LOCKED"
   | "VENUE_REQUIRED"
+  | "USE_SESSION_SCHEDULER"
   | "VALIDATION_ERROR";
 
 export type DomainResult<T> =

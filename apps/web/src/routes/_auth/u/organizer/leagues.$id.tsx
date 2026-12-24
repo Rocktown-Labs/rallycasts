@@ -11,19 +11,11 @@ import {
   useLeagueStandings,
   useUpdateLeague,
 } from "@/lib/hooks/use-leagues";
-import type { LeagueFormat } from "@/lib/hooks/use-leagues";
+import { leagueFormatLabels } from "@/lib/league-labels";
 
 export const Route = createFileRoute("/_auth/u/organizer/leagues/$id")({
   component: LeagueEditorPage,
 });
-
-const formats: [LeagueFormat, string][] = [
-  ["singles", "Singles"],
-  ["doubles_fixed", "Fixed doubles"],
-  ["squad_ab", "A/B squads"],
-  ["mlp_draft", "MLP draft"],
-  ["ladder", "Ladder"],
-];
 
 function LeagueEditorPage() {
   const { id } = Route.useParams();
@@ -35,10 +27,8 @@ function LeagueEditorPage() {
   const league = data?.league;
   const [name, setName] = useState("");
   const [locationLabel, setLocationLabel] = useState("");
-  const [format, setFormat] = useState<LeagueFormat>("singles");
-  const [maxUnits, setMaxUnits] = useState("8");
-  const [seasonWeeks, setSeasonWeeks] = useState("6");
-  const [matchWindowDays, setMatchWindowDays] = useState("7");
+  const [maxUnits, setMaxUnits] = useState("24");
+  const [seasonWeeks, setSeasonWeeks] = useState("8");
 
   useEffect(() => {
     if (!league) {
@@ -46,10 +36,8 @@ function LeagueEditorPage() {
     }
     setName(league.name);
     setLocationLabel(league.locationLabel);
-    setFormat(league.format);
     setMaxUnits(String(league.maxUnits));
     setSeasonWeeks(String(league.seasonWeeks));
-    setMatchWindowDays(String(league.matchWindowDays));
   }, [league]);
 
   if (isLoading) {
@@ -72,9 +60,7 @@ function LeagueEditorPage() {
   const save = () => {
     updateLeague.mutate(
       {
-        format,
         locationLabel,
-        matchWindowDays: Number(matchWindowDays),
         maxUnits: Number(maxUnits),
         name,
         seasonWeeks: Number(seasonWeeks),
@@ -90,6 +76,10 @@ function LeagueEditorPage() {
     );
   };
 
+  const formatLabel = league.sessionFormat
+    ? leagueFormatLabels[league.sessionFormat]
+    : league.containerType;
+
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <header>
@@ -98,8 +88,9 @@ function LeagueEditorPage() {
         </p>
         <h1 className="mt-1 text-3xl font-bold">{league.name}</h1>
         <p className="text-muted-foreground mt-2 text-sm">
-          Configure the league foundation before adding players and scheduling
-          weekly matchups.
+          {formatLabel}
+          {league.organization ? ` · ${league.organization.name}` : ""} ·{" "}
+          {league.status}
         </p>
       </header>
 
@@ -127,15 +118,16 @@ function LeagueEditorPage() {
               value={locationLabel}
             />
           </label>
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2">
             <label
               className="grid gap-1.5 text-sm font-semibold"
               htmlFor="league-units"
             >
-              Units
+              Units (4–512)
               <Input
                 id="league-units"
-                min={2}
+                max={512}
+                min={4}
                 onChange={(event) => setMaxUnits(event.target.value)}
                 type="number"
                 value={maxUnits}
@@ -155,39 +147,6 @@ function LeagueEditorPage() {
                 value={seasonWeeks}
               />
             </label>
-            <label
-              className="grid gap-1.5 text-sm font-semibold"
-              htmlFor="league-match-window"
-            >
-              Match window
-              <Input
-                id="league-match-window"
-                max={30}
-                min={1}
-                onChange={(event) => setMatchWindowDays(event.target.value)}
-                type="number"
-                value={matchWindowDays}
-              />
-            </label>
-          </div>
-          <div className="grid gap-2">
-            <span className="text-sm font-semibold">Format</span>
-            <div className="flex flex-wrap gap-2">
-              {formats.map(([value, label]) => (
-                <button
-                  className={`rounded-lg border px-3 py-2 text-xs font-semibold ${
-                    format === value
-                      ? "border-primary bg-primary/10"
-                      : "border-border"
-                  }`}
-                  key={value}
-                  onClick={() => setFormat(value)}
-                  type="button"
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
           </div>
           <div className="flex justify-between border-t pt-4">
             <Button
@@ -209,16 +168,16 @@ function LeagueEditorPage() {
             <h2 className="text-lg font-bold">Standings</h2>
             <div className="mt-4 divide-y">
               {standingsQuery.data?.standings?.length ? (
-                standingsQuery.data.standings.map((standing, index) => (
+                standingsQuery.data.standings.map((standing) => (
                   <div
                     className="flex items-center justify-between gap-3 py-3 text-sm"
                     key={standing.id}
                   >
                     <span className="font-semibold">
-                      {index + 1}. {standing.name}
+                      {standing.rank}. {standing.displayName}
                     </span>
                     <span className="text-muted-foreground">
-                      {standing.teamPoints} pts · {standing.matchesWon}-
+                      {standing.pointsFor} pts · {standing.matchesWon}-
                       {standing.matchesLost}
                     </span>
                   </div>
