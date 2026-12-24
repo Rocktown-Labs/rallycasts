@@ -1,3 +1,4 @@
+import { PLATFORM_FEE_PERCENT_LABEL } from "@rallycaststv/env/platform-fees";
 import { Button } from "@rallycaststv/ui/components/button";
 import { Input } from "@rallycaststv/ui/components/input";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -329,8 +330,8 @@ const ManageOrganizationEditor = ({
               <Calendar className="text-primary size-5" /> Tournaments
             </h2>
             <p className="text-muted-foreground mt-1 text-sm">
-              Hosting happens in the Tournaments tab now: lists, brackets, and a
-              dedicated create flow.
+              Events attached to this organization. Open one to manage players,
+              brackets, and match flow.
             </p>
           </div>
           <Link to="/u/organizer/tournaments/new">
@@ -339,20 +340,6 @@ const ManageOrganizationEditor = ({
               Host a tournament
             </Button>
           </Link>
-        </div>
-      </section>
-
-      <section className="bg-card rounded-2xl border p-6">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h2 className="flex items-center gap-2 text-xl font-bold">
-              <Calendar className="text-primary size-5" /> Tournaments
-            </h2>
-            <p className="text-muted-foreground mt-1 text-sm">
-              Review the events attached to this organization and jump into the
-              operational views.
-            </p>
-          </div>
         </div>
         <div className="mt-5 grid gap-3">
           {data.events.map((item) => (
@@ -450,7 +437,8 @@ const ManageOrganizationEditor = ({
           </h2>
           <p className="text-muted-foreground mt-2 text-sm">
             Stripe-hosted onboarding enables paid registration and organizer
-            payouts. RallyCasts retains 5%.
+            payouts. RallyCasts retains a {PLATFORM_FEE_PERCENT_LABEL} platform
+            fee on entry fees.
           </p>
           <Button
             className="mt-4 rounded-lg"

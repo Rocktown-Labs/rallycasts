@@ -13,7 +13,12 @@ export interface OrganizerEventStats {
   registrations: {
     cancelled: number;
     checkedIn: number;
+    /** Demo-seeded registrations, excluded from every other count. */
+    demo: number;
+    paid: number;
     registered: number;
+    /** What Stripe actually collected for this event, in cents. */
+    revenueCents: number;
   };
   startsAt: string;
   status: "cancelled" | "completed" | "draft" | "published";
@@ -40,6 +45,8 @@ export interface OrganizerAnalytics {
     adImpressions: number;
     cancelledRegistrations: number;
     checkedInRegistrations: number;
+    demoRegistrations: number;
+    paidRegistrations: number;
     pastEvents: number;
     registrations: number;
     revenueCents: number;
@@ -47,8 +54,9 @@ export interface OrganizerAnalytics {
 }
 
 /** One aggregate call for the organizer dashboard views. */
-export const useOrganizerAnalytics = () =>
+export const useOrganizerAnalytics = (enabled = true) =>
   useQuery({
+    enabled,
     queryFn: () =>
       readApiJson<OrganizerAnalytics>(
         apiClient.api.v1.organizer.analytics.$get()

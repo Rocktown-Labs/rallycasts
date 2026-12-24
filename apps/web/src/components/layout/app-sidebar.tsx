@@ -1,6 +1,6 @@
 import { Button } from "@rallycaststv/ui/components/button";
 import { cn } from "@rallycaststv/ui/lib/utils";
-import { Link } from "@tanstack/react-router";
+import { Link, useRouterState } from "@tanstack/react-router";
 import { LogIn, PanelLeftClose, PanelLeftOpen, UserPlus } from "lucide-react";
 
 import UserMenu from "@/components/user-menu";
@@ -29,13 +29,13 @@ const NavSection = ({
     | typeof adminNavItems;
   label: string;
 }) => (
-  <div className="space-y-2">
+  <div className="space-y-1.5">
     {collapsed ? (
       <p className="sr-only">{label}</p>
     ) : (
       <p className="text-primary px-2 text-xs font-semibold">{label}</p>
     )}
-    <div className="space-y-1">
+    <div className="space-y-0.5">
       {items.map(({ icon: Icon, label: itemLabel, to }) => (
         <Link
           key={to}
@@ -43,7 +43,7 @@ const NavSection = ({
           title={collapsed ? itemLabel : undefined}
           activeOptions={{ exact: exactActivePaths.has(to) }}
           className={cn(
-            "text-sidebar-foreground/86 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground flex h-9 items-center gap-2 rounded-md px-2 text-sm transition-colors",
+            "text-sidebar-foreground/86 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground flex h-8 items-center gap-2 rounded-md px-2 text-sm transition-colors",
             collapsed && "justify-center px-0"
           )}
           activeProps={{
@@ -113,6 +113,22 @@ export default function AppSidebar({
   const profile = profileData?.profile;
   const isOrganizer = profile?.isOrganizer ?? false;
   const isPlatformAdmin = profileData?.isPlatformAdmin ?? false;
+  // On organizer pages the Organizer Tools section leads, so it is never
+  // pushed below the fold on short (≈900px) desktop viewports.
+  const pathname = useRouterState({
+    select: (state) => state.location.pathname,
+  });
+  const organizerFirst =
+    isOrganizer &&
+    (pathname.startsWith("/u/organizer") || pathname.endsWith("/manage"));
+  const organizerSection =
+    session && isOrganizer ? (
+      <NavSection
+        collapsed={collapsed}
+        items={organizerNavItems}
+        label="Organizer Tools"
+      />
+    ) : null;
 
   return (
     <aside
@@ -150,7 +166,8 @@ export default function AppSidebar({
         </Link>
       </div>
 
-      <div className="flex-1 space-y-10 overflow-y-auto px-2 py-6">
+      <div className="flex-1 space-y-6 overflow-y-auto px-2 py-4">
+        {organizerFirst ? organizerSection : null}
         <NavSection
           collapsed={collapsed}
           items={discoverNavItems}
@@ -163,13 +180,7 @@ export default function AppSidebar({
             label="Your Account"
           />
         )}
-        {session && isOrganizer && (
-          <NavSection
-            collapsed={collapsed}
-            items={organizerNavItems}
-            label="Organizer Tools"
-          />
-        )}
+        {organizerFirst ? null : organizerSection}
         {session && isPlatformAdmin && (
           <NavSection
             collapsed={collapsed}

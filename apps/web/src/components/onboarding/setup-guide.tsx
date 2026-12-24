@@ -336,10 +336,12 @@ export function SetupGuide() {
     [allItems]
   );
 
+  // Organizer Tools pages carry the inline Organization Launch Checklist on
+  // their home and dense tables elsewhere; the floating widget duplicated
+  // the checklist and covered content there, so it stays off those routes.
   const isEligiblePath =
     currentPath === "/u" ||
     currentPath === "/u/me" ||
-    currentPath.startsWith("/u/organizer") ||
     currentPath.startsWith("/events/hosts");
 
   if (!user || !isEligiblePath || totalCount === 0) {

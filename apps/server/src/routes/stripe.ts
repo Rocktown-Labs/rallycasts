@@ -11,6 +11,7 @@ import {
   userSubscription,
   webhookEvent,
 } from "@rallycaststv/db/schema/domain";
+import { PLATFORM_FEE_BASIS_POINTS } from "@rallycaststv/env/platform-fees";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import * as HttpStatusCodes from "stoker/http-status-codes";
@@ -40,7 +41,7 @@ const STRIPE_API_VERSION = "2026-07-29.dahlia";
  * Stripe's own processing (~2.9% + 30c) comes out of the recipient's
  * side; this fee is the RallyCasts cut.
  */
-const APPLICATION_FEE_BASIS_POINTS = 1000;
+const APPLICATION_FEE_BASIS_POINTS = PLATFORM_FEE_BASIS_POINTS;
 /** RallyCasts Pro members pay this much less on casting requests. */
 const PRO_CASTING_DISCOUNT_BASIS_POINTS = 500;
 const STRIPE_REQUEST_TIMEOUT_MS = 10_000;

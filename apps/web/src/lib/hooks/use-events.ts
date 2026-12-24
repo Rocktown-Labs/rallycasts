@@ -146,6 +146,27 @@ export const useUpdateRegistration = (eventId: string) => {
   });
 };
 
+/** Manager-only: add a walk-in (existing username or a guest name). */
+export const useAddWalkInPlayer = (eventId: string) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (json: { name?: string; username?: string }) =>
+      readApiJson<{ player: { id: string; name: string } }>(
+        apiClient.api.v1.events[":id"].registrations.$post({
+          json,
+          param: { id: eventId },
+        })
+      ),
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: ["events", eventId, "players"],
+      });
+      queryClient.invalidateQueries({ queryKey: ["organizer-analytics"] });
+    },
+  });
+};
+
 export const useEventPlayers = (id: string) =>
   useQuery({
     enabled: id.length > 0,
@@ -290,7 +311,9 @@ export const useTestNotification = (id: string) => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: () =>
+    // With a matchId this is "Call Court": both players of that match are
+    // notified. Without one it sends the organizer a test notification.
+    mutationFn: (matchId?: string) =>
       readApiJson<{
         court: string;
         message: string;
@@ -298,6 +321,7 @@ export const useTestNotification = (id: string) => {
         success: boolean;
       }>(
         apiClient.api.v1.events[":id"]["test-notification"].$post({
+          json: matchId ? { matchId } : {},
           param: { id },
         })
       ),

@@ -202,19 +202,15 @@ function OrganizerDashboardPage() {
             RallyCasts collects for your events.
           </p>
           <div className="mt-6 flex flex-wrap gap-3">
-            {firstOrgSlug ? (
-              <Link
-                params={{ slug: firstOrgSlug }}
-                to="/u/organizer/organizations/$slug"
-              >
-                <Button className="rounded-lg">
-                  <Calendar className="size-4" />
-                  Publish tournament
-                </Button>
-              </Link>
-            ) : (
+            <Link to="/u/organizer/tournaments/new">
+              <Button className="rounded-lg">
+                <Calendar className="size-4" />
+                Host a tournament
+              </Button>
+            </Link>
+            {firstOrgSlug ? null : (
               <Link to="/events/hosts/new">
-                <Button className="rounded-lg">
+                <Button className="rounded-lg" variant="outline">
                   <Plus className="size-4" />
                   Create organization
                 </Button>

@@ -30,6 +30,7 @@ import { Route as CastersIdRouteImport } from './routes/casters.$id'
 import { Route as EventsIndexRouteImport } from './routes/events.index'
 import { Route as EventsIdRouteImport } from './routes/events.$id'
 import { Route as EventsHostsRouteImport } from './routes/events.hosts'
+import { Route as EventsNewRouteImport } from './routes/events.new'
 import { Route as EventsOrganizersRouteImport } from './routes/events.organizers'
 import { Route as HostsSlugRouteImport } from './routes/hosts.$slug'
 import { Route as LiveIndexRouteImport } from './routes/live.index'
@@ -212,6 +213,11 @@ const EventsIdRoute = EventsIdRouteImport.update({
 const EventsHostsRoute = EventsHostsRouteImport.update({
   id: '/hosts',
   path: '/hosts',
+  getParentRoute: () => EventsRoute,
+} as any)
+const EventsNewRoute = EventsNewRouteImport.update({
+  id: '/new',
+  path: '/new',
   getParentRoute: () => EventsRoute,
 } as any)
 const EventsOrganizersRoute = EventsOrganizersRouteImport.update({
@@ -641,6 +647,7 @@ export interface FileRoutesByFullPath {
   '/casters/$id': typeof CastersIdRoute
   '/events/$id': typeof EventsIdRouteWithChildren
   '/events/hosts': typeof EventsHostsRoute
+  '/events/new': typeof EventsNewRoute
   '/events/organizers': typeof EventsOrganizersRouteWithChildren
   '/hosts/$slug': typeof HostsSlugRoute
   '/live/$id': typeof LiveIdRoute
@@ -736,6 +743,7 @@ export interface FileRoutesByTo {
   '/onboarding': typeof AuthOnboardingRoute
   '/casters/$id': typeof CastersIdRoute
   '/events/hosts': typeof EventsHostsRoute
+  '/events/new': typeof EventsNewRoute
   '/events/organizers': typeof EventsOrganizersRouteWithChildren
   '/hosts/$slug': typeof HostsSlugRoute
   '/live/$id': typeof LiveIdRoute
@@ -835,6 +843,7 @@ export interface FileRoutesById {
   '/casters/$id': typeof CastersIdRoute
   '/events/$id': typeof EventsIdRouteWithChildren
   '/events/hosts': typeof EventsHostsRoute
+  '/events/new': typeof EventsNewRoute
   '/events/organizers': typeof EventsOrganizersRouteWithChildren
   '/hosts/$slug': typeof HostsSlugRoute
   '/live/$id': typeof LiveIdRoute
@@ -938,6 +947,7 @@ export interface FileRouteTypes {
     | '/casters/$id'
     | '/events/$id'
     | '/events/hosts'
+    | '/events/new'
     | '/events/organizers'
     | '/hosts/$slug'
     | '/live/$id'
@@ -1033,6 +1043,7 @@ export interface FileRouteTypes {
     | '/onboarding'
     | '/casters/$id'
     | '/events/hosts'
+    | '/events/new'
     | '/events/organizers'
     | '/hosts/$slug'
     | '/live/$id'
@@ -1131,6 +1142,7 @@ export interface FileRouteTypes {
     | '/casters/$id'
     | '/events/$id'
     | '/events/hosts'
+    | '/events/new'
     | '/events/organizers'
     | '/hosts/$slug'
     | '/live/$id'
@@ -1383,6 +1395,13 @@ declare module '@tanstack/react-router' {
       path: '/hosts'
       fullPath: '/events/hosts'
       preLoaderRoute: typeof EventsHostsRouteImport
+      parentRoute: typeof EventsRoute
+    }
+    '/events/new': {
+      id: '/events/new'
+      path: '/new'
+      fullPath: '/events/new'
+      preLoaderRoute: typeof EventsNewRouteImport
       parentRoute: typeof EventsRoute
     }
     '/events/organizers': {
@@ -2194,6 +2213,7 @@ const EventsOrganizersRouteWithChildren =
 interface EventsRouteChildren {
   EventsIdRoute: typeof EventsIdRouteWithChildren
   EventsHostsRoute: typeof EventsHostsRoute
+  EventsNewRoute: typeof EventsNewRoute
   EventsOrganizersRoute: typeof EventsOrganizersRouteWithChildren
   EventsIndexRoute: typeof EventsIndexRoute
   EventsHostsSlugRoute: typeof EventsHostsSlugRoute
@@ -2202,6 +2222,7 @@ interface EventsRouteChildren {
 const EventsRouteChildren: EventsRouteChildren = {
   EventsIdRoute: EventsIdRouteWithChildren,
   EventsHostsRoute: EventsHostsRoute,
+  EventsNewRoute: EventsNewRoute,
   EventsOrganizersRoute: EventsOrganizersRouteWithChildren,
   EventsIndexRoute: EventsIndexRoute,
   EventsHostsSlugRoute: EventsHostsSlugRoute,

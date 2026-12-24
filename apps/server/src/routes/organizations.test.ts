@@ -108,7 +108,7 @@ describe("organizations API", () => {
     });
   });
 
-  it("includes organization-hosted events in member event workspaces", async () => {
+  it("includes organization events for managers but not editors", async () => {
     const owner = await signUp("Tournament Owner");
     const editor = await signUp("Tournament Editor");
     const slug = `event-club-${crypto.randomUUID().slice(0, 6)}`;
@@ -154,13 +154,13 @@ describe("organizations API", () => {
       event: { id: string };
     };
 
-    const mineResponse = await app.request(
+    const ownerMineResponse = await app.request(
       "/api/v1/events/mine",
-      { headers: { Cookie: editor.cookie } },
+      { headers: { Cookie: owner.cookie } },
       env
     );
-    expect(mineResponse.status).toBe(200);
-    await expect(mineResponse.json()).resolves.toMatchObject({
+    expect(ownerMineResponse.status).toBe(200);
+    await expect(ownerMineResponse.json()).resolves.toMatchObject({
       events: expect.arrayContaining([
         expect.objectContaining({
           id: eventBody.event.id,
@@ -168,6 +168,20 @@ describe("organizations API", () => {
         }),
       ]),
     });
+
+    // Editors post content only; org events stay out of their workspace.
+    const editorMineResponse = await app.request(
+      "/api/v1/events/mine",
+      { headers: { Cookie: editor.cookie } },
+      env
+    );
+    expect(editorMineResponse.status).toBe(200);
+    const editorMine = (await editorMineResponse.json()) as {
+      events: { id: string }[];
+    };
+    expect(editorMine.events.map((event) => event.id)).not.toContain(
+      eventBody.event.id
+    );
 
     const updateResponse = await jsonRequest(
       `/api/v1/events/${eventBody.event.id}`,

@@ -25,6 +25,10 @@ export interface SendTournamentNotificationOptions {
   type: "match_ready" | "tournament_won";
 }
 
+/** Demo players (.demo) and walk-in guests (.invalid) have no real inbox. */
+const isDeliverableEmail = (email: string) =>
+  !(email.endsWith(".demo") || email.endsWith(".invalid"));
+
 const getRoundName = (round: number): string => {
   if (round === 3) {
     return "Championship Final";
@@ -108,7 +112,7 @@ const handleTournamentWonNotification = async (
   if (
     env.RESEND_API_KEY &&
     winnerUser.email &&
-    !winnerUser.email.endsWith(".demo")
+    isDeliverableEmail(winnerUser.email)
   ) {
     await sendTournamentWonEmail(
       env.RESEND_API_KEY,
@@ -252,7 +256,7 @@ const notifyPlayerForMatch = async (
   if (
     env.RESEND_API_KEY &&
     playerUser?.email &&
-    !playerUser.email.endsWith(".demo")
+    isDeliverableEmail(playerUser.email)
   ) {
     await sendMatchCallEmail(
       env.RESEND_API_KEY,

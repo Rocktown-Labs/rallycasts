@@ -1,6 +1,7 @@
 import { Button } from "@rallycaststv/ui/components/button";
 import { Card, CardContent } from "@rallycaststv/ui/components/card";
 import { Input } from "@rallycaststv/ui/components/input";
+import { useQueryClient } from "@tanstack/react-query";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import {
   Calendar,
@@ -275,6 +276,8 @@ function EventOverviewTab() {
   const { data: liveData } = useEventLive(event.id);
   const joinEvent = useJoinEvent(event.id);
   const leaveEvent = useLeaveEvent(event.id);
+  const queryClient = useQueryClient();
+  const [isRefunding, setIsRefunding] = useState(false);
 
   // Registration states
   const [registeredTeam, setRegisteredTeam] = useState<{
@@ -346,29 +349,56 @@ function EventOverviewTab() {
     });
   };
 
+  const requestRefund = async () => {
+    if (isRefunding) {
+      return;
+    }
+    setIsRefunding(true);
+    try {
+      await readApiJson(
+        apiClient.api.v1.stripe.events[":eventId"].refund.$post({
+          param: { eventId: event.id },
+        })
+      );
+      // The refund cancels the registration server-side; refresh the roster
+      // so the page stops showing the player as registered.
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: ["events", event.id, "players"],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ["events", event.id, "live"],
+        }),
+      ]);
+      setRegisteredTeam(null);
+      toast.success("Registration cancelled and your full refund submitted.");
+    } catch {
+      toast.error(
+        "That registration is no longer eligible for self-service refund."
+      );
+    } finally {
+      setIsRefunding(false);
+    }
+  };
+
   const handleCancelRegistration = async () => {
+    // Paid entries always go through the Stripe refund route, which cancels
+    // the registration and refunds the payment together.
     const isPaidRegistration =
       typeof myRegistration === "object" &&
       myRegistration !== null &&
       "paymentStatus" in myRegistration &&
       myRegistration.paymentStatus === "paid";
     if (isPaidRegistration) {
-      try {
-        await readApiJson(
-          apiClient.api.v1.stripe.events[":eventId"].refund.$post({
-            param: { eventId: event.id },
-          })
-        );
-        toast.success("Your full refund was submitted.");
-      } catch {
-        toast.error(
-          "That registration is no longer eligible for self-service refund."
-        );
-      }
+      await requestRefund();
       return;
     }
     leaveEvent.mutate(undefined, {
-      onError: () => {
+      onError: async (error) => {
+        if (error instanceof Error && /refund/iu.test(error.message)) {
+          await requestRefund();
+          return;
+        }
         toast.error("Could not cancel registration.");
       },
       onSuccess: () => {
@@ -550,7 +580,7 @@ function EventOverviewTab() {
 
             <Button
               onClick={handleCancelRegistration}
-              disabled={leaveEvent.isPending}
+              disabled={leaveEvent.isPending || isRefunding}
               variant="outline"
               className="w-full rounded-lg border-red-500/20 py-4 text-xs font-semibold text-red-400 hover:bg-red-500/10"
             >
