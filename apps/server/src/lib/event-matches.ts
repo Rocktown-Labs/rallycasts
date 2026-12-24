@@ -5,11 +5,11 @@ type Db = ReturnType<typeof createDb>;
 type NewEventMatch = typeof eventMatch.$inferInsert;
 
 /**
- * D1 caps a statement at 100 bound parameters and event_match has 13 columns,
- * so at most 7 rows fit in one INSERT. Five rows (65 params) leaves headroom
- * for new columns.
+ * D1 caps a statement at 100 bound parameters. event_match has 17 columns
+ * (13 original + 4 nullable league side-label/team columns), so four rows per
+ * INSERT is 68 params — under the 90-param target with headroom.
  */
-export const EVENT_MATCH_INSERT_CHUNK_SIZE = 5;
+export const EVENT_MATCH_INSERT_CHUNK_SIZE = 4;
 
 /**
  * Inserts many event_match rows as chunked INSERTs inside one D1 batch, so a

@@ -15,6 +15,12 @@ FAIL=0
 
 CONFIG="$TEST_DIR/wrangler-test.jsonc"
 MIGRATION_COUNT="$(ls "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/packages/db/src/migrations/"*.sql | wc -l | tr -d ' ')"
+BASELINE_COUNT="$(grep -vcE '^[[:space:]]*(#|$)' "$REPO_ROOT/scripts/d1-migrations-baseline.txt" | tr -d ' ')"
+# Migrations present in the repo but not yet in the known-deployed baseline.
+UNSEEDED_STEMS="$(ls "$REPO_ROOT/packages/db/src/migrations/"*.sql \
+  | xargs -n1 basename | sed 's/\.sql$//' \
+  | grep -vxF -f <(grep -vE '^[[:space:]]*(#|$)' "$REPO_ROOT/scripts/d1-migrations-baseline.txt") \
+  | tr '\n' ' ' | sed 's/ $//')"
 
 mkdir -p "$TEST_DIR"
 cat > "$CONFIG" <<EOF
@@ -98,8 +104,11 @@ expect_exit 0 "validator passes" validator
 echo "== Scenario 5: corrupted and empty (lost rows) =="
 reset_db
 sq "CREATE TABLE d1_migrations (id TEXT PRIMARY KEY, name TEXT, applied_at TIMESTAMP);" >/dev/null
-expect_exit 0 "repair: seeds from repo migrations" repair
-check "seeded every migration ($MIGRATION_COUNT)" "$(sq "SELECT COUNT(*) = $MIGRATION_COUNT AS ok FROM d1_migrations;" | jq '.[0].results[0].ok')"
+expect_exit 0 "repair: seeds from the baseline manifest" repair
+check "seeded every baseline migration ($BASELINE_COUNT)" "$(sq "SELECT COUNT(*) = $BASELINE_COUNT AS ok FROM d1_migrations;" | jq '.[0].results[0].ok')"
+if [ -n "$UNSEEDED_STEMS" ]; then
+  check "unseeded migrations not pre-seeded ($UNSEEDED_STEMS)" "$(sq "SELECT COUNT(*) = 0 AS ok FROM d1_migrations WHERE name IN ($(printf "'%s.sql'," $UNSEEDED_STEMS | sed 's/,$//'));" | jq '.[0].results[0].ok')"
+fi
 expect_exit 0 "validator passes" validator
 
 echo "== Scenario 6: leftover cleanup when table is valid =="
@@ -111,6 +120,21 @@ sq "CREATE TABLE d1_migrations (
 );" >/dev/null
 sq "CREATE TABLE d1_migrations_backup (id TEXT PRIMARY KEY, name TEXT);" >/dev/null
 expect_exit 0 "repair: drops leftover backup" repair
+check "backup cleaned up" "$(sq "SELECT COUNT(*) = 0 AS ok FROM sqlite_master WHERE name = 'd1_migrations_backup';" | jq '.[0].results[0].ok')"
+check "empty valid table seeded from baseline" "$(sq "SELECT COUNT(*) = $BASELINE_COUNT AS ok FROM d1_migrations;" | jq '.[0].results[0].ok')"
+expect_exit 0 "validator passes" validator
+
+echo "== Scenario 6b: interrupted copy (valid but empty main, backup has rows) =="
+reset_db
+sq "CREATE TABLE d1_migrations (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  name       TEXT UNIQUE,
+  applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+);" >/dev/null
+sq "CREATE TABLE d1_migrations_backup (id TEXT PRIMARY KEY, name TEXT);" >/dev/null
+sq "INSERT INTO d1_migrations_backup (id, name) VALUES ('1', '0000_soft_the_hunter.sql'), ('2', '0033_petite_zuras.sql');" >/dev/null
+expect_exit 0 "repair: merges backup rows into valid table" repair
+check "backup rows preserved" "$(sq "SELECT COUNT(*) = 2 AS ok FROM d1_migrations;" | jq '.[0].results[0].ok')"
 check "backup cleaned up" "$(sq "SELECT COUNT(*) = 0 AS ok FROM sqlite_master WHERE name = 'd1_migrations_backup';" | jq '.[0].results[0].ok')"
 expect_exit 0 "validator passes" validator
 

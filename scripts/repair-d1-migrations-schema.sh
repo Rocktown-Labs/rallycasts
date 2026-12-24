@@ -22,13 +22,17 @@ set -euo pipefail
 #   - corrupt table, no backup  -> rename, rebuild, copy, cleanup
 #   - no table, backup present  -> rebuild, copy, cleanup (interrupted repair)
 #   - no table at all           -> nothing to do (wrangler creates it)
-#   - table already correct     -> drop a leftover backup, nothing else
+#   - table already correct     -> drop a leftover backup: if main is empty,
+#                                  seed the baseline; if the backup has rows
+#                                  (interrupted copy), merge them first
 #
 # If the corrupted table lost its rows entirely (a schema restore rebuilt it
-# empty), the repaired table is seeded with every migration filename shipped
-# in packages/db/src/migrations. The deployed apps run against the resulting
-# schema, so it is the truthful bookkeeping state, and it keeps the next
-# `wrangler d1 migrations apply` from re-running already-present DDL.
+# empty), the repaired table is seeded ONLY from the checked-in baseline
+# manifest scripts/d1-migrations-baseline.txt (stems known to be applied in
+# production, up to the previous release). It deliberately does NOT scan
+# packages/db/src/migrations: a migration that is present in the repo but not
+# yet applied (e.g. a newly shipped one) must stay unrecorded so the next
+# `wrangler d1 migrations apply` executes its DDL instead of skipping it.
 #
 # Usage: repair-d1-migrations-schema.sh [--local] <database-name>
 #   --local  operate on the local wrangler D1 store instead of --remote
@@ -73,7 +77,8 @@ cleanup_temp() {
 }
 trap cleanup_temp EXIT
 
-cd apps/server
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$REPO_ROOT/apps/server"
 
 DATABASE_POSITIONAL="$DATABASE_NAME"
 if [ -n "${D1_DATABASE_ID:-}" ] && [ -z "${WRANGLER_CONFIG:-}" ]; then
@@ -138,11 +143,59 @@ is_valid() {
     | grep -Eq 'id[[:space:]]+INTEGER[[:space:]]+PRIMARY[[:space:]]+KEY[[:space:]]+AUTOINCREMENT'
 }
 
+BASELINE_FILE="$REPO_ROOT/scripts/d1-migrations-baseline.txt"
+BASELINE_STEMS=()
+
+load_baseline() {
+  local line
+  if [ ! -f "$BASELINE_FILE" ]; then
+    echo "ERROR: baseline manifest not found: $BASELINE_FILE" >&2
+    exit 1
+  fi
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%$'\r'}"
+    if [[ "$line" =~ ^[[:space:]]*(#|$) ]]; then
+      continue
+    fi
+    if ! printf '%s' "$line" | grep -Eq '^[0-9]{4}_[a-z0-9_]+$'; then
+      echo "ERROR: invalid migration stem in $BASELINE_FILE: $line" >&2
+      exit 1
+    fi
+    BASELINE_STEMS+=("$line")
+  done < "$BASELINE_FILE"
+  if [ "${#BASELINE_STEMS[@]}" -eq 0 ]; then
+    echo "ERROR: baseline manifest is empty: $BASELINE_FILE" >&2
+    exit 1
+  fi
+}
+
+seed_from_baseline() {
+  load_baseline
+  echo "Seeding applied-migration names from the baseline manifest (${#BASELINE_STEMS[@]} entries)."
+  local stem
+  for stem in "${BASELINE_STEMS[@]}"; do
+    echo "  $stem.sql"
+    run_query "INSERT OR IGNORE INTO d1_migrations (name) VALUES ('$stem.sql');" >/dev/null
+  done
+}
+
 MAIN_SQL="$(table_sql d1_migrations)"
 BACKUP_SQL="$(table_sql d1_migrations_backup)"
 
 if [ -n "$MAIN_SQL" ] && is_valid d1_migrations; then
   if [ -n "$BACKUP_SQL" ]; then
+    BACKUP_COUNT="$(query_value '.[0].results[0].n' "SELECT COUNT(*) AS n FROM d1_migrations_backup;")"
+    if [ "$BACKUP_COUNT" != "0" ]; then
+      # Interrupted copy: main was rebuilt but the backup rows were not copied.
+      run_query "INSERT OR IGNORE INTO d1_migrations (name) SELECT name FROM d1_migrations_backup;" >/dev/null
+    else
+      MAIN_COUNT="$(query_value '.[0].results[0].n' "SELECT COUNT(*) AS n FROM d1_migrations;")"
+      if [ "$MAIN_COUNT" = "0" ]; then
+        # Interrupted empty-backup seed: finish from the baseline manifest
+        # before dropping the backup (INSERT OR IGNORE is idempotent).
+        seed_from_baseline
+      fi
+    fi
     echo "d1_migrations is already valid; dropping leftover backup table."
     run_query "DROP TABLE d1_migrations_backup;" >/dev/null
   else
@@ -183,11 +236,8 @@ if [ "$ROW_COUNT" != "0" ]; then
     "SELECT name FROM d1_migrations_backup ORDER BY rowid;" | sed 's/^/  /'
   run_query "INSERT INTO d1_migrations (name) SELECT name FROM d1_migrations_backup;" >/dev/null
 else
-  echo "Backup table is empty; seeding applied-migration names from the repo."
-  for file in ../../packages/db/src/migrations/*.sql; do
-    echo "  $(basename "$file")"
-    run_query "INSERT INTO d1_migrations (name) VALUES ('$(basename "$file")');" >/dev/null
-  done
+  echo "Backup table is empty; using the known-deployed baseline manifest."
+  seed_from_baseline
 fi
 
 run_query "DROP TABLE d1_migrations_backup;" >/dev/null
