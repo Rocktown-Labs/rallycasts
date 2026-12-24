@@ -9,6 +9,8 @@ import {
 } from "drizzle-orm/sqlite-core";
 
 import { user } from "./auth";
+// oxlint-disable-next-line import/no-cycle -- event_match side_*_team_id FKs reference league_team (lazy callback)
+import { leagueTeam } from "./leagues";
 
 const timestamp = (name: string) =>
   integer(name, { mode: "timestamp_ms" })
@@ -477,6 +479,14 @@ export const eventMatch = sqliteTable(
     }),
     round: integer("round").notNull(),
     scheduledAt: nullableTimestamp("scheduled_at"),
+    sideOneLabel: text("side_one_label"),
+    sideOneTeamId: text("side_one_team_id").references(() => leagueTeam.id, {
+      onDelete: "set null",
+    }),
+    sideTwoLabel: text("side_two_label"),
+    sideTwoTeamId: text("side_two_team_id").references(() => leagueTeam.id, {
+      onDelete: "set null",
+    }),
     status: text("status", {
       enum: ["scheduled", "in_progress", "completed", "cancelled"],
     })

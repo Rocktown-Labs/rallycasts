@@ -12,6 +12,10 @@ import { z } from "zod";
 
 import { createId } from "../lib/ids";
 import { generateRoundRobinSchedule } from "../lib/league-schedule";
+import {
+  insertChunked,
+  LEGACY_LEAGUE_MATCHUP_INSERT_CHUNK,
+} from "../lib/league/chunks";
 import type { AppEnv } from "../lib/types";
 import { requireAuth } from "../middleware/auth";
 
@@ -158,6 +162,13 @@ export const leaguesRouter = new Hono<AppEnv>()
       }
 
       const teamIds = [...new Set(c.req.valid("json").teamIds)];
+      if (teamIds.length < 2) {
+        return c.json(
+          { message: "At least two distinct teams are required" },
+          HttpStatusCodes.BAD_REQUEST
+        );
+      }
+
       const teams = await db
         .select({ id: leagueTeam.id })
         .from(leagueTeam)
@@ -183,16 +194,23 @@ export const leaguesRouter = new Hono<AppEnv>()
       }
 
       const schedule = generateRoundRobinSchedule(teamIds);
-      const matchups = await db
-        .insert(leagueMatchup)
-        .values(
-          schedule.map((match) => ({
-            ...match,
-            id: createId(),
-            leagueId,
-          }))
-        )
-        .returning();
+      const matchups = await insertChunked(
+        db,
+        leagueMatchup,
+        schedule.map((match) => ({
+          ...match,
+          casterUserId: null,
+          id: createId(),
+          leagueId,
+          scoreSummary: null,
+          status: "scheduled" as const,
+          videoAssetId: null,
+          videoPlaybackUrl: null,
+          winnerTeamId: null,
+        })),
+        LEGACY_LEAGUE_MATCHUP_INSERT_CHUNK,
+        { returning: true }
+      );
 
       return c.json(
         {

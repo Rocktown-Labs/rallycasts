@@ -1,0 +1,39 @@
+# Migration filename stems known to be applied to production (without .sql).
+# Used ONLY by scripts/repair-d1-migrations-schema.sh when the corrupted
+# d1_migrations backup lost every row: the repair must never mark a newly
+# shipped migration as applied without executing its DDL.
+#
+# Add new stems here only after a release containing the migration has been
+# verified in production.
+0000_soft_the_hunter
+0001_high_morlocks
+0002_parched_blink
+0003_majestic_james_howlett
+0004_concerned_colleen_wing
+0005_silent_brood
+0006_orange_valkyrie
+0007_lonely_sinister_six
+0008_noisy_alice
+0009_futuristic_korath
+0010_breezy_callisto
+0011_tense_sentinels
+0012_colorful_randall
+0013_regular_ted_forrester
+0014_rich_giant_girl
+0015_narrow_mercury
+0016_square_bedlam
+0017_milky_maestro
+0018_adorable_iron_monger
+0019_lovely_master_chief
+0020_motionless_shriek
+0021_secret_talkback
+0022_true_the_stranger
+0024_thin_lightspeed
+0025_even_landau
+0027_workable_vivisector
+0028_woozy_texas_twister
+0029_worthless_scarecrow
+0030_silly_blacklash
+0031_rapid_slipstream
+0032_happy_captain_flint
+0033_petite_zuras

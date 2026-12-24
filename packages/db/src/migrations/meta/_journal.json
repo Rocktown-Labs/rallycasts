@@ -239,6 +239,13 @@
       "when": 1793147343596,
       "tag": "0033_petite_zuras",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "6",
+      "when": 1798119302316,
+      "tag": "0034_league_operations",
+      "breakpoints": true
     }
   ]
 }

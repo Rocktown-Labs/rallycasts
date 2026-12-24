@@ -503,7 +503,13 @@ jobs:
             0024_thin_lightspeed \
             0025_even_landau \
             0027_workable_vivisector \
-            0028_woozy_texas_twister; do
+            0028_woozy_texas_twister \
+            0029_worthless_scarecrow \
+            0030_silly_blacklash \
+            0031_rapid_slipstream \
+            0032_happy_captain_flint \
+            0033_petite_zuras \
+            0034_league_operations; do
             if ! printf '%s\n' "$MIGRATIONS_JSON" | jq -e --arg migration "$migration" \
               'any(.[]?.results[]?; .name == $migration or .name == ($migration + ".sql"))' \
               >/dev/null; then
@@ -512,7 +518,7 @@ jobs:
               exit 1
             fi
           done
-          echo "Production D1 migrations 0014–0028 are applied."
+          echo "Production D1 migrations 0014–0034 are applied."
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
