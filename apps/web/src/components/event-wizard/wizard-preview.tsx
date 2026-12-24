@@ -1,3 +1,4 @@
+import { PLATFORM_FEE_PERCENT_LABEL } from "@rallycaststv/env/platform-fees";
 import { Building2, CalendarDays, Check, MapPin } from "lucide-react";
 
 import type {
@@ -164,7 +165,7 @@ export const WizardPreview = ({
           <p className="text-muted-foreground text-xs font-semibold tracking-[0.18em] uppercase">
             Projected payout
             {capacity !== null && !unlimited
-              ? ` (${capacity} / ${capacity})`
+              ? ` (if all ${capacity} spots fill)`
               : ""}
           </p>
           {fees.grossCents !== null && !unlimited ? (
@@ -176,7 +177,7 @@ export const WizardPreview = ({
                 <span>{formatCents(fees.grossCents)}</span>
               </div>
               <div className="text-muted-foreground flex justify-between">
-                <span>Platform fee (10%)</span>
+                <span>Platform fee ({PLATFORM_FEE_PERCENT_LABEL})</span>
                 <span>-{formatCents(fees.projectedPlatformFeeCents ?? 0)}</span>
               </div>
               <div className="border-border flex justify-between border-t pt-2 font-semibold">

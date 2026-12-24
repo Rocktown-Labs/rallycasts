@@ -28,6 +28,7 @@ import type {
 } from "@/lib/event-wizard";
 import {
   bracketTypeLabels,
+  DEFAULT_CAPACITY,
   demoSeedPlayerCount,
   eventNamePlaceholder,
   eventTypeLabels,
@@ -186,7 +187,7 @@ export interface EventWizardProps {
 }
 
 const useHostDefault = (requestedOrgId: string | undefined) => {
-  const { data: myProfile } = useProfile();
+  const { data: myProfile, isPending: profilePending } = useProfile();
   const isPlatformAdmin = Boolean(myProfile?.isPlatformAdmin);
   const { data: orgsData, isPending: orgsPending } = useMyOrganizations();
   const memberships = useMemo(
@@ -198,7 +199,7 @@ const useHostDefault = (requestedOrgId: string | undefined) => {
 
   // Smart "Hosted by" default: ?orgId when hostable, else the first club.
   useEffect(() => {
-    if (hostInitialized || orgsPending) {
+    if (hostInitialized || orgsPending || profilePending) {
       return;
     }
     const orgDefault = pickDefaultOrganizationId(memberships, requestedOrgId);
@@ -213,6 +214,7 @@ const useHostDefault = (requestedOrgId: string | undefined) => {
     isPlatformAdmin,
     memberships,
     orgsPending,
+    profilePending,
     requestedOrgId,
   ]);
 
@@ -358,7 +360,7 @@ export const EventWizard = ({ requestedOrgId }: EventWizardProps) => {
   const [selectedPlace, setSelectedPlace] = useState<SelectedPlace | null>(
     null
   );
-  const [capacityInput, setCapacityInput] = useState("16");
+  const [capacityInput, setCapacityInput] = useState(String(DEFAULT_CAPACITY));
   const [unlimited, setUnlimited] = useState(false);
   const [feeMode, setFeeMode] = useState<"free" | "paid">("free");
   const [entryFee, setEntryFee] = useState("25.00");
@@ -454,6 +456,11 @@ export const EventWizard = ({ requestedOrgId }: EventWizardProps) => {
           return;
         } catch {
           toast.error("Published, but the demo bracket could not be seeded.");
+          await navigate({
+            params: { id: result.event.id },
+            to: "/events/$id",
+          });
+          return;
         }
       }
 
@@ -476,13 +483,9 @@ export const EventWizard = ({ requestedOrgId }: EventWizardProps) => {
     isUnlimited,
     parsedFeeCents,
   });
-  /** Returns the first blocking problem for a step, or null. */
-  const stepProblem = (target: WizardStep) => {
-    if (target === 2) {
-      return problemOnDetails;
-    }
-    return target === 3 ? problemOnLaunch : null;
-  };
+  /** Problem blocking leaving `current` (Step 1 has no required fields). */
+  const stepProblem = (current: WizardStep) =>
+    current === 2 ? problemOnDetails : null;
 
   const goToStep = (target: WizardStep) => {
     for (let check = step; check < target; check += 1) {
@@ -512,7 +515,7 @@ export const EventWizard = ({ requestedOrgId }: EventWizardProps) => {
   const applyPreset = (preset: WizardPreset) => {
     setEventType(preset.eventType);
     setBracketType(preset.bracketType);
-    setCapacityInput(String(preset.capacity ?? 16));
+    setCapacityInput(String(preset.capacity ?? DEFAULT_CAPACITY));
     setUnlimited(false);
     setCourtLabels(preset.courtLabels);
     if (preset.entryFee === "free") {

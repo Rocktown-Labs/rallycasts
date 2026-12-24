@@ -1,7 +1,12 @@
 import { Minus, Plus, X } from "lucide-react";
 import { useState } from "react";
 
-import { nextCourtLabel, resizeCourtLabels } from "@/lib/event-wizard";
+import {
+  MAX_COURT_LABEL_LENGTH,
+  MAX_COURTS,
+  nextCourtLabel,
+  resizeCourtLabels,
+} from "@/lib/event-wizard";
 
 interface CourtChipsProps {
   labels: string[];
@@ -20,12 +25,22 @@ export const CourtChips = ({ labels, onChange }: CourtChipsProps) => {
     setEditingIndex(index);
     setDraft(labels[index] ?? "");
   };
+  const trimmedDraft = draft.trim();
+  const duplicate =
+    editingIndex !== null &&
+    labels.some(
+      (label, index) =>
+        index !== editingIndex &&
+        label.trim().toLowerCase() === trimmedDraft.toLowerCase()
+    );
+  const atMax = labels.length >= MAX_COURTS;
+  /** Saves a non-blank, unique name; blank or duplicate names revert. */
   const commitEdit = () => {
     if (editingIndex === null) {
       return;
     }
-    const trimmed = draft.trim();
-    if (trimmed) {
+    const trimmed = trimmedDraft;
+    if (trimmed && !duplicate) {
       onChange(
         labels.map((label, index) => (index === editingIndex ? trimmed : label))
       );
@@ -40,8 +55,13 @@ export const CourtChips = ({ labels, onChange }: CourtChipsProps) => {
   return (
     <div className="grid gap-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-muted-foreground text-xs">
-          Click a court to rename it.
+        <p
+          aria-live="polite"
+          className={`text-xs ${duplicate ? "text-destructive" : "text-muted-foreground"}`}
+        >
+          {duplicate
+            ? "That court name is already used."
+            : `Click a court to rename it. Up to ${MAX_COURTS} courts.`}
         </p>
         <div className="border-border bg-card flex items-center rounded-lg border">
           <button
@@ -63,7 +83,8 @@ export const CourtChips = ({ labels, onChange }: CourtChipsProps) => {
           </span>
           <button
             aria-label="Add a court"
-            className="hover:bg-muted/30 flex size-10 cursor-pointer items-center justify-center rounded-r-lg"
+            className="hover:bg-muted/30 flex size-10 cursor-pointer items-center justify-center rounded-r-lg disabled:cursor-not-allowed disabled:opacity-40"
+            disabled={atMax}
             onClick={() =>
               onChange(resizeCourtLabels(labels, labels.length + 1))
             }
@@ -86,16 +107,20 @@ export const CourtChips = ({ labels, onChange }: CourtChipsProps) => {
             />
             {editingIndex === index ? (
               <input
+                aria-invalid={duplicate}
                 aria-label={`Rename ${label}`}
                 autoFocus
                 className="w-32 bg-transparent px-1 text-base outline-none md:text-sm"
+                maxLength={MAX_COURT_LABEL_LENGTH}
                 onBlur={commitEdit}
                 onChange={(event) => setDraft(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key === "Enter") {
                     event.preventDefault();
                     event.stopPropagation();
-                    commitEdit();
+                    if (!duplicate) {
+                      commitEdit();
+                    }
                   } else if (event.key === "Escape") {
                     event.preventDefault();
                     event.stopPropagation();
@@ -126,7 +151,8 @@ export const CourtChips = ({ labels, onChange }: CourtChipsProps) => {
         ))}
         <li>
           <button
-            className="border-border text-muted-foreground hover:border-primary/50 hover:text-foreground flex h-10 cursor-pointer items-center gap-1.5 rounded-lg border border-dashed px-3 text-sm"
+            className="border-border text-muted-foreground hover:border-primary/50 hover:text-foreground flex h-10 cursor-pointer items-center gap-1.5 rounded-lg border border-dashed px-3 text-sm disabled:cursor-not-allowed disabled:opacity-40"
+            disabled={atMax}
             onClick={() => onChange([...labels, nextCourtLabel(labels)])}
             type="button"
           >

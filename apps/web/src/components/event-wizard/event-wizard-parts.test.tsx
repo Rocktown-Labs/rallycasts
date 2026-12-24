@@ -113,6 +113,21 @@ describe("CourtChips", () => {
     expect(onLabels).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps a duplicate rename open and reverts it on blur", () => {
+    const onLabels = vi.fn();
+    render(<CourtHarness onLabels={onLabels} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Court 2" }));
+    const rename = screen.getByLabelText("Rename Court 2");
+    fireEvent.change(rename, { target: { value: "court 1" } });
+    fireEvent.keyDown(rename, { key: "Enter" });
+    expect(rename.getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getByText("That court name is already used.")).toBeTruthy();
+    fireEvent.blur(rename);
+    expect(onLabels).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Court 2" })).toBeTruthy();
+  });
+
   it("adds and removes courts", () => {
     const onLabels = vi.fn();
     render(<CourtHarness onLabels={onLabels} />);

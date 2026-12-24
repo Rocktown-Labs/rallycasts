@@ -1,3 +1,4 @@
+import { PLATFORM_FEE_PERCENT_LABEL } from "@rallycaststv/env/platform-fees";
 import { Button } from "@rallycaststv/ui/components/button";
 import { Input } from "@rallycaststv/ui/components/input";
 import {
@@ -10,6 +11,7 @@ import {
   Zap,
 } from "lucide-react";
 import type { ReactNode } from "react";
+import { useRef } from "react";
 
 import { toLocalInputValue } from "@/lib/datetime";
 import type {
@@ -23,6 +25,7 @@ import type {
 } from "@/lib/event-wizard";
 import {
   bracketSummary,
+  DEFAULT_CAPACITY,
   bracketTypeLabels,
   eventTypeLabels,
   formatCents,
@@ -255,7 +258,7 @@ export const TypeAndFormatStep = ({
   onEventType,
   onPreset,
 }: TypeAndFormatStepProps) => {
-  const players = capacity ?? 16;
+  const players = capacity ?? DEFAULT_CAPACITY;
   return (
     <div className="grid gap-6">
       <section className="grid gap-3">
@@ -411,6 +414,7 @@ export const StartPicker = ({
   startsAt,
 }: StartPickerProps) => {
   const { date, time } = splitLocal(startsAt);
+  const dateRef = useRef<HTMLInputElement>(null);
   return (
     <section className="grid gap-3">
       <SectionTitle>When</SectionTitle>
@@ -439,9 +443,7 @@ export const StartPicker = ({
           className={pillClass(startPreset === "custom")}
           onClick={() => {
             onStartChange(startsAt, "custom");
-            document
-              .querySelector<HTMLInputElement>("#wizard-start-date")
-              ?.focus();
+            dateRef.current?.focus();
           }}
           type="button"
         >
@@ -457,6 +459,7 @@ export const StartPicker = ({
           <Input
             className="h-11 rounded-lg text-base md:text-sm"
             id="wizard-start-date"
+            ref={dateRef}
             min={minStartsAt?.split("T")[0]}
             onChange={(event) =>
               onStartChange(
@@ -539,10 +542,10 @@ const FeeMath = ({
   fees,
   parsedFeeCents,
 }: Pick<FeeSectionProps, "fees" | "parsedFeeCents">) => {
-  if (parsedFeeCents === null) {
+  if (parsedFeeCents === null || parsedFeeCents <= 0) {
     return (
       <span className="text-destructive">
-        Enter a dollar amount like 25 or 25.00.
+        Enter a dollar amount like 25 or 25.00, or switch to Free.
       </span>
     );
   }
@@ -556,7 +559,8 @@ const FeeMath = ({
         / player
       </span>
       <span className="text-muted-foreground block text-xs">
-        10% RallyCasts platform fee ({formatCents(fees.feeCents)})
+        {PLATFORM_FEE_PERCENT_LABEL} RallyCasts platform fee (
+        {formatCents(fees.feeCents)})
         {fees.projectedNetCents === null
           ? ""
           : ` · ${formatCents(fees.projectedNetCents)} projected club net when full`}
@@ -565,7 +569,7 @@ const FeeMath = ({
   );
 };
 
-/** Step 3 entry fee: Free / Paid toggle, $ input, inline 10% fee math. */
+/** Step 3 entry fee: Free / Paid toggle, $ input, inline platform fee math. */
 export const FeeSection = ({
   entryFee,
   feeMode,
@@ -575,7 +579,9 @@ export const FeeSection = ({
   parsedFeeCents,
 }: FeeSectionProps) => (
   <section className="grid gap-3">
-    <SectionTitle aside="RallyCasts keeps 10% of paid entries">
+    <SectionTitle
+      aside={`RallyCasts keeps ${PLATFORM_FEE_PERCENT_LABEL} of paid entries`}
+    >
       Entry fee
     </SectionTitle>
     <div className="grid gap-3 md:grid-cols-[auto_minmax(0,10rem)_1fr] md:items-stretch">
@@ -607,7 +613,7 @@ export const FeeSection = ({
           >
             <span className="text-muted-foreground">$</span>
             <input
-              aria-invalid={parsedFeeCents === null}
+              aria-invalid={parsedFeeCents === null || parsedFeeCents <= 0}
               aria-label="Entry fee in dollars"
               className="w-full bg-transparent text-base font-semibold tabular-nums outline-none"
               id="wizard-fee"

@@ -79,6 +79,15 @@ describe("round robin math", () => {
     expect(roundRobinMath(7)).toMatchObject({ matches: 21, rounds: 7 });
   });
 
+  it("uses singular wording for tiny fields", () => {
+    expect(bracketPreviewText("round_robin", 2)).toBe(
+      "2-player Round Robin · 1 round · 1 match · 1 game each"
+    );
+    expect(bracketPreviewText("single_elimination", 3)).toContain(
+      "1 first-round bye"
+    );
+  });
+
   it("flags fields above 16 players", () => {
     expect(roundRobinMath(16).advisory).toBe(false);
     expect(roundRobinMath(17).advisory).toBe(true);
@@ -123,6 +132,8 @@ describe("courts", () => {
       "Court 2",
     ]);
     expect(resizeCourtLabels(["A", "B", "C"], 1)).toEqual(["A"]);
+    // Matches the API's 50-court limit.
+    expect(resizeCourtLabels([], 80)).toHaveLength(50);
   });
 });
 

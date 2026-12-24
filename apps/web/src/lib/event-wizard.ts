@@ -4,12 +4,16 @@
  * can be unit tested and reused by the preview rail.
  */
 
+import { platformFeeCents } from "@rallycaststv/env/platform-fees";
+
 export type WizardEventType = "clinic" | "league" | "open_play" | "tournament";
 export type WizardBracketType = "round_robin" | "single_elimination";
 export type WizardStep = 1 | 2 | 3;
 
-/** RallyCasts keeps 10% of paid entry fees (APPLICATION_FEE_BASIS_POINTS). */
-export const PLATFORM_FEE_BASIS_POINTS = 1000;
+export const DEFAULT_CAPACITY = 16;
+/** Server limits for `courtLabels` in `POST /api/v1/events`. */
+export const MAX_COURTS = 50;
+export const MAX_COURT_LABEL_LENGTH = 40;
 export const MIN_CAPACITY = 2;
 export const CAPACITY_PRESETS = [8, 16, 32, 64, 128] as const;
 export const DEMO_SEED_MAX_PLAYERS = 64;
@@ -199,6 +203,9 @@ export const bracketSummary = (
 
 const formatInteger = (value: number) => value.toLocaleString("en-US");
 
+const plural = (value: number, singular: string, pluralForm: string) =>
+  `${formatInteger(value)} ${value === 1 ? singular : pluralForm}`;
+
 /** One-line live bracket preview for Step 3. */
 export const bracketPreviewText = (
   bracketType: WizardBracketType,
@@ -206,12 +213,12 @@ export const bracketPreviewText = (
 ) => {
   if (bracketType === "round_robin") {
     const math = roundRobinMath(players);
-    return `${formatInteger(players)}-player Round Robin · ${formatInteger(math.rounds)} rounds · ${formatInteger(math.matches)} matches · ${formatInteger(math.matchesPerPlayer)} games each`;
+    return `${formatInteger(players)}-player Round Robin · ${plural(math.rounds, "round", "rounds")} · ${plural(math.matches, "match", "matches")} · ${plural(math.matchesPerPlayer, "game", "games")} each`;
   }
   const math = singleEliminationMath(players);
   const path =
     math.roundNames.length <= 6 ? ` (${math.roundNames.join(" → ")})` : "";
-  return `${formatInteger(players)}-player Single Elimination · ${math.rounds} rounds${path} · ${formatInteger(math.matches)} matches · ${formatInteger(math.byes)} first-round bye${math.byes === 1 ? "" : "s"}`;
+  return `${formatInteger(players)}-player Single Elimination · ${plural(math.rounds, "round", "rounds")}${path} · ${plural(math.matches, "match", "matches")} · ${plural(math.byes, "first-round bye", "first-round byes")}`;
 };
 
 /**
@@ -241,9 +248,7 @@ export const feeBreakdown = (
   entryFeeCents: number,
   capacity: number | null
 ): FeeBreakdown => {
-  const feeCents = Math.round(
-    (entryFeeCents * PLATFORM_FEE_BASIS_POINTS) / 10_000
-  );
+  const feeCents = platformFeeCents(entryFeeCents);
   const netPerPlayerCents = entryFeeCents - feeCents;
   if (capacity === null) {
     return {
@@ -301,7 +306,7 @@ export const nextCourtLabel = (labels: readonly string[]) => {
 
 /** Resizes the court list for the stepper, keeping existing names. */
 export const resizeCourtLabels = (labels: readonly string[], count: number) => {
-  const target = Math.max(0, Math.floor(count));
+  const target = Math.min(Math.max(0, Math.floor(count)), MAX_COURTS);
   if (target <= labels.length) {
     return labels.slice(0, target);
   }

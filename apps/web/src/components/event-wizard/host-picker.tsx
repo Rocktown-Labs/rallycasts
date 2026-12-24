@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { Building2, Check, ShieldCheck } from "lucide-react";
 
 import type { HostableMembership } from "@/lib/event-wizard";
-import { payoutStatusLabel } from "@/lib/event-wizard";
+import { hostableMemberships, payoutStatusLabel } from "@/lib/event-wizard";
 
 /** Host value for official RallyCasts events (platform admins only). */
 export const OFFICIAL_HOST = "rallycasts-official";
@@ -34,7 +34,8 @@ export const HostPicker = ({
     );
   }
 
-  if (memberships.length === 0 && !isPlatformAdmin) {
+  const hostable = hostableMemberships(memberships);
+  if (hostable.length === 0 && !isPlatformAdmin) {
     return (
       <div
         className="border-primary/40 bg-primary/10 grid gap-3 rounded-lg border p-4"
@@ -68,7 +69,7 @@ export const HostPicker = ({
       aria-label="Hosted by"
       className="grid min-w-0 gap-2 sm:grid-cols-2"
     >
-      {memberships.map(({ organization, role }) => {
+      {hostable.map(({ organization, role }) => {
         const active = value === organization.id;
         const payout = payoutStatusLabel(organization.stripeOnboardingStatus);
         const place = [organization.city, organization.state]
