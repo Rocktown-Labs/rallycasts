@@ -1,9 +1,14 @@
+import {
+  formatZonedDateKey,
+  getZonedDateTimeParts,
+  resolveTimeZone,
+  zonedWallClockToUtcMs,
+} from "./time-zone";
 import type { GeneratedBye, SessionPlanState } from "./types";
 
 /** Keeps plan state small enough to store as JSON on the session row. */
 export const HISTORY_CAP = 4096;
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 const WEEK_DAYS = 7;
 const MAX_SCHEDULE_ITERATIONS = 1000;
 
@@ -120,42 +125,50 @@ export const byeCounts = (state: SessionPlanState | null) => {
   return counts;
 };
 
-const toDateKey = (date: Date) => date.toISOString().slice(0, 10);
-
 const TIME_PATTERN = /^(?<hours>[01]\d|2[0-3]):(?<minutes>[0-5]\d)$/u;
 
 /**
- * Weekly session dates for a season. Dates are handled in UTC so the result
- * is the same on every machine; the caller converts from the venue zone.
- * Skipped dates (holidays) push the schedule a week later and don't count
- * toward `count`.
+ * Weekly session dates for a season. The schedule runs on the wall clock of
+ * `timeZone` (an IANA zone; null/undefined falls back to UTC) so weekly
+ * sessions keep their local time across DST transitions. Skipped dates
+ * (holidays) push the schedule a week later and don't count toward `count`.
  */
 export const generateSessionTimestamps = (args: {
   startAt: Date;
   count: number;
   /** 0 = Sunday. Defaults to the start date's weekday. */
   dayOfWeek?: number;
-  /** "HH:MM" (UTC). Defaults to the start time. */
+  /** "HH:MM" in the league's time zone. Defaults to the start time. */
   startTime?: string;
-  /** "YYYY-MM-DD" dates to skip. */
+  /** "YYYY-MM-DD" local dates to skip. */
   skipDates?: string[];
+  /** IANA time zone; null/undefined falls back to UTC. */
+  timeZone?: null | string;
 }): Date[] => {
   const count = Math.max(0, Math.floor(args.count));
-  const first = new Date(args.startAt);
-  const time = args.startTime ? TIME_PATTERN.exec(args.startTime) : null;
-  if (time) {
-    first.setUTCHours(
-      Number(time.groups?.hours),
-      Number(time.groups?.minutes),
-      0,
-      0
-    );
+  if (count === 0) {
+    return [];
   }
+  const timeZone = resolveTimeZone(args.timeZone);
+  const startMs = args.startAt.getTime();
+  const startParts = getZonedDateTimeParts(startMs, timeZone);
+  const time = args.startTime ? TIME_PATTERN.exec(args.startTime) : null;
+  const hour = time ? Number(time.groups?.hours) : startParts.hour;
+  const minute = time ? Number(time.groups?.minutes) : startParts.minute;
+  // When no explicit time is provided, keep the start instant's sub-minute
+  // precision; explicit "HH:MM" starts at :00.000 local time.
+  const second = time ? 0 : startParts.second;
+  const millisecond = time ? 0 : args.startAt.getUTCMilliseconds();
+
+  // Civil date math in UTC keeps calendar weekdays host-independent.
+  const civil = new Date(
+    Date.UTC(startParts.year, startParts.month - 1, startParts.day)
+  );
   if (args.dayOfWeek !== undefined) {
     const shift =
-      (((args.dayOfWeek - first.getUTCDay()) % WEEK_DAYS) + WEEK_DAYS) %
+      (((args.dayOfWeek - civil.getUTCDay()) % WEEK_DAYS) + WEEK_DAYS) %
       WEEK_DAYS;
-    first.setTime(first.getTime() + shift * DAY_MS);
+    civil.setUTCDate(civil.getUTCDate() + shift);
   }
   const skip = new Set(args.skipDates);
   const dates: Date[] = [];
@@ -164,9 +177,22 @@ export const generateSessionTimestamps = (args: {
     dates.length < count && week < MAX_SCHEDULE_ITERATIONS;
     week += 1
   ) {
-    const date = new Date(first.getTime() + week * WEEK_DAYS * DAY_MS);
-    if (!skip.has(toDateKey(date))) {
-      dates.push(date);
+    const day = new Date(civil);
+    day.setUTCDate(day.getUTCDate() + week * WEEK_DAYS);
+    const utcMs = zonedWallClockToUtcMs(
+      {
+        day: day.getUTCDate(),
+        hour,
+        millisecond,
+        minute,
+        month: day.getUTCMonth() + 1,
+        second,
+        year: day.getUTCFullYear(),
+      },
+      timeZone
+    );
+    if (!skip.has(formatZonedDateKey(utcMs, timeZone))) {
+      dates.push(new Date(utcMs));
     }
   }
   return dates;

@@ -6,12 +6,11 @@ import {
 } from "@rallycaststv/email/render";
 import { Hono } from "hono";
 import { createMiddleware } from "hono/factory";
-import { Resend } from "resend";
 import * as HttpStatusCodes from "stoker/http-status-codes";
 import { z } from "zod";
 
 import { isPlatformAdminUser } from "../lib/admin";
-import { EMAIL_FROM } from "../lib/email";
+import { hasEmailTransport, sendTransactionalEmail } from "../lib/email";
 import type { AppEnv } from "../lib/types";
 import { requireAuth } from "../middleware/auth";
 
@@ -45,8 +44,7 @@ export const emailsRouter = new Hono<AppEnv>()
   .use(requireAuth, requireEmailAdmin)
   .post("/send", zValidator("json", sendEmailSchema), async (c) => {
     const { to, subject, template, props } = c.req.valid("json");
-    const apiKey = c.env.RESEND_API_KEY;
-    if (!apiKey) {
+    if (!hasEmailTransport(c.env)) {
       return c.json(
         { error: "Email service unavailable" },
         HttpStatusCodes.SERVICE_UNAVAILABLE
@@ -72,23 +70,20 @@ export const emailsRouter = new Hono<AppEnv>()
     const idempotencyKey =
       c.req.header("Idempotency-Key") ??
       `admin-email/${template}/${recipients.join(",")}/${subject}`;
-    const resend = new Resend(apiKey);
-    const { data, error } = await resend.emails.send(
-      {
-        from: EMAIL_FROM,
+    try {
+      const result = await sendTransactionalEmail(c.env, {
         html,
+        idempotencyKey,
         subject,
         text,
         to: recipients,
-      },
-      { idempotencyKey }
-    );
-
-    if (error) {
+      });
+      return c.json({ id: result.id, success: true }, HttpStatusCodes.OK);
+    } catch (error) {
       console.error(
         JSON.stringify({
           event: "email_send_failed",
-          message: error.message,
+          message: error instanceof Error ? error.message : "unknown error",
         })
       );
       return c.json(
@@ -96,6 +91,4 @@ export const emailsRouter = new Hono<AppEnv>()
         HttpStatusCodes.BAD_GATEWAY
       );
     }
-
-    return c.json({ id: data?.id, success: true }, HttpStatusCodes.OK);
   });

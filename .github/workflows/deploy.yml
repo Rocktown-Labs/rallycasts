@@ -509,7 +509,8 @@ jobs:
             0031_rapid_slipstream \
             0032_happy_captain_flint \
             0033_petite_zuras \
-            0034_league_operations; do
+            0034_league_operations \
+            0035_autonomous_leagues; do
             if ! printf '%s\n' "$MIGRATIONS_JSON" | jq -e --arg migration "$migration" \
               'any(.[]?.results[]?; .name == $migration or .name == ($migration + ".sql"))' \
               >/dev/null; then
@@ -518,7 +519,7 @@ jobs:
               exit 1
             fi
           done
-          echo "Production D1 migrations 0014–0034 are applied."
+          echo "Required production D1 migrations are applied."
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

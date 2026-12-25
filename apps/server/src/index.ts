@@ -13,12 +13,11 @@ import { logger } from "hono/logger";
 import { requestId } from "hono/request-id";
 import { secureHeaders } from "hono/secure-headers";
 import { timing } from "hono/timing";
-import { Resend } from "resend";
 import * as HttpStatusCodes from "stoker/http-status-codes";
 import notFound from "stoker/middlewares/not-found";
 
 import { isLocalEnv } from "./lib/admin";
-import { EMAIL_FROM } from "./lib/email";
+import { hasEmailTransport, sendTransactionalEmail } from "./lib/email";
 import type { AppEnv } from "./lib/types";
 import { rateLimit } from "./middleware/rate-limit";
 import { protectMutations, protectWebSocket } from "./middleware/security";
@@ -136,14 +135,6 @@ app.use("/*", (c, next) => {
   return corsMiddleware(c, next);
 });
 
-const getEmailSender = (c: Context<AppEnv>) => {
-  const apiKey = c.env.RESEND_API_KEY;
-  if (!apiKey) {
-    return null;
-  }
-  return new Resend(apiKey);
-};
-
 const getWebOrigin = (c: Context<AppEnv>) => {
   if (c.env.CORS_ORIGIN) {
     const origins = c.env.CORS_ORIGIN.split(",")
@@ -213,14 +204,14 @@ const routes = app
     );
   })
   .on(["POST", "GET"], "/api/auth/*", (c) => {
-    const resend = getEmailSender(c);
+    const canEmail = hasEmailTransport(c.env);
     const isLocalAuth =
       c.env.BETTER_AUTH_URL.includes("localhost") ||
       c.env.BETTER_AUTH_URL.includes("127.0.0.1");
 
     const auth = createAuth(c.env.DB, {
       sendOtp: async ({ email, otp, type }) => {
-        if (!resend) {
+        if (!canEmail) {
           if (isLocalAuth) {
             // No mailer in local dev; surface the code in the server logs so
             // the OTP flow stays testable end to end.
@@ -242,29 +233,26 @@ const routes = app
         const html = await renderOtpEmail({ otp, type });
         const text = `Your RallyCasts code is ${otp}. It expires in 10 minutes. If you didn't request it, you can safely ignore this email.`;
 
-        const { error } = await resend.emails.send(
-          {
-            from: EMAIL_FROM,
+        try {
+          await sendTransactionalEmail(c.env, {
             html,
+            idempotencyKey: `otp/${type}/${email}/${otp}`,
             subject,
             text,
             to: email,
-          },
-          { idempotencyKey: `otp/${type}/${email}/${otp}` }
-        );
-
-        if (error) {
+          });
+        } catch (error) {
           console.error(
             JSON.stringify({
               event: "otp_email_failed",
-              message: error.message,
+              message: error instanceof Error ? error.message : "unknown error",
             })
           );
-          throw new Error("OTP email could not be sent");
+          throw new Error("OTP email could not be sent", { cause: error });
         }
       },
       sendResetPassword: async ({ user, url }) => {
-        if (!resend) {
+        if (!canEmail) {
           if (isLocalAuth) {
             return;
           }
@@ -276,29 +264,28 @@ const routes = app
         });
         const text = `Hi ${user.name},\n\nGet back in the game: we received a request to reset your RallyCasts password.\n\nChoose a new password here:\n${url}\n\nThis secure link expires in 1 hour. If you did not request this, you can safely ignore this email.`;
 
-        const { error } = await resend.emails.send(
-          {
-            from: EMAIL_FROM,
+        try {
+          await sendTransactionalEmail(c.env, {
             html,
+            idempotencyKey: `password-reset/${user.id}/${url}`,
             subject: "Reset your RallyCasts password",
             text,
             to: user.email,
-          },
-          { idempotencyKey: `password-reset/${user.id}/${url}` }
-        );
-
-        if (error) {
+          });
+        } catch (error) {
           console.error(
             JSON.stringify({
               event: "reset_email_failed",
-              message: error.message,
+              message: error instanceof Error ? error.message : "unknown error",
             })
           );
-          throw new Error("Password reset email could not be sent");
+          throw new Error("Password reset email could not be sent", {
+            cause: error,
+          });
         }
       },
       sendVerificationEmail: async ({ user, url }) => {
-        if (!resend) {
+        if (!canEmail) {
           if (isLocalAuth) {
             return;
           }
@@ -310,25 +297,24 @@ const routes = app
         });
         const text = `Welcome to the RallyCasts rally, ${user.name}!\n\nVerify your email to join the pickleball community and follow your next match:\n${url}\n\nIf you did not create this account, you can safely ignore this email.`;
 
-        const { error } = await resend.emails.send(
-          {
-            from: EMAIL_FROM,
+        try {
+          await sendTransactionalEmail(c.env, {
             html,
+            idempotencyKey: `email-verification/${user.id}/${url}`,
             subject: "Verify your RallyCasts email",
             text,
             to: user.email,
-          },
-          { idempotencyKey: `email-verification/${user.id}/${url}` }
-        );
-
-        if (error) {
+          });
+        } catch (error) {
           console.error(
             JSON.stringify({
               event: "verification_email_failed",
-              message: error.message,
+              message: error instanceof Error ? error.message : "unknown error",
             })
           );
-          throw new Error("Verification email could not be sent");
+          throw new Error("Verification email could not be sent", {
+            cause: error,
+          });
         }
       },
     });

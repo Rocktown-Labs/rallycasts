@@ -6,15 +6,16 @@ import {
   renderTournamentWonEmail,
 } from "@rallycaststv/email/render";
 import { and, desc, eq, or } from "drizzle-orm";
-import { Resend } from "resend";
 
-import { EMAIL_FROM } from "./email";
+import { hasEmailTransport, sendTransactionalEmail } from "./email";
+import type { EmailTransportEnv } from "./email";
 import { createNotification } from "./notifications";
 
 export interface SendTournamentNotificationOptions {
   db: ReturnType<typeof createDb>;
   env: {
     DB: D1Database;
+    EMAIL?: SendEmail;
     EXPO_ACCESS_TOKEN?: string;
     RESEND_API_KEY?: string;
     USER_NOTIFICATIONS?: DurableObjectNamespace;
@@ -43,22 +44,20 @@ const getRoundName = (round: number): string => {
 };
 
 const sendTournamentWonEmail = async (
-  apiKey: string,
+  env: EmailTransportEnv,
   email: string,
   username: string,
   eventName: string,
   eventId: string
 ) => {
   try {
-    const resend = new Resend(apiKey);
     const html = await renderTournamentWonEmail({
       eventName,
       eventUrl: `https://rallycasts.com/events/${eventId}/bracket`,
       username,
     });
 
-    await resend.emails.send({
-      from: EMAIL_FROM,
+    await sendTransactionalEmail(env, {
       html,
       subject: `🏆 Tournament Champion! Congratulations on winning ${eventName}`,
       text: `Congratulations ${username}! You claimed 1st place in ${eventName} after an incredible tournament run! View the championship bracket: https://rallycasts.com/events/${eventId}/bracket`,
@@ -110,12 +109,12 @@ const handleTournamentWonNotification = async (
     "Champion";
 
   if (
-    env.RESEND_API_KEY &&
+    hasEmailTransport(env) &&
     winnerUser.email &&
     isDeliverableEmail(winnerUser.email)
   ) {
     await sendTournamentWonEmail(
-      env.RESEND_API_KEY,
+      env,
       winnerUser.email,
       winnerName,
       eventRecord.name,
@@ -161,7 +160,7 @@ const findMatchRecord = async (
 };
 
 const sendMatchCallEmail = async (
-  apiKey: string,
+  env: EmailTransportEnv,
   email: string,
   playerName: string,
   opponentName: string,
@@ -171,7 +170,6 @@ const sendMatchCallEmail = async (
   eventId: string
 ) => {
   try {
-    const resend = new Resend(apiKey);
     const html = await renderMatchCallEmail({
       courtLabel,
       eventName,
@@ -181,8 +179,7 @@ const sendMatchCallEmail = async (
       username: playerName,
     });
 
-    await resend.emails.send({
-      from: EMAIL_FROM,
+    await sendTransactionalEmail(env, {
       html,
       subject: `🏓 Match Ready: ${courtLabel} vs ${opponentName} (${eventName})`,
       text: `Hi ${playerName}, your next match in ${eventName} is ready!\n\nCourt: ${courtLabel}\nOpponent: ${opponentName}\nStage: ${roundName}\n\nPlease head to the court now.\n\nView match & submit scores: https://rallycasts.com/events/${eventId}/matches`,
@@ -197,6 +194,7 @@ const notifyPlayerForMatch = async (
   db: ReturnType<typeof createDb>,
   env: {
     DB: D1Database;
+    EMAIL?: SendEmail;
     EXPO_ACCESS_TOKEN?: string;
     RESEND_API_KEY?: string;
     USER_NOTIFICATIONS?: DurableObjectNamespace;
@@ -254,12 +252,12 @@ const notifyPlayerForMatch = async (
   );
 
   if (
-    env.RESEND_API_KEY &&
+    hasEmailTransport(env) &&
     playerUser?.email &&
     isDeliverableEmail(playerUser.email)
   ) {
     await sendMatchCallEmail(
-      env.RESEND_API_KEY,
+      env,
       playerUser.email,
       playerName,
       opponentName,

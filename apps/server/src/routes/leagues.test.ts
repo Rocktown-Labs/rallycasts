@@ -732,6 +732,43 @@ describe("league lifecycle", () => {
     });
   });
 
+  it("accepts and validates IANA time zones on create and update", async () => {
+    const { club, owner } = await setupClub({ ownerName: "Zone Host" });
+    const invalidCreate = await createLeagueRequest(owner.cookie, {
+      ...baseLeague,
+      organizationId: club.id,
+      timeZone: "Not/A_Zone",
+    });
+    expect(invalidCreate.status).toBe(400);
+
+    const league = await createLeagueOk(owner.cookie, club.id, {
+      name: "Zone League",
+      timeZone: "America/Chicago",
+    });
+    expect(league.timeZone).toBe("America/Chicago");
+
+    const invalidPatch = await patchLeague(league.id, owner.cookie, {
+      timeZone: "Mars/Olympus_Mons",
+    });
+    expect(invalidPatch.status).toBe(400);
+
+    const patched = await patchLeague(league.id, owner.cookie, {
+      timeZone: "America/New_York",
+    });
+    expect(patched.status).toBe(200);
+    expect(
+      ((await patched.json()) as CreatedLeagueResponse).league.timeZone
+    ).toBe("America/New_York");
+
+    const cleared = await patchLeague(league.id, owner.cookie, {
+      timeZone: null,
+    });
+    expect(cleared.status).toBe(200);
+    expect(
+      ((await cleared.json()) as CreatedLeagueResponse).league.timeZone
+    ).toBeNull();
+  });
+
   it("allows only organization owners and admins to create and applies preset defaults", async () => {
     const owner = await signUp("Org Owner");
     const admin = await signUp("Org Admin");

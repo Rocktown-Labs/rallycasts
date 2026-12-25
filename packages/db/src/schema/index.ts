@@ -57,6 +57,8 @@ export {
   leagueLadderStepHistory,
   leagueMatchup,
   leagueMatchupSubgame,
+  leaguePayment,
+  leaguePaymentRelations,
   leaguePost,
   leagueProgram,
   leagueProgramQueue,

@@ -142,7 +142,7 @@ const NEW_LEAGUE_COLUMNS = [
 ];
 
 const MIGRATIONS_BEFORE_0034 = migrations.filter(
-  (migration) => !migration.name.startsWith("0034_")
+  (migration) => migration.name < "0034_"
 );
 
 const seedLegacyFixture = async () => {

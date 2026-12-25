@@ -29,6 +29,11 @@ export const userProfile = sqliteTable(
     age: integer("age"),
     bio: text("bio"),
     createdAt: timestamp("created_at"),
+    emailNotificationsEnabled: integer("email_notifications_enabled", {
+      mode: "boolean",
+    })
+      .default(true)
+      .notNull(),
     homeCity: text("home_city"),
     homeCountry: text("home_country").default("US"),
     homeCourtName: text("home_court_name"),
@@ -769,6 +774,7 @@ export const notification = sqliteTable(
         "event",
         "casting_job",
         "challenge",
+        "league",
       ],
     }).notNull(),
     href: text("href").notNull(),
@@ -787,6 +793,7 @@ export const notification = sqliteTable(
         "casting_job",
         "challenge",
         "system",
+        "league",
       ],
     }).notNull(),
     userId: text("user_id")

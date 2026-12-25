@@ -153,6 +153,7 @@ export interface LeagueSummary {
   standingsSort: StandingSortKey[];
   startTime: string | null;
   status: string;
+  timeZone: string | null;
   updatedAt: string;
   venueId: string | null;
   visibility: "hidden" | "private" | "public";
@@ -369,6 +370,7 @@ export const toLeagueSummary = (
   standingsSort: parseStandingsSort(record.standingsSort, record.containerType),
   startTime: record.startTime ?? null,
   status: record.status,
+  timeZone: record.timeZone ?? null,
   updatedAt: record.updatedAt.toISOString(),
   venueId: record.venueId ?? null,
   visibility: record.visibility,

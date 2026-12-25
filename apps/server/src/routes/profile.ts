@@ -23,6 +23,7 @@ const profileSchema = z.object({
   accountTier: z.enum(["free", "premium"]).optional(),
   age: z.number().int().min(1).max(120).optional(),
   bio: z.string().max(1000).optional(),
+  emailNotificationsEnabled: z.boolean().optional(),
   homeCity: z.string().max(120).optional(),
   homeCountry: z.string().max(2).optional(),
   homeCourtName: z.string().max(200).optional(),
@@ -55,6 +56,7 @@ const onboardingSchema = profileSchema.extend({
 });
 
 const defaultProfile = (userId: string) => ({
+  emailNotificationsEnabled: true,
   onboardingStatus: "pending" as const,
   userId,
 });
