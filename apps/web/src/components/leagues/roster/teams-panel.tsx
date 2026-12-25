@@ -34,6 +34,7 @@ import { WizardField, selectClassName } from "../wizard/field";
 type League = ManagedLeagueDetail["league"];
 
 /** Two starters fill a doubles team; extra people join as subs. */
+/** Mirrors MAX_DOUBLES_STARTERS in apps/server/src/lib/league/roster.ts. */
 export const TEAM_STARTER_LIMIT = 2;
 
 export const isTeamFull = (team: Pick<LeagueTeam, "starters">) =>
@@ -345,7 +346,11 @@ const CreateTeamForm = ({
             className={selectClassName}
             id="team-captain"
             onChange={(event) => {
-              setCaptain(event.target.value);
+              const nextCaptain = event.target.value;
+              setCaptain(nextCaptain);
+              if (partner === nextCaptain) {
+                setPartner("");
+              }
               setFormError(null);
             }}
             value={captain}
@@ -403,7 +408,10 @@ export const TeamsPanel = ({ league }: { league: League }) => {
   const roster = useLeagueRoster(league.id, true);
   const teams = roster.data?.teams ?? [];
   const freeAgents = (roster.data?.members ?? []).filter(
-    (member) => member.active && !member.teamId && !member.isSub
+    (member) =>
+      member.active &&
+      !member.isSub &&
+      !teams.some((team) => team.active && team.id === member.teamId)
   );
 
   return (

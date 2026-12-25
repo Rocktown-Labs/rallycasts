@@ -81,9 +81,7 @@ describe("add player form", () => {
       (_body: unknown, options: { onError: (error: Error) => void }) =>
         options.onError(new LeagueApiError("nope", 404, "USER_NOT_FOUND"))
     );
-    render(
-      <AddPlayerForm allowPairs allowSubs divisions={[]} leagueId="lg-1" />
-    );
+    render(<AddPlayerForm allowPairs divisions={[]} leagueId="lg-1" />);
     fireEvent.change(screen.getByLabelText("Username"), {
       target: { value: "@ghost" },
     });
@@ -99,9 +97,7 @@ describe("add player form", () => {
   });
 
   it("adds a pair in team formats", () => {
-    render(
-      <AddPlayerForm allowPairs allowSubs divisions={[]} leagueId="lg-1" />
-    );
+    render(<AddPlayerForm allowPairs divisions={[]} leagueId="lg-1" />);
     fireEvent.click(screen.getByRole("button", { name: "A pair" }));
     fireEvent.change(screen.getByLabelText("Player 1 username"), {
       target: { value: "jane" },
@@ -117,14 +113,7 @@ describe("add player form", () => {
   });
 
   it("hides pair mode for singles leagues", () => {
-    render(
-      <AddPlayerForm
-        allowPairs={false}
-        allowSubs={false}
-        divisions={[]}
-        leagueId="lg-1"
-      />
-    );
+    render(<AddPlayerForm allowPairs={false} divisions={[]} leagueId="lg-1" />);
     expect(screen.queryByRole("button", { name: "A pair" })).toBeNull();
     expect(screen.queryByLabelText("Plays as")).toBeNull();
   });
@@ -173,6 +162,8 @@ describe("teams panel", () => {
 
 describe("schedule", () => {
   it("generate form sends count and skip dates", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-25T12:00:00.000Z"));
     render(
       <GenerateScheduleForm
         league={makeManagedLeague({ dayOfWeek: 2, startTime: "18:30" })}
@@ -200,6 +191,24 @@ describe("schedule", () => {
       },
       expect.anything()
     );
+    vi.useRealTimers();
+  });
+
+  it("keeps the first date on the chosen weekday", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    // Friday, Dec 25 2026.
+    vi.setSystemTime(new Date("2026-12-25T18:00:00.000Z"));
+    render(
+      <GenerateScheduleForm
+        league={makeManagedLeague({ dayOfWeek: 2 })}
+        onDone={vi.fn()}
+      />
+    );
+    const first = screen.getByLabelText("Starting from") as HTMLInputElement;
+    expect(first.value).toBe("2026-12-29");
+    fireEvent.change(screen.getByLabelText("Day"), { target: { value: "1" } });
+    expect(first.value).toBe("2026-12-28");
+    vi.useRealTimers();
   });
 
   it("single session form posts scheduledAt in the league zone", () => {

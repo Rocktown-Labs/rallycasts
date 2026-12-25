@@ -176,9 +176,9 @@ const DeskBody = ({
   session: LeagueSession;
 }) => {
   const [sort, setSort] = useState<CheckInSort>("standing");
-  const desk = useLeagueCheckIns(league.id, session.id, sort);
   const closed =
     session.status === "completed" || session.status === "cancelled";
+  const desk = useLeagueCheckIns(league.id, session.id, sort, !closed);
 
   return (
     <div className="grid gap-6 lg:grid-cols-[1fr_18rem]">
@@ -201,6 +201,7 @@ const DeskBody = ({
             currentRound={desk.data.session.currentRound}
             leagueId={league.id}
             participants={desk.data.participants}
+            readOnly={closed}
             sessionId={session.id}
             sort={sort}
           />
@@ -281,7 +282,11 @@ export const CheckInPanel = ({
             />
           </div>
         </div>
-        <SessionControls leagueId={league.id} session={session} />
+        <SessionControls
+          key={session.id}
+          leagueId={league.id}
+          session={session}
+        />
       </section>
       <DeskBody key={session.id} league={league} session={session} />
     </div>

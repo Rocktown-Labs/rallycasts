@@ -2,7 +2,7 @@ import { Button } from "@rallycaststv/ui/components/button";
 import { Link } from "@tanstack/react-router";
 import { CheckCircle2, Clock, QrCode, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 
 import type { PlayerCheckInDetail } from "@/lib/hooks/use-league-operations";
 import {
@@ -23,8 +23,20 @@ export const NOT_ON_ROSTER_COPY =
 
 const OPEN_STATUSES = new Set(["active", "check_in", "scheduled"]);
 
-/** The player is standing at the venue, so their device zone is right. */
-const viewerTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+const subscribeToZone = () => () => {
+  // The device zone doesn't change during a page's life.
+};
+
+/**
+ * The player is standing at the venue, so their device zone is right. SSR
+ * and hydration use UTC, then the client switches, so markup never mismatches.
+ */
+const useViewerTimeZone = () =>
+  useSyncExternalStore(
+    subscribeToZone,
+    () => Intl.DateTimeFormat().resolvedOptions().timeZone,
+    () => "UTC"
+  );
 
 const Frame = ({
   children,
@@ -46,15 +58,20 @@ const Frame = ({
 
 const iconClass = "size-10";
 
-const SessionLine = ({ detail }: { detail: PlayerCheckInDetail }) => (
-  <p className="text-muted-foreground text-sm">
-    <span className="text-foreground font-semibold">{detail.league.name}</span>
-    {" · "}
-    {detail.session.title ?? `Session ${detail.session.sessionNumber}`}
-    {" · "}
-    {formatSessionWhen(detail.session.scheduledAt, viewerTimeZone())}
-  </p>
-);
+const SessionLine = ({ detail }: { detail: PlayerCheckInDetail }) => {
+  const timeZone = useViewerTimeZone();
+  return (
+    <p className="text-muted-foreground text-sm">
+      <span className="text-foreground font-semibold">
+        {detail.league.name}
+      </span>
+      {" · "}
+      {detail.session.title ?? `Session ${detail.session.sessionNumber}`}
+      {" · "}
+      {formatSessionWhen(detail.session.scheduledAt, timeZone)}
+    </p>
+  );
+};
 
 const CheckedIn = ({
   checkIn,
@@ -160,21 +177,23 @@ const NotOnRoster = ({ detail }: { detail: PlayerCheckInDetail }) => (
 );
 
 const useAutoCheckIn = (
+  token: string,
   detail: PlayerCheckInDetail | undefined,
   submit: () => void
 ) => {
-  const attempted = useRef(false);
+  // Keyed by token: the route stays mounted when only $token changes.
+  const attempted = useRef<string | null>(null);
   const eligible =
     detail?.viewer.authenticated === true &&
     detail.viewer.rosterStatus === "active" &&
     detail.viewer.checkIn === null &&
     OPEN_STATUSES.has(detail.session.status);
   useEffect(() => {
-    if (eligible && !attempted.current) {
-      attempted.current = true;
+    if (eligible && attempted.current !== token) {
+      attempted.current = token;
       submit();
     }
-  }, [eligible, submit]);
+  }, [eligible, submit, token]);
 };
 
 export const PlayerCheckInPage = ({
@@ -189,7 +208,8 @@ export const PlayerCheckInPage = ({
   const { mutate } = submit;
   const { data } = detail;
   const checkInNow = useCallback(() => mutate(source), [mutate, source]);
-  useAutoCheckIn(data, checkInNow);
+  useAutoCheckIn(token, data, checkInNow);
+  const timeZone = useViewerTimeZone();
 
   if (detail.isPending) {
     return (
@@ -245,8 +265,7 @@ export const PlayerCheckInPage = ({
       >
         <SessionLine detail={data} />
         <p className="text-muted-foreground text-sm">
-          It opens {formatSessionWhen(data.opensAt, viewerTimeZone())}. Scan
-          again then.
+          It opens {formatSessionWhen(data.opensAt, timeZone)}. Scan again then.
         </p>
       </Frame>
     );

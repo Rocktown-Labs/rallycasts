@@ -1,6 +1,6 @@
 import { Button } from "@rallycaststv/ui/components/button";
 import { Input } from "@rallycaststv/ui/components/input";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import type { GenerateSessionsInput } from "@/lib/hooks/use-league-operations";
@@ -8,6 +8,7 @@ import { useGenerateSessions } from "@/lib/hooks/use-league-operations";
 import type { ManagedLeagueDetail } from "@/lib/hooks/use-leagues";
 import { WEEKDAY_NAMES } from "@/lib/league-labels";
 import {
+  DEFAULT_SESSION_TIME,
   leagueOpsErrorMessage,
   parseSkipDates,
   zonedDateKey,
@@ -25,6 +26,10 @@ export interface GenerateForm {
   skipDates: string;
   startTime: string;
 }
+
+/** Today's date in the league zone, as "YYYY-MM-DD". */
+const todayKey = (timeZone: string | null | undefined) =>
+  zonedDateKey(new Date().toISOString(), timeZone);
 
 /** First date on or after today (league zone) that falls on `dayOfWeek`. */
 export const nextWeekdayKey = (
@@ -49,7 +54,7 @@ export const initialGenerateForm = (
     dayOfWeek: String(dayOfWeek),
     firstDate: nextWeekdayKey(now, dayOfWeek, league.timeZone),
     skipDates: "",
-    startTime: league.startTime ?? "18:30",
+    startTime: league.startTime ?? DEFAULT_SESSION_TIME,
   };
 };
 
@@ -60,7 +65,8 @@ export const initialGenerateForm = (
  */
 export const buildGenerateBody = (
   form: GenerateForm,
-  timeZone: string | null | undefined
+  timeZone: string | null | undefined,
+  now = new Date()
 ): GenerateSessionsInput | string => {
   const count = Number(form.count);
   if (!Number.isInteger(count) || count < 1 || count > 90) {
@@ -69,6 +75,9 @@ export const buildGenerateBody = (
   const startAt = zonedDateTimeToIso(form.firstDate, "12:00", timeZone);
   if (!startAt) {
     return "Pick the first date.";
+  }
+  if (form.firstDate < zonedDateKey(now.toISOString(), timeZone)) {
+    return "Pick a first date from today on.";
   }
   if (!/^\d{2}:\d{2}$/u.test(form.startTime)) {
     return "Pick a start time.";
@@ -94,6 +103,7 @@ export const GenerateScheduleForm = ({
   onDone: () => void;
 }) => {
   const [form, setForm] = useState(() => initialGenerateForm(league));
+  const today = useMemo(() => todayKey(league.timeZone), [league.timeZone]);
   const [formError, setFormError] = useState<string | null>(null);
   const generate = useGenerateSessions(league.id);
   const set = (patch: Partial<GenerateForm>) => {
@@ -143,7 +153,19 @@ export const GenerateScheduleForm = ({
           <select
             className={selectClassName}
             id="gen-day"
-            onChange={(event) => set({ dayOfWeek: event.target.value })}
+            onChange={(event) => {
+              // Keep the first date on the chosen weekday so the season
+              // doesn't silently start up to six days later.
+              const dayOfWeek = event.target.value;
+              set({
+                dayOfWeek,
+                firstDate: nextWeekdayKey(
+                  new Date(),
+                  Number(dayOfWeek),
+                  league.timeZone
+                ),
+              });
+            }}
             value={form.dayOfWeek}
           >
             {WEEKDAY_NAMES.map((name, index) => (
@@ -160,6 +182,7 @@ export const GenerateScheduleForm = ({
         >
           <Input
             id="gen-first"
+            min={today}
             onChange={(event) => set({ firstDate: event.target.value })}
             type="date"
             value={form.firstDate}

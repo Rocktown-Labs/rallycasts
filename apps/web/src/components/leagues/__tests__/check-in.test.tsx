@@ -148,6 +148,23 @@ describe("check-in desk", () => {
     );
   });
 
+  it("shows a closed session's list without desk actions", () => {
+    render(
+      <CheckInList
+        currentRound={4}
+        leagueId="lg-1"
+        participants={[makeParticipant()]}
+        readOnly
+        sessionId="s-1"
+        sort="name"
+      />
+    );
+    expect(screen.getByTestId("participant-u-1").textContent).toMatch(
+      /Not here yet/u
+    );
+    expect(screen.queryAllByRole("button")).toEqual([]);
+  });
+
   it("draws the QR code on the device inside a white plate", () => {
     hooks.token.mockReturnValue(
       loaded({

@@ -7,28 +7,42 @@ import { LeagueApiError } from "@/lib/hooks/use-leagues";
  */
 
 export const DEFAULT_TIME_ZONE = "UTC";
+/** Prefill when a league has no regular start time yet. */
+export const DEFAULT_SESSION_TIME = "18:30";
+
+const formatterCache = new Map<string, Intl.DateTimeFormat>();
+
+/** Building a formatter is the slow part, so reuse one per zone + options. */
+const formatter = (timeZone: string, options: Intl.DateTimeFormatOptions) => {
+  const key = `${timeZone}|${JSON.stringify(options)}`;
+  const cached = formatterCache.get(key);
+  if (cached) {
+    return cached;
+  }
+  const created = new Intl.DateTimeFormat("en-US", { ...options, timeZone });
+  formatterCache.set(key, created);
+  return created;
+};
 
 export const resolveTimeZone = (timeZone: string | null | undefined) => {
   if (!timeZone) {
     return DEFAULT_TIME_ZONE;
   }
   try {
-    return new Intl.DateTimeFormat("en-US", { timeZone }).resolvedOptions()
-      .timeZone;
+    return formatter(timeZone, {}).resolvedOptions().timeZone;
   } catch {
     return DEFAULT_TIME_ZONE;
   }
 };
 
 const zonedParts = (date: Date, timeZone: string) => {
-  const parts = new Intl.DateTimeFormat("en-US", {
+  const parts = formatter(timeZone, {
     day: "2-digit",
     hour: "2-digit",
     hourCycle: "h23",
     minute: "2-digit",
     month: "2-digit",
     second: "2-digit",
-    timeZone,
     year: "numeric",
   }).formatToParts(date);
   const read = (type: Intl.DateTimeFormatPartTypes) =>
@@ -60,6 +74,16 @@ const zoneOffsetMs = (instant: Date, timeZone: string) => {
 const DATE_RE = /^(?<y>\d{4})-(?<m>\d{2})-(?<d>\d{2})$/u;
 const TIME_RE = /^(?<hh>\d{2}):(?<mm>\d{2})$/u;
 
+/** True only for calendar dates that exist ("2027-02-30" is false). */
+export const isRealDateKey = (value: string) => {
+  const match = DATE_RE.exec(value)?.groups;
+  if (!match) {
+    return false;
+  }
+  const stamp = Date.UTC(Number(match.y), Number(match.m) - 1, Number(match.d));
+  return new Date(stamp).toISOString().slice(0, 10) === value;
+};
+
 /**
  * "2027-01-12" + "18:30" in "America/New_York" → "2027-01-12T23:30:00.000Z".
  * Returns null for malformed input. Uses a two-pass offset lookup so dates
@@ -72,7 +96,7 @@ export const zonedDateTimeToIso = (
 ) => {
   const dateMatch = DATE_RE.exec(date)?.groups;
   const timeMatch = TIME_RE.exec(time)?.groups;
-  if (!(dateMatch && timeMatch)) {
+  if (!(dateMatch && timeMatch && isRealDateKey(date))) {
     return null;
   }
   const hours = Number(timeMatch.hh);
@@ -120,16 +144,14 @@ export const formatSessionWhen = (
 ) => {
   const zone = resolveTimeZone(timeZone);
   const date = new Date(iso);
-  const day = new Intl.DateTimeFormat("en-US", {
+  const day = formatter(zone, {
     day: "numeric",
     month: "short",
-    timeZone: zone,
     weekday: "short",
   }).format(date);
-  const time = new Intl.DateTimeFormat("en-US", {
+  const time = formatter(zone, {
     hour: "numeric",
     minute: "2-digit",
-    timeZone: zone,
   }).format(date);
   return `${day} · ${time}`;
 };
@@ -139,9 +161,8 @@ export const formatSessionMonth = (
   iso: string,
   timeZone: string | null | undefined
 ) =>
-  new Intl.DateTimeFormat("en-US", {
+  formatter(resolveTimeZone(timeZone), {
     month: "long",
-    timeZone: resolveTimeZone(timeZone),
     year: "numeric",
   }).format(new Date(iso));
 
@@ -163,14 +184,17 @@ export const groupSessionsByMonth = <T extends { scheduledAt: string }>(
   return groups;
 };
 
-/** Short zone name for labels, e.g. "EST" or "GMT+1". */
-export const shortZoneName = (timeZone: string | null | undefined) => {
+/**
+ * Short zone name for labels, e.g. "EST" or "GMT+1". Pass the date being
+ * shown so a summer schedule viewed in winter still says "CDT".
+ */
+export const shortZoneName = (
+  timeZone: string | null | undefined,
+  reference: Date = new Date()
+) => {
   const zone = resolveTimeZone(timeZone);
-  const part = new Intl.DateTimeFormat("en-US", {
-    timeZone: zone,
-    timeZoneName: "short",
-  })
-    .formatToParts(new Date())
+  const part = formatter(zone, { timeZoneName: "short" })
+    .formatToParts(reference)
     .find((item) => item.type === "timeZoneName");
   return part?.value ?? zone;
 };
@@ -181,8 +205,11 @@ export const parseSkipDates = (value: string) => {
     .split(/[\s,]+/u)
     .map((item) => item.trim())
     .filter(Boolean);
-  const invalid = dates.filter((item) => !DATE_RE.test(item));
-  return { dates: [...new Set(dates)].filter((d) => DATE_RE.test(d)), invalid };
+  const unique = [...new Set(dates)];
+  return {
+    dates: unique.filter((item) => isRealDateKey(item)),
+    invalid: unique.filter((item) => !isRealDateKey(item)),
+  };
 };
 
 export type SessionStatus =
@@ -247,7 +274,7 @@ const ERROR_COPY: Record<string, string> = {
   SINGLES_NO_TEAMS: "Singles leagues don't use teams.",
   TEAM_FULL: "That team already has two starters.",
   TEAM_HAS_COMPLETED_MATCHES:
-    "This team has played matches, so it was made inactive instead of deleted.",
+    "This team has played matches and can't be deleted. Make it inactive instead.",
   TEAM_INACTIVE: "That team is inactive. Reactivate it first.",
   TEAM_NOT_FOUND: "That team no longer exists.",
   USER_NOT_FOUND: "We couldn't find a RallyCasts account with that username.",

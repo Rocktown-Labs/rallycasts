@@ -18,6 +18,7 @@ import {
   groupSessionsByMonth,
   sessionActions,
   sessionStatusLabel,
+  DEFAULT_SESSION_TIME,
   shortZoneName,
 } from "@/lib/league-ops";
 
@@ -182,7 +183,7 @@ const SessionRow = ({
     return (
       <li className="py-3">
         <SessionForm
-          defaultTime={league.startTime ?? "18:30"}
+          defaultTime={league.startTime ?? DEFAULT_SESSION_TIME}
           leagueId={league.id}
           onDone={() => setEditing(false)}
           session={session}
@@ -230,6 +231,10 @@ export const SchedulePanel = ({ league }: { league: League }) => {
   const sessions = useLeagueSessions(league.id);
   const rows = sessions.data?.sessions ?? [];
   const groups = groupSessionsByMonth(rows, league.timeZone);
+  const upcoming = rows.find((row) => row.status === "scheduled") ?? rows[0];
+  const zoneLabel = upcoming
+    ? shortZoneName(league.timeZone, new Date(upcoming.scheduledAt))
+    : shortZoneName(league.timeZone);
 
   return (
     <OpsCard
@@ -245,7 +250,7 @@ export const SchedulePanel = ({ league }: { league: League }) => {
           </div>
         )
       }
-      description={`${formatLeagueRhythm(league)} · Times in ${shortZoneName(league.timeZone)}`}
+      description={`${formatLeagueRhythm(league)} · Times in ${zoneLabel}`}
       title="Schedule"
     >
       {mode === "generate" ? (
@@ -253,7 +258,7 @@ export const SchedulePanel = ({ league }: { league: League }) => {
       ) : null}
       {mode === "single" ? (
         <SessionForm
-          defaultTime={league.startTime ?? "18:30"}
+          defaultTime={league.startTime ?? DEFAULT_SESSION_TIME}
           leagueId={league.id}
           onDone={() => setMode(null)}
           timeZone={league.timeZone}

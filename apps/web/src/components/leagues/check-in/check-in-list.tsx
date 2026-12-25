@@ -94,12 +94,14 @@ const ParticipantRow = ({
   currentRound,
   leagueId,
   participant,
+  readOnly,
   sessionId,
   showStanding,
 }: {
   currentRound: number;
   leagueId: string;
   participant: DeskParticipant;
+  readOnly: boolean;
   sessionId: string;
   showStanding: boolean;
 }) => {
@@ -144,87 +146,91 @@ const ParticipantRow = ({
       <LeaguePill tone={here ? "primary" : "neutral"}>
         {participantStateLabel(participant, currentRound)}
       </LeaguePill>
-      <div className="flex flex-wrap items-center gap-1">
-        {absent ? (
-          <>
-            <Button
-              disabled={busy}
-              onClick={() => tap.mutate({ sessionId, userId }, { onError })}
-              size="sm"
-            >
-              Check in
-            </Button>
+      {readOnly ? null : (
+        <div className="flex flex-wrap items-center gap-1">
+          {absent ? (
+            <>
+              <Button
+                disabled={busy}
+                onClick={() => tap.mutate({ sessionId, userId }, { onError })}
+                size="sm"
+              >
+                Check in
+              </Button>
+              <Button
+                disabled={busy}
+                onClick={() =>
+                  tap.mutate(
+                    { sessionId, status: "sitting_out", userId },
+                    { onError }
+                  )
+                }
+                size="sm"
+                variant="ghost"
+              >
+                Sitting out
+              </Button>
+            </>
+          ) : null}
+          {waiting ? (
             <Button
               disabled={busy}
               onClick={() =>
-                tap.mutate(
-                  { sessionId, status: "sitting_out", userId },
+                update.mutate(
+                  { json: { playNow: true }, sessionId, userId },
                   { onError }
                 )
               }
               size="sm"
+            >
+              Play now
+            </Button>
+          ) : null}
+          {here ? (
+            <Button
+              disabled={busy}
+              onClick={() =>
+                update.mutate(
+                  { json: { status: "sitting_out" }, sessionId, userId },
+                  { onError }
+                )
+              }
+              size="sm"
+              variant="outline"
+            >
+              Sit out
+            </Button>
+          ) : null}
+          {participant.status === "sitting_out" ? (
+            <Button
+              disabled={busy}
+              onClick={() =>
+                update.mutate(
+                  { json: { status: "checked_in" }, sessionId, userId },
+                  { onError }
+                )
+              }
+              size="sm"
+              variant="outline"
+            >
+              Rejoin
+            </Button>
+          ) : null}
+          {absent ? null : (
+            <Button
+              aria-label={`Undo check-in for ${participant.displayName}`}
+              disabled={busy}
+              onClick={() =>
+                withdraw.mutate({ sessionId, userId }, { onError })
+              }
+              size="sm"
               variant="ghost"
             >
-              Sitting out
+              Undo
             </Button>
-          </>
-        ) : null}
-        {waiting ? (
-          <Button
-            disabled={busy}
-            onClick={() =>
-              update.mutate(
-                { json: { playNow: true }, sessionId, userId },
-                { onError }
-              )
-            }
-            size="sm"
-          >
-            Play now
-          </Button>
-        ) : null}
-        {here ? (
-          <Button
-            disabled={busy}
-            onClick={() =>
-              update.mutate(
-                { json: { status: "sitting_out" }, sessionId, userId },
-                { onError }
-              )
-            }
-            size="sm"
-            variant="outline"
-          >
-            Sit out
-          </Button>
-        ) : null}
-        {participant.status === "sitting_out" ? (
-          <Button
-            disabled={busy}
-            onClick={() =>
-              update.mutate(
-                { json: { status: "checked_in" }, sessionId, userId },
-                { onError }
-              )
-            }
-            size="sm"
-            variant="outline"
-          >
-            Rejoin
-          </Button>
-        ) : null}
-        {absent ? null : (
-          <Button
-            aria-label={`Undo check-in for ${participant.displayName}`}
-            disabled={busy}
-            onClick={() => withdraw.mutate({ sessionId, userId }, { onError })}
-            size="sm"
-            variant="ghost"
-          >
-            Undo
-          </Button>
-        )}
-      </div>
+          )}
+        </div>
+      )}
     </li>
   );
 };
@@ -233,12 +239,14 @@ export const CheckInList = ({
   currentRound,
   leagueId,
   participants,
+  readOnly = false,
   sessionId,
   sort,
 }: {
   currentRound: number;
   leagueId: string;
   participants: DeskParticipant[];
+  readOnly?: boolean;
   sessionId: string;
   sort: CheckInSort;
 }) => {
@@ -257,6 +265,7 @@ export const CheckInList = ({
           key={participant.userId}
           leagueId={leagueId}
           participant={participant}
+          readOnly={readOnly}
           sessionId={sessionId}
           showStanding={sort === "standing"}
         />

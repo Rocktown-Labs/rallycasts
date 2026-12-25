@@ -24,7 +24,6 @@ interface AddForm {
   divisionId: string;
   partner: string;
   rating: string;
-  squadLine: "STARTER" | "SUB";
   username: string;
 }
 
@@ -32,7 +31,6 @@ const EMPTY_FORM: AddForm = {
   divisionId: "",
   partner: "",
   rating: "",
-  squadLine: "STARTER",
   username: "",
 };
 
@@ -64,7 +62,8 @@ export const buildAddRosterBody = (
     }
     return { ...body, partnerUsername };
   }
-  return form.squadLine === "SUB" ? { ...body, squadLine: "SUB" } : body;
+  // Subs belong to a team, so they are added from the team card instead.
+  return body;
 };
 
 const ModeToggle = ({
@@ -102,13 +101,11 @@ const ModeToggle = ({
 
 export const AddPlayerForm = ({
   allowPairs,
-  allowSubs,
   divisions,
   leagueId,
   onDone,
 }: {
   allowPairs: boolean;
-  allowSubs: boolean;
   divisions: LeagueDivision[];
   leagueId: string;
   onDone?: () => void;
@@ -199,21 +196,6 @@ export const AddPlayerForm = ({
                   {division.name}
                 </option>
               ))}
-            </select>
-          </WizardField>
-        ) : null}
-        {mode === "player" && allowSubs ? (
-          <WizardField htmlFor="add-squad" label="Plays as">
-            <select
-              className={selectClassName}
-              id="add-squad"
-              onChange={(event) =>
-                set({ squadLine: event.target.value as AddForm["squadLine"] })
-              }
-              value={form.squadLine}
-            >
-              <option value="STARTER">Regular player</option>
-              <option value="SUB">Sub (fills in when someone is out)</option>
             </select>
           </WizardField>
         ) : null}

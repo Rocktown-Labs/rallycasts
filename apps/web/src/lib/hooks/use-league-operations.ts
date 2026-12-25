@@ -28,9 +28,7 @@ export const leagueOpsKeys = {
     [...leagueKeys.all, "checkInToken", token] as const,
   roster: (id: string, includeInactive: boolean) =>
     [...leagueKeys.detail(id), "roster", includeInactive] as const,
-  rosterAll: (id: string) => [...leagueKeys.detail(id), "roster"] as const,
   sessions: (id: string) => [...leagueKeys.detail(id), "sessions"] as const,
-  teams: (id: string) => [...leagueKeys.detail(id), "teams"] as const,
 };
 
 /** Refreshes everything under one league after a write. */
@@ -408,7 +406,11 @@ export const useCheckInTokenForSession = (
     queryFn: () => requestCheckInToken(id, sessionId ?? "", false),
     queryKey: leagueOpsKeys.checkInToken(id, sessionId ?? ""),
     retry: noRetryOnClientError,
-    staleTime: Number.POSITIVE_INFINITY,
+    // Fresh until the token itself expires, then re-read on next use.
+    staleTime: (query) => {
+      const expiresAt = query.state.data?.expiresAt;
+      return expiresAt ? Math.max(0, Date.parse(expiresAt) - Date.now()) : 0;
+    },
   });
 
 export const useIssueCheckInToken = (id: string) => {
@@ -436,6 +438,21 @@ export const useRevokeCheckInToken = (id: string) => {
         sessionApi["check-in-token"].$delete({ param: { id, sessionId } })
       ),
     onSuccess: (_body, sessionId) => {
+      // Mark the token off before dropping it, so the still-mounted QR card
+      // doesn't re-read (and so re-issue) a token in the gap before the
+      // sessions refetch lands.
+      queryClient.setQueryData(
+        leagueOpsKeys.sessions(id),
+        (previous: LeagueSessionsResponse | undefined) =>
+          previous && {
+            ...previous,
+            sessions: previous.sessions.map((session) =>
+              session.id === sessionId
+                ? { ...session, checkInTokenActive: false }
+                : session
+            ),
+          }
+      );
       queryClient.removeQueries({
         queryKey: leagueOpsKeys.checkInToken(id, sessionId),
       });
@@ -456,7 +473,8 @@ export type DeskUpdateInput = InferRequestType<
 export const useLeagueCheckIns = (
   id: string,
   sessionId: string | null,
-  sort: CheckInSort
+  sort: CheckInSort,
+  live = false
 ) =>
   useQuery({
     enabled: Boolean(sessionId),
@@ -468,7 +486,8 @@ export const useLeagueCheckIns = (
         })
       ),
     queryKey: leagueOpsKeys.checkIns(id, sessionId ?? "", sort),
-    refetchOnWindowFocus: true,
+    // A check-in tablet stays focused, so poll while players are arriving.
+    refetchInterval: live ? 10_000 : false,
     staleTime: 5000,
   });
 
@@ -585,9 +604,8 @@ export type LeagueTeam = LeagueRoster["teams"][number];
 export type LeagueDivision = DataOf<
   typeof useLeagueDivisions
 >["divisions"][number];
-export type LeagueSession = DataOf<
-  typeof useLeagueSessions
->["sessions"][number];
+type LeagueSessionsResponse = DataOf<typeof useLeagueSessions>;
+export type LeagueSession = LeagueSessionsResponse["sessions"][number];
 export type CheckInDesk = DataOf<typeof useLeagueCheckIns>;
 export type DeskParticipant = CheckInDesk["participants"][number];
 export type PlayerCheckInDetail = DataOf<typeof usePlayerCheckIn>;

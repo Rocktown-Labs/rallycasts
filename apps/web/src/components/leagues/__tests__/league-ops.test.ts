@@ -91,6 +91,8 @@ describe("league time zone helpers", () => {
   });
 });
 
+const NOW = new Date("2026-12-25T12:00:00.000Z");
+
 describe("schedule payloads", () => {
   it("sends count, weekday, time and skip dates for generate", () => {
     expect(
@@ -102,7 +104,8 @@ describe("schedule payloads", () => {
           skipDates: "2027-02-16, 2027-03-02 2027-02-16",
           startTime: "18:30",
         },
-        "America/Chicago"
+        "America/Chicago",
+        NOW
       )
     ).toEqual({
       count: 8,
@@ -121,12 +124,18 @@ describe("schedule payloads", () => {
       skipDates: "",
       startTime: "18:30",
     };
-    expect(buildGenerateBody({ ...base, count: "0" }, null)).toMatch(
+    expect(buildGenerateBody({ ...base, count: "0" }, null, NOW)).toMatch(
       /between 1 and 90/u
     );
-    expect(buildGenerateBody({ ...base, skipDates: "Feb 16" }, null)).toMatch(
-      /Skip dates/u
-    );
+    expect(
+      buildGenerateBody({ ...base, skipDates: "Feb 16" }, null, NOW)
+    ).toMatch(/Skip dates/u);
+    expect(
+      buildGenerateBody({ ...base, skipDates: "2027-02-30" }, null, NOW)
+    ).toMatch(/check 2027-02-30/u);
+    expect(
+      buildGenerateBody({ ...base, firstDate: "2026-12-01" }, null, NOW)
+    ).toMatch(/from today on/u);
   });
 
   it("builds a single-session create body in the league zone", () => {
@@ -150,6 +159,17 @@ describe("schedule payloads", () => {
       invalid: [],
     });
     expect(parseSkipDates("tomorrow").invalid).toEqual(["tomorrow"]);
+    expect(parseSkipDates("2027-02-30 2027-02-28")).toEqual({
+      dates: ["2027-02-28"],
+      invalid: ["2027-02-30"],
+    });
+  });
+
+  it("rejects dates that don't exist instead of rolling over", () => {
+    expect(zonedDateTimeToIso("2027-02-31", "18:30", "UTC")).toBeNull();
+    expect(zonedDateTimeToIso("2028-02-29", "18:30", "UTC")).toBe(
+      "2028-02-29T18:30:00.000Z"
+    );
   });
 
   it("offers row actions by session status", () => {
@@ -192,7 +212,6 @@ describe("roster payloads and errors", () => {
     divisionId: "",
     partner: "",
     rating: "",
-    squadLine: "STARTER" as const,
     username: "@Jane",
   };
 
@@ -202,12 +221,9 @@ describe("roster payloads and errors", () => {
       rating: null,
       username: "Jane",
     });
-    expect(
-      buildAddRosterBody("player", { ...form, rating: "3.5", squadLine: "SUB" })
-    ).toEqual({
+    expect(buildAddRosterBody("player", { ...form, rating: "3.5" })).toEqual({
       divisionId: null,
       rating: 3.5,
-      squadLine: "SUB",
       username: "Jane",
     });
   });

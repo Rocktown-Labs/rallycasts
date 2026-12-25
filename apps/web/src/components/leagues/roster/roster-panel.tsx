@@ -86,6 +86,50 @@ const MemberRating = ({
   );
 };
 
+/**
+ * Shows the division being saved while the write (and its refetch) is in
+ * flight, so the choice doesn't snap back to the old value.
+ */
+const DivisionSelect = ({
+  divisions,
+  leagueId,
+  member,
+}: {
+  divisions: LeagueDivision[];
+  leagueId: string;
+  member: RosterMember;
+}) => {
+  const update = useUpdateRosterMember(leagueId);
+  const pending = update.isPending
+    ? update.variables?.json.divisionId
+    : undefined;
+  const value = pending === undefined ? member.divisionId : pending;
+  return (
+    <select
+      aria-label={`Division for ${member.displayName}`}
+      className={`${selectClassName} h-8 w-36`}
+      disabled={update.isPending}
+      onChange={(event) =>
+        update.mutate(
+          {
+            json: { divisionId: event.target.value || null },
+            memberId: member.id,
+          },
+          { onError: toastOpsError }
+        )
+      }
+      value={value ?? ""}
+    >
+      <option value="">No division</option>
+      {divisions.map((division) => (
+        <option key={division.id} value={division.id}>
+          {division.name}
+        </option>
+      ))}
+    </select>
+  );
+};
+
 const MemberRow = ({
   divisions,
   leagueId,
@@ -121,28 +165,11 @@ const MemberRow = ({
         ) : null}
       </div>
       {divisions.length > 0 ? (
-        <select
-          aria-label={`Division for ${member.displayName}`}
-          className={`${selectClassName} h-8 w-36`}
-          disabled={update.isPending}
-          onChange={(event) =>
-            update.mutate(
-              {
-                json: { divisionId: event.target.value || null },
-                memberId: member.id,
-              },
-              { onError }
-            )
-          }
-          value={member.divisionId ?? ""}
-        >
-          <option value="">No division</option>
-          {divisions.map((division) => (
-            <option key={division.id} value={division.id}>
-              {division.name}
-            </option>
-          ))}
-        </select>
+        <DivisionSelect
+          divisions={divisions}
+          leagueId={leagueId}
+          member={member}
+        />
       ) : null}
       <MemberRating
         key={String(member.rating)}
@@ -260,7 +287,6 @@ const RosterList = ({ league }: { league: League }) => {
       {adding ? (
         <AddPlayerForm
           allowPairs={usesTeams}
-          allowSubs={usesTeams}
           divisions={divisionRows}
           leagueId={league.id}
           onDone={() => setAdding(false)}

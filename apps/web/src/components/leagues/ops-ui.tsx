@@ -8,7 +8,7 @@ import { leagueOpsErrorMessage } from "@/lib/league-ops";
 /** Shared building blocks for the roster, schedule and check-in tabs. */
 
 /** Toast for a failed organizer action, with friendly copy per error code. */
-export const toastOpsError = (error: Error) =>
+export const toastOpsError = (error: unknown) =>
   toast.error(leagueOpsErrorMessage(error));
 
 export const OpsCard = ({
@@ -125,7 +125,7 @@ export const PlayerAvatar = ({
       aria-hidden
       className="border-border bg-muted flex size-8 shrink-0 items-center justify-center rounded-full border text-xs font-bold"
     >
-      {name
+      {(name.trim() || "?")
         .split(/\s+/u)
         .slice(0, 2)
         .map((part) => part.charAt(0).toUpperCase())
