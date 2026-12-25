@@ -206,6 +206,30 @@ export default function OrganizerLeagueDetailScreen() {
           {organization?.name ?? "Club"} {rhythm ? `· ${rhythm}` : ""}
         </Text>
 
+        {/* Game-day tools: roster, schedule and check-in desk */}
+        <View className="mt-4 flex-row gap-2">
+          {(
+            [
+              ["Roster", "roster"],
+              ["Schedule", "schedule"],
+              ["Check-in", "check-in"],
+            ] as const
+          ).map(([label, segment]) => (
+            <Pressable
+              key={segment}
+              accessibilityRole="button"
+              onPress={() =>
+                router.push(
+                  `/u/organizer/leagues/${league.id}/${segment}` as never
+                )
+              }
+              className="flex-1 items-center rounded-xl border border-border bg-surface py-3"
+            >
+              <Text className="text-xs font-bold text-foreground">{label}</Text>
+            </Pressable>
+          ))}
+        </View>
+
         {/* Quick actions */}
         <View className="my-4 flex-row gap-2.5">
           <Pressable
