@@ -119,19 +119,19 @@ export const useLeague = (id: string) =>
     queryKey: leagueKeys.detail(id),
   });
 
-export const usePublicLeagues = (filters: PublicLeagueFilters = {}) =>
-  useQuery({
-    queryFn: () =>
-      readLeagueJson(
-        apiClient.api.v1.leagues.$get({
-          // The server rejects empty `q`/`state` (min length 1); drop blanks.
-          query: Object.fromEntries(
-            Object.entries(filters).filter(([, value]) => Boolean(value))
-          ) as PublicLeagueFilters,
-        })
-      ),
-    queryKey: leagueKeys.list(filters),
+export const usePublicLeagues = (filters: PublicLeagueFilters = {}) => {
+  // The server rejects blank `q`/`state` (min length 1); drop them so the
+  // request and the cache key describe the same query.
+  const query = Object.fromEntries(
+    Object.entries(filters).filter(
+      ([, value]) => typeof value === "string" && value.trim().length > 0
+    )
+  ) as PublicLeagueFilters;
+  return useQuery({
+    queryFn: () => readLeagueJson(apiClient.api.v1.leagues.$get({ query })),
+    queryKey: leagueKeys.list(query),
   });
+};
 
 export const usePublicLeague = (id: string, code?: string) =>
   useQuery({

@@ -269,12 +269,6 @@ export const formatLeagueCapacity = (league: {
       }`;
 };
 
-/** Current site origin; falls back to production during SSR. */
-export const siteOrigin = () =>
-  typeof window === "undefined"
-    ? "https://rallycasts.com"
-    : window.location.origin;
-
 /**
  * Shareable join link. Hidden leagues have no public page, so they get no
  * link; invite-only leagues carry their `?code=`.

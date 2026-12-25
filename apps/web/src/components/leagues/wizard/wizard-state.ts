@@ -100,13 +100,13 @@ export const stepTwoErrors = (state: LeagueWizardState): StepTwoErrors => {
   if (name.length < 2) {
     errors.name = "Give the league a name (at least 2 letters).";
   } else if (name.length > LEAGUE_NAME_MAX) {
-    errors.name = `Keep the name under ${LEAGUE_NAME_MAX} characters.`;
+    errors.name = `Use ${LEAGUE_NAME_MAX} characters or fewer.`;
   }
   const location = state.locationLabel.trim();
   if (location.length === 0) {
     errors.locationLabel = "Add where you play.";
   } else if (location.length > LEAGUE_LOCATION_MAX) {
-    errors.locationLabel = `Keep the location under ${LEAGUE_LOCATION_MAX} characters.`;
+    errors.locationLabel = `Use ${LEAGUE_LOCATION_MAX} characters or fewer.`;
   }
   if (parseLeagueCapacity(state.maxUnits) === null) {
     errors.maxUnits = `Pick a number from ${LEAGUE_CAPACITY_MIN} to ${LEAGUE_CAPACITY_MAX}.`;

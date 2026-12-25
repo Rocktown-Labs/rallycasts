@@ -13,11 +13,11 @@ import {
   useLeague,
   useUpdateLeague,
 } from "@/lib/hooks/use-leagues";
+import { useSiteOrigin } from "@/lib/hooks/use-site-origin";
 import {
   dollarsToCents,
   leagueCapacityCopy,
   leagueJoinUrl,
-  siteOrigin,
   parseLeagueCapacity,
   WEEKDAY_NAMES,
 } from "@/lib/league-labels";
@@ -111,7 +111,7 @@ export const buildSettingsPatch = (
   }
   const startTime = form.startTime === "" ? null : form.startTime;
   if (startTime !== null && !/^\d{2}:\d{2}$/u.test(startTime)) {
-    return "Use a start time like 6:30 PM.";
+    return "Pick a start time from the time picker.";
   }
   if (startTime !== league.startTime) {
     patch.startTime = startTime;
@@ -138,9 +138,10 @@ const SettingsFormView = ({ league }: { league: League }) => {
   const cancel = useCancelLeague(league.id);
   const [form, setForm] = useState(() => toForm(league));
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const origin = useSiteOrigin();
   const closed = league.status === "completed" || league.status === "cancelled";
   const capacity = leagueCapacityCopy(league);
-  const joinUrl = leagueJoinUrl(siteOrigin(), {
+  const joinUrl = leagueJoinUrl(origin, {
     id: league.id,
     joinCode: league.joinCode,
     visibility: form.visibility,

@@ -3,13 +3,13 @@ import { Building2, Calendar, MapPin, SearchX, Users } from "lucide-react";
 
 import type { PublicLeagueDetail } from "@/lib/hooks/use-leagues";
 import { LeagueApiError, usePublicLeague } from "@/lib/hooks/use-leagues";
+import { useSiteOrigin } from "@/lib/hooks/use-site-origin";
 import {
   findLeaguePreset,
   formatEntryFee,
   formatLeagueCapacity,
   formatLeagueRhythm,
   leagueJoinUrl,
-  siteOrigin,
 } from "@/lib/league-labels";
 
 import {
@@ -123,8 +123,9 @@ export const PublicLeagueView = ({
   detail: PublicLeagueDetail;
 }) => {
   const { league, organization } = detail;
+  const origin = useSiteOrigin();
   const preset = findLeaguePreset(league.sessionFormat);
-  const shareUrl = leagueJoinUrl(siteOrigin(), {
+  const shareUrl = leagueJoinUrl(origin, {
     id: league.id,
     joinCode: detail.joinCode,
     visibility: league.visibility,

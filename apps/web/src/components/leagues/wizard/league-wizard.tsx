@@ -99,6 +99,9 @@ const LeagueWizardForm = ({
     if (!payload) {
       if (!state.preset) {
         setStep(1);
+      } else if (!state.organizationId) {
+        toast.error("Pick the club that hosts this league.");
+        setStep(1);
       } else if (hasStepTwoErrors) {
         setShowErrors(true);
         setStep(2);

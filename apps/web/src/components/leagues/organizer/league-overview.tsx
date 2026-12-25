@@ -1,13 +1,13 @@
 import { Link } from "@tanstack/react-router";
 
 import { useLeague, useLeagueStandings } from "@/lib/hooks/use-leagues";
+import { useSiteOrigin } from "@/lib/hooks/use-site-origin";
 import {
   findLeaguePreset,
   formatEntryFee,
   formatLeagueCapacity,
   formatLeagueRhythm,
   leagueJoinUrl,
-  siteOrigin,
 } from "@/lib/league-labels";
 
 import { ShareLeagueButton } from "../share-league-button";
@@ -75,12 +75,13 @@ const StandingsPanel = ({
 
 export const OrganizerLeagueOverview = ({ id }: { id: string }) => {
   const { data } = useLeague(id);
+  const origin = useSiteOrigin();
   if (!data) {
     return null;
   }
   const { counts, league } = data;
   const preset = findLeaguePreset(league.sessionFormat);
-  const joinUrl = leagueJoinUrl(siteOrigin(), league);
+  const joinUrl = leagueJoinUrl(origin, league);
   const next = counts.nextSession;
   const isLadder = league.containerType === "ladder";
 

@@ -200,3 +200,10 @@ describe("review fixes", () => {
     expect(patch).toEqual({ courtLabels: ["Center", "Back", "Court 3"] });
   });
 });
+
+describe("redirect guard edge cases", () => {
+  it("rejects control-character and encoded tricks", () => {
+    expect(safeRedirectPath("/\t/evil.test")).toBeNull();
+    expect(safeRedirectPath("/%2F%2Fevil.test")).toBe("/%2F%2Fevil.test");
+  });
+});
