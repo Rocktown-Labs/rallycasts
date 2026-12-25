@@ -11,7 +11,7 @@ import {
   leagueStanding,
   leagueTeam,
 } from "@rallycaststv/db/schema/leagues";
-import { and, asc, count, desc, eq, inArray, max, ne, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, max, ne, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import * as HttpStatusCodes from "stoker/http-status-codes";
 import { z } from "zod";
@@ -47,6 +47,7 @@ import {
   divisionNotFound,
   errorBody,
   findDivision,
+  findRosterMember,
   readJsonBody,
 } from "./route-helpers";
 import {
@@ -323,24 +324,6 @@ const writeCheckIn = async (
   );
 };
 
-const findActiveMember = async (db: Db, leagueId: string, userId: string) => {
-  const rows = await db
-    .select()
-    .from(leagueRosterMember)
-    .where(
-      and(
-        eq(leagueRosterMember.leagueId, leagueId),
-        eq(leagueRosterMember.userId, userId)
-      )
-    )
-    .orderBy(
-      desc(leagueRosterMember.active),
-      desc(leagueRosterMember.createdAt)
-    )
-    .limit(1);
-  return rows[0] ?? null;
-};
-
 const findCheckIn = async (db: Db, sessionId: string, userId: string) => {
   const [row] = await db
     .select()
@@ -601,6 +584,10 @@ const sessionPatchValues = (
     ? {}
     : { sessionFormat: input.sessionFormat }),
   ...(input.status ? { status: input.status } : {}),
+  // Cancelling revokes the QR, same as DELETE.
+  ...(input.status === "cancelled"
+    ? { checkInOpensAt: null, checkInToken: null, checkInTokenExpiresAt: null }
+    : {}),
   ...(input.title === undefined ? {} : { title: input.title }),
   updatedAt: new Date(),
 });
@@ -629,7 +616,7 @@ export const sessionsRouter = new Hono<AppEnv>()
             .where(eq(organization.id, record.organizationId))
             .limit(1)
         : Promise.resolve([]),
-      viewerId ? findActiveMember(db, record.id, viewerId) : null,
+      viewerId ? findRosterMember(db, record.id, viewerId) : null,
       viewerId ? findCheckIn(db, session.id, viewerId) : null,
     ]);
     return c.json(
@@ -686,7 +673,7 @@ export const sessionsRouter = new Hono<AppEnv>()
       return c.json(failure.body, failure.status);
     }
     const userId = c.var.authSession.user.id;
-    const member = await findActiveMember(db, record.id, userId);
+    const member = await findRosterMember(db, record.id, userId);
     if (!member?.active) {
       return c.json(
         errorBody("NOT_ON_ROSTER", "You aren't on this league's roster yet"),
@@ -1307,9 +1294,15 @@ export const sessionsRouter = new Hono<AppEnv>()
       if (!session) {
         return c.json(sessionNotFound(), HttpStatusCodes.NOT_FOUND);
       }
+      if (!OPEN_SESSION_STATUSES.has(session.status)) {
+        return c.json(
+          sessionNotActive(session.status),
+          HttpStatusCodes.CONFLICT
+        );
+      }
       const input = c.req.valid("json");
-      const member = await findActiveMember(db, record.id, input.userId);
-      if (!(member && (member.active || !record.checkInMode))) {
+      const member = await findRosterMember(db, record.id, input.userId);
+      if (!member?.active) {
         return c.json(
           errorBody("NOT_ON_ROSTER", "That player isn't on the roster"),
           HttpStatusCodes.FORBIDDEN
@@ -1454,6 +1447,12 @@ export const sessionsRouter = new Hono<AppEnv>()
       );
       if (!session) {
         return c.json(sessionNotFound(), HttpStatusCodes.NOT_FOUND);
+      }
+      if (!OPEN_SESSION_STATUSES.has(session.status)) {
+        return c.json(
+          sessionNotActive(session.status),
+          HttpStatusCodes.CONFLICT
+        );
       }
       const row = await findCheckIn(db, session.id, c.req.param("userId"));
       if (!row) {

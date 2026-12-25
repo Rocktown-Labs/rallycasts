@@ -4,6 +4,7 @@ import { user } from "@rallycaststv/db/schema/auth";
 import {
   leagueDivision,
   leagueLadderStepHistory,
+  leaguePayment,
   leagueRosterMember,
   leagueSession,
   leagueSessionMatchup,
@@ -178,6 +179,12 @@ const resolveUser = (
 
 const userNotFound = () => errorBody("USER_NOT_FOUND", "Player not found");
 const teamNotFound = () => errorBody("TEAM_NOT_FOUND", "Team not found");
+const teamInactive = () =>
+  errorBody("TEAM_INACTIVE", "That team is inactive and can't take players");
+
+/** An explicit null clears the stored value; omitting the field keeps it. */
+const keepUnlessSet = <T>(next: T | null | undefined, stored: T | null) =>
+  next === undefined ? stored : next;
 const memberNotFound = () =>
   errorBody("ROSTER_MEMBER_NOT_FOUND", "Roster member not found");
 const singlesNoTeams = () =>
@@ -265,6 +272,15 @@ const otherActiveTeam = async (
     .where(eq(leagueTeam.id, member.teamId))
     .limit(1);
   return team?.active ? member.teamId : null;
+};
+
+const hasPaymentRecord = async (db: Db, rosterMemberId: string) => {
+  const [row] = await db
+    .select({ id: leaguePayment.id })
+    .from(leaguePayment)
+    .where(eq(leaguePayment.rosterMemberId, rosterMemberId))
+    .limit(1);
+  return Boolean(row);
 };
 
 const hasMatchHistory = async (
@@ -433,6 +449,9 @@ const checkTeamAssignment = async (
   if (!team) {
     return { body: teamNotFound(), status: 404 };
   }
+  if (!team.active) {
+    return { body: teamInactive(), status: 409 };
+  }
   const starters = await activeStarters(db, args.teamId, args.member?.id);
   if (args.squadLine === "STARTER") {
     if (starters.length >= MAX_DOUBLES_STARTERS) {
@@ -527,7 +546,7 @@ const addSolo = async (
     memberUser,
     now: new Date(),
     paymentStatus: paymentStatusFor(record),
-    rating: input.rating ?? existing?.rating ?? null,
+    rating: keepUnlessSet(input.rating, existing?.rating ?? null),
     squadLine,
     subForUserId,
     teamId,
@@ -698,7 +717,7 @@ const addWithPartner = async (
         ...shared,
         existing,
         memberUser,
-        rating: input.rating ?? existing?.rating ?? null,
+        rating: keepUnlessSet(input.rating, existing?.rating ?? null),
       }),
       buildMemberWrite(db, {
         ...shared,
@@ -988,7 +1007,10 @@ export const rosterRouter = new Hono<AppEnv>()
           HttpStatusCodes.CONFLICT
         );
       }
-      const divisionId = division.divisionId ?? existing?.divisionId ?? null;
+      const divisionId = keepUnlessSet(
+        division.divisionId,
+        existing?.divisionId ?? null
+      );
 
       if (input.partnerUserId ?? input.partnerUsername) {
         const result = await addWithPartner(db, {
@@ -1130,7 +1152,13 @@ export const rosterRouter = new Hono<AppEnv>()
             )
           )
       : null;
-    const deactivate = await hasMatchHistory(db, record.id, member.userId);
+    // Played matches or any payment row (payments cascade on delete) keep the
+    // member as an inactive row instead of a hard delete.
+    const [played, paid] = await Promise.all([
+      hasMatchHistory(db, record.id, member.userId),
+      hasPaymentRecord(db, member.id),
+    ]);
+    const deactivate = played || paid;
     const write = deactivate
       ? db
           .update(leagueRosterMember)
@@ -1150,6 +1178,7 @@ export const rosterRouter = new Hono<AppEnv>()
     return c.json(
       {
         deactivated: deactivate,
+        deleted: !deactivate,
         member: deactivate
           ? {
               ...row,
@@ -1512,6 +1541,9 @@ async function loadTeamAssignee(
   if (!team) {
     return { body: teamNotFound(), status: 404 };
   }
+  if (!team.active) {
+    return { body: teamInactive(), status: 409 };
+  }
   const memberUser = await resolveUser(db, input);
   if (!memberUser) {
     return { body: userNotFound(), status: 404 };
@@ -1553,7 +1585,7 @@ async function writeTeamAssignment(
       memberUser,
       now,
       paymentStatus: paymentStatusFor(record),
-      rating: args.rating ?? existing?.rating ?? null,
+      rating: keepUnlessSet(args.rating, existing?.rating ?? null),
       squadLine,
       subForUserId,
       teamId: team.id,
@@ -1610,6 +1642,8 @@ async function assignToTeam(
   const unchanged =
     existing !== null &&
     currentLine === squadLine &&
+    (args.input.rating === undefined ||
+      args.input.rating === existing.rating) &&
     (squadLine === "STARTER" || existing.subForUserId === subForUserId);
   if (unchanged) {
     return {

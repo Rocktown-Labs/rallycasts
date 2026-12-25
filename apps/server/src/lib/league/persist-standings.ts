@@ -18,6 +18,7 @@ import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 
 import { createId } from "../ids";
 import {
+  D1_SAFE_BIND_LIMIT,
   LADDER_HISTORY_INSERT_CHUNK,
   LEAGUE_STANDING_INSERT_CHUNK,
 } from "./chunks";
@@ -97,6 +98,20 @@ export const standingsSubjectType = (record: LeagueRecord): SubjectType =>
     ? "team"
     : "user";
 
+// Keyed by every StandingSortKey so a new key can't be forgotten here.
+const SORT_KEYS: Record<StandingSortKey, true> = {
+  avg_point_diff: true,
+  ladder_step: true,
+  last_played_at: true,
+  name: true,
+  points_for: true,
+  sessions_played: true,
+  win_pct: true,
+};
+
+const isSortKey = (value: string): value is StandingSortKey =>
+  Object.hasOwn(SORT_KEYS, value);
+
 const parseSort = (record: LeagueRecord): StandingSortKey[] => {
   const fallback =
     record.containerType === "ladder"
@@ -105,7 +120,7 @@ const parseSort = (record: LeagueRecord): StandingSortKey[] => {
   const keys = record.standingsSort
     .split(",")
     .map((value) => value.trim())
-    .filter(Boolean) as StandingSortKey[];
+    .filter(isSortKey);
   return keys.length > 0 ? keys : [...fallback];
 };
 
@@ -623,10 +638,17 @@ export const completeLeagueSession = async (
         row.status === "check_in" ||
         row.status === "active")
   ).length;
+  // Only the last week of the season (or a passed season end) closes a league;
+  // organizers often schedule one week at a time.
+  const seasonFinished =
+    session.weekNumber >= record.seasonWeeks ||
+    (record.seasonEndAt !== null &&
+      record.seasonEndAt.getTime() <= now.getTime());
   const nextLeagueStatus =
     record.status === "active" &&
     record.containerType !== "ladder" &&
-    otherOpenSessions === 0
+    otherOpenSessions === 0 &&
+    seasonFinished
       ? "completed"
       : record.status;
   const tokenExpiry =
@@ -636,15 +658,19 @@ export const completeLeagueSession = async (
       : (session.checkInTokenExpiresAt ?? null);
 
   const statements: unknown[] = [];
-  if (pending.length > 0) {
+  // Void exactly the matchups we counted, chunked under the bind limit
+  // (2 params for the SET clause).
+  const pendingIds = pending.map((row) => row.id);
+  const voidChunk = D1_SAFE_BIND_LIMIT - 2;
+  for (let index = 0; index < pendingIds.length; index += voidChunk) {
     statements.push(
       db
         .update(leagueSessionMatchup)
         .set({ status: "void", updatedAt: now })
         .where(
-          and(
-            eq(leagueSessionMatchup.sessionId, session.id),
-            inArray(leagueSessionMatchup.status, PENDING_MATCHUP_STATUSES)
+          inArray(
+            leagueSessionMatchup.id,
+            pendingIds.slice(index, index + voidChunk)
           )
         )
     );

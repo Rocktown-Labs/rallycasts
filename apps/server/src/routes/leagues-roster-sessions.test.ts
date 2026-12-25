@@ -4,6 +4,7 @@ import {
   leagueCheckIn,
   leagueDivision,
   leagueLadderStepHistory,
+  leaguePayment,
   leagueRosterMember,
   leagueSession,
   leagueSessionMatchup,
@@ -486,7 +487,7 @@ describe("league roster", () => {
       }),
       200
     );
-    expect(removed.deactivated).toBe(false);
+    expect(removed).toMatchObject({ deactivated: false, deleted: true });
     const benRows = await testDb()
       .select()
       .from(leagueRosterMember)
@@ -512,6 +513,26 @@ describe("league roster", () => {
     expect(back.member.id).toBe(anaRow.id);
     expect(back.member.active).toBe(true);
     expect(await leagueField(record.id, "currentUnits")).toBe(3);
+
+    // A payment row (even unpaid) keeps the member instead of cascading it away.
+    const eve = await signUp("Eve");
+    const eveRow = await addMemberOk(owner, record.id, eve);
+    await testDb().insert(leaguePayment).values({
+      amountCents: 2000,
+      id: createId(),
+      leagueId: record.id,
+      organizationId: club.id,
+      rosterMemberId: eveRow.id,
+      userId: eve.id,
+    });
+    const paid = await json<{ deactivated: boolean; deleted: boolean }>(
+      await api(`/api/v1/leagues/${record.id}/roster/${eveRow.id}`, {
+        cookie: owner.cookie,
+        method: "DELETE",
+      }),
+      200
+    );
+    expect(paid).toMatchObject({ deactivated: true, deleted: false });
   });
 
   it("manages fixed teams: 2-starter cap, one active team per player, subs", async () => {
@@ -924,6 +945,19 @@ describe("league sessions", () => {
       409
     );
     expect(blocked.code).toBe("SESSION_HAS_COMPLETED_MATCHES");
+
+    // Cancelling via PATCH revokes the QR, same as DELETE.
+    const other = await createSession(owner, record.id);
+    const { token } = await issueToken(owner, record.id, other.id);
+    await json(
+      await api(`${base}/sessions/${other.id}`, {
+        body: { status: "cancelled" },
+        cookie: owner.cookie,
+        method: "PATCH",
+      }),
+      200
+    );
+    expect(await statusOf(api(`/api/v1/leagues/check-in/${token}`))).toBe(404);
   });
 
   it("starts a session and activates a recruiting league", async () => {
@@ -1284,6 +1318,43 @@ describe("league session end", () => {
       .where(eq(leagueSessionMatchup.id, pendingId));
     expect(voided?.status).toBe("void");
     expect(await leagueField(record.id, "currentWeek")).toBe(1);
+    // Week 1 of a multi-week season doesn't close the league.
+    expect(await leagueField(record.id, "status")).toBe("active");
+
+    // A closed session's desk is read-only.
+    const closedTap = await json<ErrorBody>(
+      await api(`${base}/check-ins`, {
+        body: { userId: ids[0] },
+        cookie: owner.cookie,
+        method: "POST",
+      }),
+      409
+    );
+    expect(closedTap.code).toBe("SESSION_NOT_ACTIVE");
+    expect(
+      await statusOf(
+        api(`${base}/check-ins/${ids[0]}`, {
+          cookie: owner.cookie,
+          method: "DELETE",
+        })
+      )
+    ).toBe(409);
+  });
+
+  it("completes the league when the final week ends", async () => {
+    const { club, owner } = await setupClub();
+    const record = await createLeague(owner, club.id, { seasonWeeks: 1 });
+    const session = await createSession(owner, record.id);
+    const base = `/api/v1/leagues/${record.id}/sessions/${session.id}`;
+    const post = (path: string) =>
+      api(`${base}/${path}`, {
+        body: {},
+        cookie: owner.cookie,
+        method: "POST",
+      });
+    await json(await post("start"), 200);
+    await json(await post("end"), 200);
+    expect(await leagueField(record.id, "status")).toBe("completed");
   });
 
   it("writes ladder moves and step history for a ladder session", async () => {
