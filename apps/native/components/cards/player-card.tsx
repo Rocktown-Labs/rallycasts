@@ -50,7 +50,7 @@ export function PlayerCard({ player }: PlayerCardProps) {
             />
           ) : (
             <View className="size-12 items-center justify-center rounded-full bg-[#005c23]/20">
-              <Text className="text-base font-bold text-[#005c23] dark:text-[#bcdf21]">
+              <Text className="text-base font-bold text-[#005c23] dark:text-emerald-400">
                 {initial}
               </Text>
             </View>
@@ -62,8 +62,8 @@ export function PlayerCard({ player }: PlayerCardProps) {
                 {player.name}
               </Text>
               {player.skillLevel ? (
-                <View className="rounded-md border border-[#bcdf21]/30 bg-[#bcdf21]/15 px-2 py-0.5">
-                  <Text className="text-[11px] font-bold text-[#005c23] dark:text-[#bcdf21]">
+                <View className="rounded-md border border-[#005c23]/30 bg-[#005c23]/15 px-2 py-0.5">
+                  <Text className="text-[11px] font-bold text-[#005c23] dark:text-emerald-400">
                     {player.skillLevel}
                   </Text>
                 </View>
@@ -98,16 +98,16 @@ export function PlayerCard({ player }: PlayerCardProps) {
             ) : null}
             {player.winRate ? (
               <Text className="text-[11px] text-muted">
-                <Text className="font-semibold text-[#005c23] dark:text-[#bcdf21]">{player.winRate}%</Text> win rate
+                <Text className="font-semibold text-[#005c23] dark:text-emerald-400">{player.winRate}%</Text> win rate
               </Text>
             ) : null}
           </View>
 
           <View className="flex-row items-center gap-1">
-            <Text className="text-xs font-semibold text-[#005c23] dark:text-[#bcdf21]">
+            <Text className="text-xs font-semibold text-[#005c23] dark:text-emerald-400">
               View Profile
             </Text>
-            <Ionicons name="chevron-forward" size={12} color="#bcdf21" />
+            <Ionicons name="chevron-forward" size={12} color="#10b981" />
           </View>
         </View>
       </Pressable>

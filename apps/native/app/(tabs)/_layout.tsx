@@ -20,7 +20,7 @@ export default function TabLayout() {
           }
         },
       }}
-      tintColor="#bcdf21"
+      tintColor="#10b981"
     >
       <NativeTabs.Trigger name="index">
         <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>

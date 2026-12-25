@@ -197,12 +197,12 @@ function SignIn() {
             accessibilityRole="button"
             disabled={!canContinue}
             onPress={() => void handleSendOtp()}
-            className="items-center justify-center rounded-xl bg-[#005c23] py-3.5 active:opacity-80 disabled:opacity-40 dark:bg-[#bcdf21]"
+            className="items-center justify-center rounded-xl bg-[#005c23] py-3.5 active:opacity-80 disabled:opacity-40"
           >
             {pending === "otp-send" ? (
-              <ActivityIndicator color="#bcdf21" />
+              <ActivityIndicator color="#10b981" />
             ) : (
-              <Text className="text-sm font-bold text-white dark:text-black">
+              <Text className="text-sm font-bold text-white">
                 Continue with a code
               </Text>
             )}
@@ -253,12 +253,12 @@ function SignIn() {
             accessibilityRole="button"
             disabled={pending !== null}
             onPress={() => void handlePasswordSignIn()}
-            className="items-center justify-center rounded-xl bg-[#005c23] py-3.5 active:opacity-80 disabled:opacity-40 dark:bg-[#bcdf21]"
+            className="items-center justify-center rounded-xl bg-[#005c23] py-3.5 active:opacity-80 disabled:opacity-40"
           >
             {pending === "password" ? (
-              <ActivityIndicator color="#bcdf21" />
+              <ActivityIndicator color="#10b981" />
             ) : (
-              <Text className="text-sm font-bold text-white dark:text-black">
+              <Text className="text-sm font-bold text-white">
                 Sign in
               </Text>
             )}
@@ -305,12 +305,12 @@ function SignIn() {
             accessibilityRole="button"
             disabled={otp.trim().length !== 6 || pending !== null}
             onPress={() => void handleVerifyOtp()}
-            className="items-center justify-center rounded-xl bg-[#005c23] py-3.5 active:opacity-80 disabled:opacity-40 dark:bg-[#bcdf21]"
+            className="items-center justify-center rounded-xl bg-[#005c23] py-3.5 active:opacity-80 disabled:opacity-40"
           >
             {pending === "otp-verify" ? (
-              <ActivityIndicator color="#bcdf21" />
+              <ActivityIndicator color="#10b981" />
             ) : (
-              <Text className="text-sm font-bold text-white dark:text-black">
+              <Text className="text-sm font-bold text-white">
                 Verify & sign in
               </Text>
             )}

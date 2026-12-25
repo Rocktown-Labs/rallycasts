@@ -29,7 +29,7 @@ const ensureAndroidChannel = async () => {
   }
   await Notifications.setNotificationChannelAsync("default", {
     importance: Notifications.AndroidImportance.MAX,
-    lightColor: "#BCDF21",
+    lightColor: "#005c23",
     name: "RallyCasts",
     vibrationPattern: [0, 250, 250, 250],
   });

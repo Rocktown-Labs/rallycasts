@@ -47,7 +47,7 @@ export default function SearchHistoryScreen() {
             <Text
               className={`text-xs font-semibold ${
                 searches.length > 0
-                  ? "text-[#005c23] dark:text-[#bcdf21]"
+                  ? "text-[#005c23] dark:text-emerald-400"
                   : "text-muted"
               }`}
             >

@@ -109,7 +109,7 @@ export default function ConversationThreadScreen() {
       <KeyboardAvoidingView style={{ flex: 1 }}>
         {isLoading ? (
           <View className="flex-1 items-center justify-center">
-            <ActivityIndicator color="#bcdf21" />
+            <ActivityIndicator color="#10b981" />
           </View>
         ) : (
           <FlatList
@@ -150,9 +150,9 @@ export default function ConversationThreadScreen() {
             className="size-10 items-center justify-center rounded-full bg-[#005c23] disabled:opacity-40"
           >
             {sendMessage.isPending ? (
-              <ActivityIndicator color="#bcdf21" />
+              <ActivityIndicator color="#10b981" />
             ) : (
-              <Ionicons name="arrow-up" size={18} color="#bcdf21" />
+              <Ionicons name="arrow-up" size={18} color="#10b981" />
             )}
           </Pressable>
         </View>

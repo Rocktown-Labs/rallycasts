@@ -36,7 +36,7 @@ export default function PlayerDashboardScreen() {
         <View className="mb-5 rounded-3xl border border-border/60 bg-surface p-5 shadow-xs">
           <View className="flex-row items-center gap-4">
             <View className="size-16 items-center justify-center rounded-full bg-[#005c23]">
-              <Text className="text-2xl font-black text-[#bcdf21]">
+              <Text className="text-2xl font-black text-emerald-400">
                 {userInitial}
               </Text>
             </View>
@@ -46,8 +46,8 @@ export default function PlayerDashboardScreen() {
                 <Text className="text-xl font-bold text-foreground">
                   {userName}
                 </Text>
-                <View className="rounded-md border border-[#bcdf21]/30 bg-[#bcdf21]/15 px-2 py-0.5">
-                  <Text className="text-[10px] font-bold text-[#005c23] dark:text-[#bcdf21]">
+                <View className="rounded-md border border-[#005c23]/30 bg-[#005c23]/15 px-2 py-0.5">
+                  <Text className="text-[10px] font-bold text-[#005c23] dark:text-emerald-400">
                     {profile?.skillLevel || "4.5 Tournament"}
                   </Text>
                 </View>
@@ -65,12 +65,12 @@ export default function PlayerDashboardScreen() {
           <View className="flex-1 rounded-2xl border border-border/50 bg-surface p-3.5">
             <Text className="text-xs text-muted">Recorded</Text>
             <Text className="mt-1 text-2xl font-black text-foreground">48</Text>
-            <Text className="mt-0.5 text-[10px] font-medium text-[#bcdf21]">matches</Text>
+            <Text className="mt-0.5 text-[10px] font-medium text-emerald-400">matches</Text>
           </View>
 
           <View className="flex-1 rounded-2xl border border-border/50 bg-surface p-3.5">
             <Text className="text-xs text-muted">Win Rate</Text>
-            <Text className="mt-1 text-2xl font-black text-[#005c23] dark:text-[#bcdf21]">72%</Text>
+            <Text className="mt-1 text-2xl font-black text-[#005c23] dark:text-emerald-400">72%</Text>
             <Text className="mt-0.5 text-[10px] font-medium text-muted">competitive</Text>
           </View>
 
@@ -89,9 +89,9 @@ export default function PlayerDashboardScreen() {
         <View className="mb-6 flex-row flex-wrap gap-2.5">
           <Pressable
             onPress={() => quickActionPress("/casters")}
-            className="flex-1 min-w-[140px] flex-row items-center gap-2.5 rounded-2xl border border-[#bcdf21]/40 bg-[#005c23]/15 p-3.5 active:opacity-80"
+            className="flex-1 min-w-[140px] flex-row items-center gap-2.5 rounded-2xl border border-[#005c23]/40 bg-[#005c23]/15 p-3.5 active:opacity-80"
           >
-            <Ionicons name="videocam" size={20} color="#bcdf21" />
+            <Ionicons name="videocam" size={20} color="#10b981" />
             <View>
               <Text className="text-xs font-bold text-foreground">Book Caster</Text>
               <Text className="text-[10px] text-muted">Record next match</Text>
@@ -102,7 +102,7 @@ export default function PlayerDashboardScreen() {
             onPress={() => quickActionPress("/trending")}
             className="flex-1 min-w-[140px] flex-row items-center gap-2.5 rounded-2xl border border-border/60 bg-surface p-3.5 active:opacity-80"
           >
-            <Ionicons name="location-outline" size={20} color="#bcdf21" />
+            <Ionicons name="location-outline" size={20} color="#10b981" />
             <View>
               <Text className="text-xs font-bold text-foreground">Find Courts</Text>
               <Text className="text-[10px] text-muted">Check park heat</Text>
@@ -113,7 +113,7 @@ export default function PlayerDashboardScreen() {
             onPress={() => quickActionPress("/events")}
             className="flex-1 min-w-[140px] flex-row items-center gap-2.5 rounded-2xl border border-border/60 bg-surface p-3.5 active:opacity-80"
           >
-            <Ionicons name="trophy-outline" size={20} color="#bcdf21" />
+            <Ionicons name="trophy-outline" size={20} color="#10b981" />
             <View>
               <Text className="text-xs font-bold text-foreground">Tournaments</Text>
               <Text className="text-[10px] text-muted">View upcoming</Text>
@@ -124,7 +124,7 @@ export default function PlayerDashboardScreen() {
             onPress={() => quickActionPress("/players")}
             className="flex-1 min-w-[140px] flex-row items-center gap-2.5 rounded-2xl border border-border/60 bg-surface p-3.5 active:opacity-80"
           >
-            <Ionicons name="people-outline" size={20} color="#bcdf21" />
+            <Ionicons name="people-outline" size={20} color="#10b981" />
             <View>
               <Text className="text-xs font-bold text-foreground">Find Players</Text>
               <Text className="text-[10px] text-muted">Challenge local</Text>
@@ -139,7 +139,7 @@ export default function PlayerDashboardScreen() {
               Your Registered Events
             </Text>
             <Pressable onPress={() => router.push("/events")}>
-              <Text className="text-xs font-semibold text-[#005c23] dark:text-[#bcdf21]">
+              <Text className="text-xs font-semibold text-[#005c23] dark:text-emerald-400">
                 Browse All
               </Text>
             </Pressable>

@@ -43,7 +43,7 @@ function CommentRow({ item }: { item: PostComment }) {
         />
       ) : (
         <View className="size-8 items-center justify-center rounded-full bg-[#005c23]/20">
-          <Text className="text-xs font-bold text-[#005c23] dark:text-[#bcdf21]">
+          <Text className="text-xs font-bold text-[#005c23] dark:text-emerald-400">
             {initial}
           </Text>
         </View>
@@ -100,7 +100,7 @@ export default function CommentsScreen() {
       <KeyboardAvoidingView style={{ flex: 1 }}>
         {isLoading ? (
           <View className="flex-1 items-center justify-center">
-            <ActivityIndicator color="#bcdf21" />
+            <ActivityIndicator color="#10b981" />
           </View>
         ) : (
           <FlatList
@@ -150,9 +150,9 @@ export default function CommentsScreen() {
                 className="size-10 items-center justify-center rounded-full bg-[#005c23] disabled:opacity-40"
               >
                 {addComment.isPending ? (
-                  <ActivityIndicator color="#bcdf21" />
+                  <ActivityIndicator color="#10b981" />
                 ) : (
-                  <Ionicons name="arrow-up" size={18} color="#bcdf21" />
+                  <Ionicons name="arrow-up" size={18} color="#10b981" />
                 )}
               </Pressable>
             </View>

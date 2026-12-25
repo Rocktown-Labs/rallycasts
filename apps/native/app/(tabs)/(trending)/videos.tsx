@@ -67,19 +67,19 @@ export default function VideosScreen() {
                 onPress={() => handleSortSelect(opt.id)}
                 className={`flex-row items-center gap-1.5 rounded-full px-3.5 py-1.5 active:opacity-80 ${
                   isSelected
-                    ? "border border-[#bcdf21]/60 bg-[#bcdf21]/15"
+                    ? "border border-[#005c23]/60 bg-[#005c23]/15"
                     : "border border-border/60 bg-surface"
                 }`}
               >
                 <Ionicons
                   name="swap-vertical-outline"
                   size={12}
-                  className={isSelected ? "text-[#005c23] dark:text-[#bcdf21]" : "text-muted"}
+                  className={isSelected ? "text-[#005c23] dark:text-emerald-400" : "text-muted"}
                 />
                 <Text
                   className={`text-xs font-semibold ${
                     isSelected
-                      ? "text-[#005c23] dark:text-[#bcdf21]"
+                      ? "text-[#005c23] dark:text-emerald-400"
                       : "text-foreground"
                   }`}
                 >
@@ -97,7 +97,7 @@ export default function VideosScreen() {
       >
         {isLoading ? (
           <View className="items-center py-10">
-            <ActivityIndicator color="#bcdf21" />
+            <ActivityIndicator color="#10b981" />
           </View>
         ) : videos.length > 0 ? (
           videos.map((video) => (

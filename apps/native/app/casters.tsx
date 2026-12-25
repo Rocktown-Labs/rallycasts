@@ -46,9 +46,9 @@ export default function CastersScreen() {
         {/* Hero banner */}
         <View className="p-4">
           <View className="overflow-hidden rounded-3xl bg-[#005c23] p-5 shadow-md">
-            <View className="flex-row items-center gap-1.5 self-start rounded-full bg-[#bcdf21]/20 px-2.5 py-1">
-              <Ionicons name="videocam" size={13} color="#bcdf21" />
-              <Text className="text-[11px] font-bold text-[#bcdf21]">
+            <View className="flex-row items-center gap-1.5 self-start rounded-full bg-[#005c23]/20 px-2.5 py-1">
+              <Ionicons name="videocam" size={13} color="#10b981" />
+              <Text className="text-[11px] font-bold text-emerald-400">
                 On-Demand Court Cameras
               </Text>
             </View>
@@ -71,19 +71,19 @@ export default function CastersScreen() {
 
           <View className="flex-row gap-2.5">
             <View className="flex-1 rounded-2xl border border-border/50 bg-surface p-3.5">
-              <Ionicons name="film-outline" size={20} color="#bcdf21" />
+              <Ionicons name="film-outline" size={20} color="#10b981" />
               <Text className="mt-2 text-xs font-bold text-foreground">4K Multi-Angle</Text>
               <Text className="mt-0.5 text-[11px] text-muted">Crisp resolution from the kitchen line</Text>
             </View>
 
             <View className="flex-1 rounded-2xl border border-border/50 bg-surface p-3.5">
-              <Ionicons name="mic-outline" size={20} color="#bcdf21" />
+              <Ionicons name="mic-outline" size={20} color="#10b981" />
               <Text className="mt-2 text-xs font-bold text-foreground">Court Audio</Text>
               <Text className="mt-0.5 text-[11px] text-muted">Paddle pop & line calls crystal clear</Text>
             </View>
 
             <View className="flex-1 rounded-2xl border border-border/50 bg-surface p-3.5">
-              <Ionicons name="flash-outline" size={20} color="#bcdf21" />
+              <Ionicons name="flash-outline" size={20} color="#10b981" />
               <Text className="mt-2 text-xs font-bold text-foreground">Instant Clips</Text>
               <Text className="mt-0.5 text-[11px] text-muted">AI-edited highlights ready in minutes</Text>
             </View>
@@ -115,10 +115,10 @@ export default function CastersScreen() {
 
         {/* Caster Sign Up Section */}
         <View className="mt-6 px-4">
-          <View className="rounded-3xl border border-[#bcdf21]/30 bg-surface p-5 shadow-sm">
+          <View className="rounded-3xl border border-[#005c23]/30 bg-surface p-5 shadow-sm">
             <View className="flex-row items-center gap-1.5 self-start rounded-full bg-[#005c23]/15 px-2.5 py-1">
               <Ionicons name="sparkles" size={13} color="#005c23" />
-              <Text className="text-[11px] font-bold text-[#005c23] dark:text-[#bcdf21]">
+              <Text className="text-[11px] font-bold text-[#005c23] dark:text-emerald-400">
                 Earn on the Court
               </Text>
             </View>

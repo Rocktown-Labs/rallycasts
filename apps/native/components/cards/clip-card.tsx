@@ -47,8 +47,8 @@ export function ClipCard({ clip }: ClipCardProps) {
             transition={200}
           />
         ) : (
-          <View className="size-full items-center justify-center bg-gradient-to-b from-[#005c23] to-black">
-            <Ionicons name="flame" size={32} color="#bcdf21" />
+          <View className="size-full items-center justify-center bg-black">
+            <Ionicons name="flame" size={32} color="#10b981" />
           </View>
         )}
 
@@ -62,7 +62,7 @@ export function ClipCard({ clip }: ClipCardProps) {
         ) : null}
 
         {/* Bottom gradient info */}
-        <View className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black via-black/60 to-transparent p-3 pt-8">
+        <View className="absolute inset-x-0 bottom-0 bg-black/75 p-3 pt-8">
           <Text numberOfLines={2} className="text-xs font-bold leading-tight text-white">
             {clip.title}
           </Text>
@@ -71,7 +71,7 @@ export function ClipCard({ clip }: ClipCardProps) {
               {clip.owner?.name || "Player"}
             </Text>
             {clip.viewsCount ? (
-              <Text className="text-[10px] text-[#bcdf21]">
+              <Text className="text-[10px] text-emerald-400">
                 {clip.viewsCount >= 1000 ? `${(clip.viewsCount / 1000).toFixed(1)}k` : clip.viewsCount}
               </Text>
             ) : null}

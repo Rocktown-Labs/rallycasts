@@ -26,7 +26,7 @@ function SocialFeedCard({ post }: { post: PostData }) {
           />
         ) : (
           <View className="size-11 items-center justify-center rounded-full bg-[#005c23]/25">
-            <Text className="text-sm font-bold text-[#005c23] dark:text-[#bcdf21]">
+            <Text className="text-sm font-bold text-[#005c23] dark:text-emerald-400">
               {initial}
             </Text>
           </View>
@@ -58,7 +58,7 @@ function SocialFeedCard({ post }: { post: PostData }) {
         }}
         className="mt-6 flex-row items-center gap-2 self-start rounded-full border border-border/60 bg-surface px-4 py-2.5 active:opacity-80"
       >
-        <Ionicons name="chatbubble-outline" size={15} color="#bcdf21" />
+        <Ionicons name="chatbubble-outline" size={15} color="#10b981" />
         <Text className="text-xs font-semibold text-foreground">Comments</Text>
       </Pressable>
     </View>

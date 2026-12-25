@@ -90,7 +90,7 @@ export default function YouScreen() {
             <View className="mb-4 rounded-3xl border border-border/60 bg-surface p-5 shadow-xs">
               <View className="flex-row items-center gap-4">
                 <View className="size-16 items-center justify-center rounded-full bg-[#005c23] shadow-xs">
-                  <Text className="text-2xl font-black text-[#bcdf21]">
+                  <Text className="text-2xl font-black text-emerald-400">
                     {userInitial}
                   </Text>
                 </View>
@@ -100,8 +100,8 @@ export default function YouScreen() {
                     <Text className="text-xl font-bold text-foreground">
                       {userName}
                     </Text>
-                    <View className="rounded-md border border-[#bcdf21]/30 bg-[#bcdf21]/15 px-2 py-0.5">
-                      <Text className="text-[10px] font-bold text-[#005c23] dark:text-[#bcdf21]">
+                    <View className="rounded-md border border-[#005c23]/30 bg-[#005c23]/15 px-2 py-0.5">
+                      <Text className="text-[10px] font-bold text-[#005c23] dark:text-emerald-400">
                         {profile?.skillLevel || "4.5 Tournament"}
                       </Text>
                     </View>
@@ -147,7 +147,7 @@ export default function YouScreen() {
                 <Ionicons
                   name="tennisball"
                   size={16}
-                  color={mode === "player" ? "#bcdf21" : "#888"}
+                  color={mode === "player" ? "#10b981" : "#888"}
                 />
                 <Text
                   className={`text-xs font-bold ${
@@ -172,7 +172,7 @@ export default function YouScreen() {
                 <Ionicons
                   name="trophy"
                   size={16}
-                  color={mode === "organizer" ? "#bcdf21" : "#888"}
+                  color={mode === "organizer" ? "#10b981" : "#888"}
                 />
                 <Text
                   className={`text-xs font-bold ${
@@ -198,14 +198,14 @@ export default function YouScreen() {
                     <Text className="mt-1 text-2xl font-black text-foreground">
                       48
                     </Text>
-                    <Text className="mt-0.5 text-[10px] font-medium text-[#bcdf21]">
+                    <Text className="mt-0.5 text-[10px] font-medium text-emerald-400">
                       recorded
                     </Text>
                   </View>
 
                   <View className="flex-1 rounded-2xl border border-border/50 bg-surface p-3.5">
                     <Text className="text-xs text-muted">Win Rate</Text>
-                    <Text className="mt-1 text-2xl font-black text-[#005c23] dark:text-[#bcdf21]">
+                    <Text className="mt-1 text-2xl font-black text-[#005c23] dark:text-emerald-400">
                       72%
                     </Text>
                     <Text className="mt-0.5 text-[10px] font-medium text-muted">
@@ -232,9 +232,9 @@ export default function YouScreen() {
                 <View className="mb-6 flex-row flex-wrap gap-2.5">
                   <Pressable
                     onPress={() => navigateTo("/casters")}
-                    className="flex-1 min-w-[140px] flex-row items-center gap-2.5 rounded-2xl border border-[#bcdf21]/40 bg-[#005c23]/15 p-3.5 active:opacity-80"
+                    className="flex-1 min-w-[140px] flex-row items-center gap-2.5 rounded-2xl border border-[#005c23]/40 bg-[#005c23]/15 p-3.5 active:opacity-80"
                   >
-                    <Ionicons name="videocam" size={20} color="#bcdf21" />
+                    <Ionicons name="videocam" size={20} color="#10b981" />
                     <View>
                       <Text className="text-xs font-bold text-foreground">
                         Book Caster
@@ -287,7 +287,7 @@ export default function YouScreen() {
                     </Text>
                   </View>
                   <Pressable onPress={() => navigateTo("/events")}>
-                    <Text className="text-xs font-bold text-[#005c23] dark:text-[#bcdf21]">
+                    <Text className="text-xs font-bold text-[#005c23] dark:text-emerald-400">
                       Browse All
                     </Text>
                   </Pressable>
@@ -324,7 +324,7 @@ export default function YouScreen() {
                 >
                   <View className="flex-row items-center gap-3">
                     <View className="size-9 items-center justify-center rounded-xl bg-[#005c23]/15">
-                      <Ionicons name="person" size={18} color="#bcdf21" />
+                      <Ionicons name="person" size={18} color="#10b981" />
                     </View>
                     <View>
                       <Text className="text-sm font-bold text-foreground">
@@ -343,9 +343,9 @@ export default function YouScreen() {
                 {/* Organizer Hub View */}
                 {/* Club / Director Banner */}
                 <View className="mb-5 overflow-hidden rounded-3xl bg-[#005c23] p-5 shadow-xs">
-                  <View className="flex-row items-center gap-1.5 self-start rounded-full bg-[#bcdf21]/20 px-2.5 py-1">
-                    <Ionicons name="shield-checkmark" size={13} color="#bcdf21" />
-                    <Text className="text-[11px] font-bold text-[#bcdf21]">
+                  <View className="flex-row items-center gap-1.5 self-start rounded-full bg-[#005c23]/20 px-2.5 py-1">
+                    <Ionicons name="shield-checkmark" size={13} color="#10b981" />
+                    <Text className="text-[11px] font-bold text-emerald-400">
                       Tournament Host & Club Director
                     </Text>
                   </View>
@@ -386,7 +386,7 @@ export default function YouScreen() {
 
                   <View className="flex-1 min-w-[140px] rounded-2xl border border-border/50 bg-surface p-3.5">
                     <Text className="text-xs text-muted">Entry Fees</Text>
-                    <Text className="mt-1 text-2xl font-black text-[#005c23] dark:text-[#bcdf21]">
+                    <Text className="mt-1 text-2xl font-black text-[#005c23] dark:text-emerald-400">
                       ${(analytics.totalRevenueCents / 100).toLocaleString()}
                     </Text>
                     <Text className="mt-0.5 text-[10px] text-muted">collected</Text>
@@ -411,9 +411,9 @@ export default function YouScreen() {
                 <View className="mb-6 flex-row flex-wrap gap-2.5">
                   <Pressable
                     onPress={() => openOrganizerTool("/u/organizer/tournaments/new")}
-                    className="flex-1 min-w-[140px] flex-row items-center gap-2.5 rounded-2xl border border-[#bcdf21]/40 bg-[#005c23]/15 p-3.5 active:opacity-80"
+                    className="flex-1 min-w-[140px] flex-row items-center gap-2.5 rounded-2xl border border-[#005c23]/40 bg-[#005c23]/15 p-3.5 active:opacity-80"
                   >
-                    <Ionicons name="add-circle" size={20} color="#bcdf21" />
+                    <Ionicons name="add-circle" size={20} color="#10b981" />
                     <View>
                       <Text className="text-xs font-bold text-foreground">
                         Host Tournament
@@ -475,7 +475,7 @@ export default function YouScreen() {
                     </Text>
                   </View>
                   <Pressable onPress={() => openOrganizerTool("/u/organizer/tournaments/new")}>
-                    <Text className="text-xs font-bold text-[#005c23] dark:text-[#bcdf21]">
+                    <Text className="text-xs font-bold text-[#005c23] dark:text-emerald-400">
                       + New
                     </Text>
                   </Pressable>
@@ -520,7 +520,7 @@ export default function YouScreen() {
                         onPress={() => openOrganizerTool("/u/organizer/organizations")}
                         className="rounded-xl bg-[#005c23]/10 px-3 py-1.5 active:opacity-80"
                       >
-                        <Text className="text-xs font-bold text-[#005c23] dark:text-[#bcdf21]">
+                        <Text className="text-xs font-bold text-[#005c23] dark:text-emerald-400">
                           Manage
                         </Text>
                       </Pressable>
@@ -608,7 +608,7 @@ export default function YouScreen() {
           <View className="p-4">
             <View className="mb-6 items-center">
               <View className="size-16 items-center justify-center rounded-full bg-[#005c23] shadow-md">
-                <Ionicons name="tennisball" size={32} color="#bcdf21" />
+                <Ionicons name="tennisball" size={32} color="#10b981" />
               </View>
               <Text className="mt-3 text-2xl font-black text-foreground">
                 Join RallyCasts
@@ -621,9 +621,9 @@ export default function YouScreen() {
             <Pressable
               accessibilityRole="button"
               onPress={() => navigateTo("/sign-in")}
-              className="items-center justify-center rounded-xl bg-[#005c23] py-3.5 active:opacity-80 dark:bg-[#bcdf21]"
+              className="items-center justify-center rounded-xl bg-[#005c23] py-3.5 active:opacity-80 "
             >
-              <Text className="text-sm font-bold text-white dark:text-black">
+              <Text className="text-sm font-bold text-white">
                 Sign in
               </Text>
             </Pressable>

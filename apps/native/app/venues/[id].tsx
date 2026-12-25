@@ -81,15 +81,15 @@ export default function VenueDetailScreen() {
               contentFit="cover"
             />
           ) : (
-            <View className="size-full items-center justify-center bg-gradient-to-r from-emerald-950 to-slate-900">
-              <Ionicons name="tennisball" size={40} color="#bcdf21" />
+            <View className="size-full items-center justify-center bg-surface-secondary">
+              <Ionicons name="tennisball" size={40} color="#10b981" />
             </View>
           )}
 
           {venue.isHomeCourt ? (
-            <View className="absolute top-3 left-3 flex-row items-center gap-1 rounded-full border border-[#bcdf21]/50 bg-black/80 px-2.5 py-1">
-              <Ionicons name="star" size={12} color="#bcdf21" />
-              <Text className="text-[11px] font-bold text-[#bcdf21]">Home Court</Text>
+            <View className="absolute top-3 left-3 flex-row items-center gap-1 rounded-full border border-[#005c23]/50 bg-black/80 px-2.5 py-1">
+              <Ionicons name="star" size={12} color="#10b981" />
+              <Text className="text-[11px] font-bold text-emerald-400">Home Court</Text>
             </View>
           ) : null}
         </View>
@@ -110,12 +110,12 @@ export default function VenueDetailScreen() {
           <View className="my-5 rounded-2xl border border-border/60 bg-surface p-4">
             <View className="flex-row items-center justify-between">
               <View className="flex-row items-center gap-1.5">
-                <Ionicons name="flame" size={18} color="#bcdf21" />
+                <Ionicons name="flame" size={18} color="#10b981" />
                 <Text className="text-sm font-bold text-foreground">
                   Court Heat Score: {venue.heatScore == null ? "Unavailable" : `${heatScore}%`}
                 </Text>
               </View>
-              <Text className="text-xs font-semibold text-[#005c23] dark:text-[#bcdf21]">
+              <Text className="text-xs font-semibold text-[#005c23] dark:text-emerald-400">
                 {venue.activePlayers == null ? "Activity unavailable" : `${venue.activePlayers} Playing Now`}
               </Text>
             </View>
@@ -123,7 +123,7 @@ export default function VenueDetailScreen() {
             <View className="mt-3 h-2 w-full overflow-hidden rounded-full bg-surface-secondary">
               <View
                 style={{ width: heatWidthPercent as `${number}%` }}
-                className="h-full rounded-full bg-[#bcdf21]"
+                className="h-full rounded-full bg-emerald-500"
               />
             </View>
 
@@ -152,7 +152,7 @@ export default function VenueDetailScreen() {
 
             <View className="flex-1 rounded-2xl border border-border/50 bg-surface p-3.5">
               <Text className="text-xs text-muted">Rating</Text>
-              <Text className="mt-1 text-xl font-bold text-[#005c23] dark:text-[#bcdf21]">
+              <Text className="mt-1 text-xl font-bold text-[#005c23] dark:text-emerald-400">
                 {venue.rating == null ? "Unrated" : `${venue.rating}★`}
               </Text>
               <Text className="mt-0.5 text-[10px] text-muted">reviews</Text>
