@@ -17,8 +17,10 @@ export const D1_SAFE_BIND_LIMIT = 90;
 export const LEAGUE_SESSION_INSERT_CHUNK = 4;
 // 14 cols → 70
 export const LEAGUE_CHECK_IN_INSERT_CHUNK = 5;
-// 25 cols → 75 (4 × 25 = 100 would hit the hard limit)
-export const SESSION_MATCHUP_INSERT_CHUNK = 3;
+// 36 cols → 72 (3 × 36 = 108 would hit the hard limit)
+export const SESSION_MATCHUP_INSERT_CHUNK = 2;
+// 18 cols → 90
+export const LEAGUE_PAYMENT_INSERT_CHUNK = 5;
 // 9 cols → 72
 export const SESSION_MATCHUP_PLAYER_INSERT_CHUNK = 8;
 // 25 cols → 75

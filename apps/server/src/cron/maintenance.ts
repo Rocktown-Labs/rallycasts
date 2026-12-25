@@ -11,7 +11,9 @@ import { checkPushReceipts } from "../lib/push";
 
 export interface MaintenanceEnv {
   DB: D1Database;
+  EMAIL?: SendEmail;
   EXPO_ACCESS_TOKEN?: string;
+  USER_NOTIFICATIONS?: DurableObjectNamespace;
 }
 
 /** Archive published events this long after they end. */

@@ -23,6 +23,34 @@ const signUp = async () => {
   return response.headers.get("set-cookie") ?? "";
 };
 
+const getProfile = async (cookie: string) => {
+  const response = await app.request(
+    "/api/v1/profile/me",
+    { headers: { Cookie: cookie } },
+    env
+  );
+  expect(response.status).toBe(200);
+  return (await response.json()) as {
+    profile: { emailNotificationsEnabled: boolean };
+  };
+};
+
+const patchProfile = async (cookie: string, body: unknown) => {
+  const response = await app.request(
+    "/api/v1/profile/me",
+    {
+      body: JSON.stringify(body),
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      method: "PATCH",
+    },
+    env
+  );
+  expect(response.status).toBe(200);
+  return (await response.json()) as {
+    profile: { emailNotificationsEnabled: boolean };
+  };
+};
+
 describe("profile authorization", () => {
   it("does not allow users to grant themselves privileged profile fields", async () => {
     const cookie = await signUp();
@@ -133,5 +161,45 @@ describe("profile authorization", () => {
       source: string;
     };
     expect(freshData.available).toBe(true);
+  });
+});
+
+describe("profile email notification preference", () => {
+  it("defaults email notifications to enabled", async () => {
+    const cookie = await signUp();
+    const { profile } = await getProfile(cookie);
+    expect(profile.emailNotificationsEnabled).toBe(true);
+  });
+
+  it("persists opting out and back in", async () => {
+    const cookie = await signUp();
+
+    const optedOut = await patchProfile(cookie, {
+      emailNotificationsEnabled: false,
+    });
+    expect(optedOut.profile.emailNotificationsEnabled).toBe(false);
+    const afterOptOut = await getProfile(cookie);
+    expect(afterOptOut.profile.emailNotificationsEnabled).toBe(false);
+
+    const optedIn = await patchProfile(cookie, {
+      emailNotificationsEnabled: true,
+    });
+    expect(optedIn.profile.emailNotificationsEnabled).toBe(true);
+    const afterOptIn = await getProfile(cookie);
+    expect(afterOptIn.profile.emailNotificationsEnabled).toBe(true);
+  });
+
+  it("rejects non-boolean email notification values", async () => {
+    const cookie = await signUp();
+    const response = await app.request(
+      "/api/v1/profile/me",
+      {
+        body: JSON.stringify({ emailNotificationsEnabled: "nope" }),
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        method: "PATCH",
+      },
+      env
+    );
+    expect(response.status).toBe(400);
   });
 });

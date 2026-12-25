@@ -24,6 +24,7 @@ import {
   SESSION_FORMATS,
 } from "../../lib/league/presets";
 import type { LeagueDefaults } from "../../lib/league/presets";
+import { isValidIanaTimeZone } from "../../lib/league/time-zone";
 import { LEAGUE_CONTAINERS, MATCHUP_TYPES } from "../../lib/league/types";
 import type { SessionFormat, StandingSortKey } from "../../lib/league/types";
 import type { AppEnv } from "../../lib/types";
@@ -51,6 +52,14 @@ const sessionFormatSchema = z.enum(
   SESSION_FORMATS as [SessionFormat, ...SessionFormat[]]
 );
 const matchupTypeSchema = z.enum(MATCHUP_TYPES);
+const timeZoneSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(100)
+  .refine((value) => isValidIanaTimeZone(value), {
+    message: "Invalid IANA time zone",
+  });
 
 const createLeagueSchema = z.object({
   bestOf: z.union([z.literal(1), z.literal(3), z.literal(5)]).optional(),
@@ -93,6 +102,7 @@ const createLeagueSchema = z.object({
     .string()
     .regex(/^\d{2}:\d{2}$/u)
     .optional(),
+  timeZone: timeZoneSchema.optional(),
   venueId: z.string().min(1).optional(),
   visibility: z.enum(["public", "private", "hidden"]).default("public"),
   winBy: z.union([z.literal(1), z.literal(2)]).optional(),
@@ -139,6 +149,7 @@ const updateLeagueSchema = z.object({
     .regex(/^\d{2}:\d{2}$/u)
     .nullable()
     .optional(),
+  timeZone: timeZoneSchema.nullable().optional(),
   venueId: z.string().min(1).nullable().optional(),
   visibility: z.enum(["public", "private", "hidden"]).optional(),
   winBy: z.union([z.literal(1), z.literal(2)]).optional(),
@@ -323,6 +334,7 @@ const PATCH_SCALAR_FIELDS = [
   "skillMax",
   "skillMin",
   "startTime",
+  "timeZone",
   "venueId",
   "visibility",
   "winBy",
@@ -431,6 +443,7 @@ const buildCreateValues = (args: {
     startTime: data.startTime ?? null,
     startTrigger: "on_full",
     status: "recruiting",
+    timeZone: data.timeZone ?? null,
     updatedAt: now,
     updatedByUserId: authUserId,
     venueId: data.venueId ?? null,

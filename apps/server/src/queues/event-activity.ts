@@ -11,6 +11,7 @@ export { EventCoordinator } from "../durable-objects/event-coordinator";
 
 export interface Env {
   DB: D1Database;
+  EMAIL?: SendEmail;
   EVENT_ACTIVITY_QUEUE?: Queue<EventActivityMessage>;
   EXPO_ACCESS_TOKEN?: string;
   RESEND_API_KEY?: string;

@@ -3,6 +3,7 @@ import {
   leagueCheckIn,
   leagueLadderStepHistory,
   leagueMatchup,
+  leaguePayment,
   leagueSession,
   leagueSessionMatchup,
   leagueSessionMatchupPlayer,
@@ -19,6 +20,7 @@ import {
   insertChunked,
   LADDER_HISTORY_INSERT_CHUNK,
   LEAGUE_CHECK_IN_INSERT_CHUNK,
+  LEAGUE_PAYMENT_INSERT_CHUNK,
   LEAGUE_SESSION_INSERT_CHUNK,
   LEAGUE_STANDING_INSERT_CHUNK,
   LEGACY_LEAGUE_MATCHUP_INSERT_CHUNK,
@@ -52,6 +54,12 @@ const chunkBudgets: {
     columns: columnCount(leagueSessionMatchup),
     constant: "SESSION_MATCHUP_INSERT_CHUNK",
     table: leagueSessionMatchup,
+  },
+  {
+    chunkSize: LEAGUE_PAYMENT_INSERT_CHUNK,
+    columns: columnCount(leaguePayment),
+    constant: "LEAGUE_PAYMENT_INSERT_CHUNK",
+    table: leaguePayment,
   },
   {
     chunkSize: SESSION_MATCHUP_PLAYER_INSERT_CHUNK,
@@ -110,10 +118,11 @@ describe("D1 chunk budgets", () => {
       EVENT_REGISTRATION_INSERT_CHUNK: 11,
       LADDER_HISTORY_INSERT_CHUNK: 11,
       LEAGUE_CHECK_IN_INSERT_CHUNK: 14,
+      LEAGUE_PAYMENT_INSERT_CHUNK: 18,
       LEAGUE_SESSION_INSERT_CHUNK: 21,
       LEAGUE_STANDING_INSERT_CHUNK: 25,
       LEGACY_LEAGUE_MATCHUP_INSERT_CHUNK: 12,
-      SESSION_MATCHUP_INSERT_CHUNK: 25,
+      SESSION_MATCHUP_INSERT_CHUNK: 36,
       SESSION_MATCHUP_PLAYER_INSERT_CHUNK: 9,
     });
   });

@@ -89,6 +89,7 @@ export interface ServerEnv {
   CORS_ORIGIN: string;
   DB: D1Database;
   E2E_SEED_TOKEN: string;
+  EMAIL: SendEmail;
   EVENT_ACTIVITY_QUEUE: Queue;
   EVENT_COORDINATOR: DurableObjectNamespace;
   EXPO_ACCESS_TOKEN: string;
@@ -207,6 +208,10 @@ export default Alchemy.Stack(
       name: physicalName("rallycasts-ads-events", isProd, stage),
     });
 
+    // Worker-only send_email binding on the onboarded mail.rallycasts.com
+    // subdomain; no cloud-side resource is provisioned.
+    const emailBinding = yield* Cloudflare.Email.SendEmail("EMAIL");
+
     const serverWorker = yield* Cloudflare.Worker("rallycasts-server", {
       ...workerDefaults,
       dev: {
@@ -225,6 +230,7 @@ export default Alchemy.Stack(
         CORS_ORIGIN: corsOrigin,
         DB: db,
         ...(isProd ? {} : secretBinding("E2E_SEED_TOKEN")),
+        EMAIL: emailBinding,
         EVENT_ACTIVITY_QUEUE: eventActivityQueue,
         ...secretBinding("EXPO_ACCESS_TOKEN"),
         GEOFENCE_EVENTS: geofenceQueue,
@@ -315,6 +321,7 @@ export default Alchemy.Stack(
         ...workerDefaults,
         env: {
           DB: db,
+          EMAIL: emailBinding,
           EVENT_ACTIVITY_QUEUE: eventActivityQueue,
           EVENT_COORDINATOR: Cloudflare.DurableObject("event-coordinator", {
             className: "EventCoordinator",
@@ -333,14 +340,20 @@ export default Alchemy.Stack(
       }
     );
 
-    // Hourly maintenance: archives stale published events and purges demo
-    // data once its host event is no longer published. DB-only bindings.
+    // Hourly maintenance: archives stale published events, purges demo data
+    // once its host event is no longer published, and will drive autonomous
+    // league reminders/advancement.
     yield* Cloudflare.Worker("rallycasts-maintenance", {
       ...workerDefaults,
       crons: ["0 * * * *"],
       env: {
         DB: db,
+        EMAIL: emailBinding,
         ...secretBinding("EXPO_ACCESS_TOKEN"),
+        USER_NOTIFICATIONS: Cloudflare.DurableObject("user-notifications", {
+          className: "UserNotifications",
+          scriptName: physicalName("rallycasts-server", isProd, stage),
+        }),
       },
       main: "../../apps/server/src/cron/maintenance.ts",
       name: physicalName("rallycasts-maintenance", isProd, stage),

@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { relations, sql } from "drizzle-orm";
 import {
   index,
   integer,
@@ -10,7 +10,7 @@ import {
 
 import { user } from "./auth";
 // oxlint-disable-next-line import/no-cycle -- cross-schema FKs are lazy Drizzle callbacks
-import { event, organization, venue, video } from "./domain";
+import { castingJob, event, organization, venue, video } from "./domain";
 
 const timestamp = (name: string) =>
   integer(name, { mode: "timestamp_ms" })
@@ -117,6 +117,11 @@ export const league = sqliteTable(
       .notNull(),
     maxUnits: integer("max_units").notNull(),
     name: text("name").notNull(),
+    operationMode: text("operation_mode", {
+      enum: ["staffed", "autonomous"],
+    })
+      .default("staffed")
+      .notNull(),
     organizationId: text("organization_id").references(() => organization.id, {
       onDelete: "set null",
     }),
@@ -172,6 +177,7 @@ export const league = sqliteTable(
     })
       .default("recruiting")
       .notNull(),
+    timeZone: text("time_zone"),
     updatedAt: timestamp("updated_at"),
     updatedByUserId: text("updated_by_user_id").references(() => user.id, {
       onDelete: "set null",
@@ -188,6 +194,7 @@ export const league = sqliteTable(
   (table) => [
     index("league_host_status_idx").on(table.hostUserId, table.status),
     index("league_program_status_idx").on(table.programId, table.status),
+    index("league_operation_status_idx").on(table.operationMode, table.status),
     uniqueIndex("league_join_code_idx").on(table.joinCode),
     index("league_organization_status_idx").on(
       table.organizationId,
@@ -402,12 +409,20 @@ export const leagueSessionMatchup = sqliteTable(
   "league_session_matchup",
   {
     bestOf: integer("best_of").default(1).notNull(),
+    castingJobId: text("casting_job_id").references(() => castingJob.id, {
+      onDelete: "set null",
+    }),
     completedAt: nullableTimestamp("completed_at"),
     courtLabel: text("court_label"),
     createdAt: timestamp("created_at"),
+    disputeReason: text("dispute_reason"),
+    disputedByUserId: text("disputed_by_user_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
     divisionId: text("division_id").references(() => leagueDivision.id, {
       onDelete: "set null",
     }),
+    dueAt: nullableTimestamp("due_at"),
     gamesJson: text("games_json"),
     id: text("id").primaryKey(),
     leagueId: text("league_id")
@@ -418,7 +433,17 @@ export const leagueSessionMatchup = sqliteTable(
       .notNull(),
     pointTarget: integer("point_target").default(11).notNull(),
     poolLabel: text("pool_label"),
+    reminderSentAt: nullableTimestamp("reminder_sent_at"),
+    reminderStage: integer("reminder_stage").default(0).notNull(),
+    reportedAt: nullableTimestamp("reported_at"),
+    reportedByUserId: text("reported_by_user_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
     roundNumber: integer("round_number").notNull(),
+    scheduledByUserId: text("scheduled_by_user_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    scheduledFor: nullableTimestamp("scheduled_for"),
     scoredByUserId: text("scored_by_user_id").references(() => user.id, {
       onDelete: "set null",
     }),
@@ -437,11 +462,21 @@ export const leagueSessionMatchup = sqliteTable(
     }),
     startedAt: nullableTimestamp("started_at"),
     status: text("status", {
-      enum: ["scheduled", "in_progress", "completed", "forfeit", "void"],
+      enum: [
+        "scheduled",
+        "in_progress",
+        "completed",
+        "forfeit",
+        "disputed",
+        "void",
+      ],
     })
       .default("scheduled")
       .notNull(),
     updatedAt: timestamp("updated_at"),
+    videoAssetId: text("video_asset_id").references(() => video.id, {
+      onDelete: "set null",
+    }),
     winBy: integer("win_by").default(2).notNull(),
     winnerSide: text("winner_side", { enum: ["a", "b"] }),
   },
@@ -458,6 +493,10 @@ export const leagueSessionMatchup = sqliteTable(
     index("league_session_matchup_division_idx").on(
       table.divisionId,
       table.sessionId
+    ),
+    index("league_session_matchup_due_status_idx").on(
+      table.dueAt,
+      table.status
     ),
   ]
 );
@@ -653,6 +692,68 @@ export const leagueMatchupSubgame = sqliteTable(
   },
   (table) => [index("league_matchup_subgame_matchup_idx").on(table.matchupId)]
 );
+
+export const leaguePayment = sqliteTable(
+  "league_payment",
+  {
+    amountCents: integer("amount_cents").notNull(),
+    applicationFeeCents: integer("application_fee_cents").default(0).notNull(),
+    createdAt: timestamp("created_at"),
+    currency: text("currency").default("usd").notNull(),
+    expiresAt: nullableTimestamp("expires_at"),
+    id: text("id").primaryKey(),
+    leagueId: text("league_id")
+      .notNull()
+      .references(() => league.id, { onDelete: "cascade" }),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    paidAt: nullableTimestamp("paid_at"),
+    refundedAt: nullableTimestamp("refunded_at"),
+    rosterMemberId: text("roster_member_id")
+      .notNull()
+      .references(() => leagueRosterMember.id, { onDelete: "cascade" }),
+    status: text("status", {
+      enum: ["pending", "succeeded", "failed", "refunded", "expired"],
+    })
+      .default("pending")
+      .notNull(),
+    stripeCheckoutSessionId: text("stripe_checkout_session_id"),
+    stripePaymentIntentId: text("stripe_payment_intent_id"),
+    stripeRefundId: text("stripe_refund_id"),
+    stripeTransferId: text("stripe_transfer_id"),
+    updatedAt: timestamp("updated_at").$onUpdate(() => new Date()),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    uniqueIndex("league_payment_checkout_session_idx").on(
+      table.stripeCheckoutSessionId
+    ),
+    uniqueIndex("league_payment_roster_member_idx").on(table.rosterMemberId),
+    index("league_payment_league_status_idx").on(table.leagueId, table.status),
+  ]
+);
+
+export const leaguePaymentRelations = relations(leaguePayment, ({ one }) => ({
+  league: one(league, {
+    fields: [leaguePayment.leagueId],
+    references: [league.id],
+  }),
+  organization: one(organization, {
+    fields: [leaguePayment.organizationId],
+    references: [organization.id],
+  }),
+  rosterMember: one(leagueRosterMember, {
+    fields: [leaguePayment.rosterMemberId],
+    references: [leagueRosterMember.id],
+  }),
+  user: one(user, {
+    fields: [leaguePayment.userId],
+    references: [user.id],
+  }),
+}));
 
 export const leaguePost = sqliteTable(
   "league_post",
