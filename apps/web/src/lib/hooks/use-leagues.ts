@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { InferRequestType } from "hono/client";
 
 import { apiClient } from "@/lib/api-client";
 
@@ -11,60 +12,178 @@ export type LeagueSessionFormat =
   | "pool_play"
   | "up_down_ladder";
 export type LeagueVisibility = "public" | "private" | "hidden";
+export type LeagueMatchupType = "doubles" | "singles" | "team";
+export type LeagueStatus =
+  | "recruiting"
+  | "drafting"
+  | "active"
+  | "playoffs"
+  | "completed"
+  | "cancelled";
 
-export interface CreateLeagueInput {
-  containerType: LeagueContainer;
-  courtLabels?: string[];
-  description?: string;
-  divisionLabel?: string;
-  entryFeeCents?: number;
-  locationLabel: string;
-  maxUnits?: number;
-  name: string;
-  organizationId: string;
-  seasonWeeks?: number;
-  sessionFormat: LeagueSessionFormat;
-  visibility?: LeagueVisibility;
+export type CreateLeagueInput = InferRequestType<
+  typeof apiClient.api.v1.leagues.$post
+>["json"] & { organizationId: string };
+
+export type UpdateLeagueInput = InferRequestType<
+  (typeof apiClient.api.v1.leagues)[":id"]["$patch"]
+>["json"];
+
+export interface PublicLeagueFilters {
+  containerType?: LeagueContainer;
+  organizationId?: string;
+  q?: string;
+  sessionFormat?: LeagueSessionFormat;
+  state?: string;
 }
 
-export interface UpdateLeagueInput {
-  courtLabels?: string[];
-  description?: string | null;
-  divisionLabel?: string | null;
-  entryFeeCents?: number;
-  locationLabel?: string;
-  maxUnits?: number;
-  name?: string;
-  seasonWeeks?: number;
-  visibility?: LeagueVisibility;
+export interface JoinLeagueInput {
+  divisionId?: string;
+  partnerUsername?: string;
 }
+
+/** Query keys from spec §7.8; every key nests under `leagues`. */
+export const leagueKeys = {
+  all: ["leagues"] as const,
+  detail: (id: string) => [...leagueKeys.all, id] as const,
+  list: (filters: PublicLeagueFilters) =>
+    [...leagueKeys.lists(), filters] as const,
+  lists: () => [...leagueKeys.all, "list"] as const,
+  mine: () => [...leagueKeys.all, "mine"] as const,
+  publicDetail: (id: string, code?: string) =>
+    [...leagueKeys.all, "public", id, code ?? null] as const,
+};
+
+/**
+ * League errors keep the server's machine `code` (LEAGUE_NOT_FOUND,
+ * CAPACITY_REACHED, …) so screens can show a specific state instead of a
+ * generic toast.
+ */
+export class LeagueApiError extends Error {
+  readonly code: string | null;
+  readonly status: number;
+
+  constructor(message: string, status: number, code: string | null) {
+    super(message);
+    this.name = "LeagueApiError";
+    this.code = code;
+    this.status = status;
+  }
+}
+
+interface LeagueResponseLike {
+  json: () => Promise<unknown>;
+  ok: boolean;
+  status: number;
+  statusText: string;
+}
+
+export const toLeagueApiError = async (response: LeagueResponseLike) => {
+  const body = (await response.json().catch(() => null)) as {
+    code?: unknown;
+    message?: unknown;
+  } | null;
+  const message =
+    typeof body?.message === "string" && body.message
+      ? body.message
+      : response.statusText || `Request failed (${response.status})`;
+  const code = typeof body?.code === "string" ? body.code : null;
+  return new LeagueApiError(message, response.status, code);
+};
+
+const readLeagueJson = async <R extends LeagueResponseLike>(
+  request: Promise<R>
+) => {
+  const response = await request;
+  if (!response.ok) {
+    throw await toLeagueApiError(response);
+  }
+  return readApiJson(Promise.resolve(response));
+};
 
 export const useMyLeagues = () =>
   useQuery({
-    queryFn: () => readApiJson(apiClient.api.v1.leagues.mine.$get()),
-    queryKey: ["leagues", "mine"],
+    queryFn: () => readLeagueJson(apiClient.api.v1.leagues.mine.$get()),
+    queryKey: leagueKeys.mine(),
   });
 
 export const useLeague = (id: string) =>
   useQuery({
     enabled: id.length > 0,
     queryFn: () =>
-      readApiJson(
+      readLeagueJson(
         apiClient.api.v1.leagues[":id"].$get({
           param: { id },
         })
       ),
-    queryKey: ["leagues", id],
+    queryKey: leagueKeys.detail(id),
   });
+
+export const usePublicLeagues = (filters: PublicLeagueFilters = {}) =>
+  useQuery({
+    queryFn: () =>
+      readLeagueJson(apiClient.api.v1.leagues.$get({ query: { ...filters } })),
+    queryKey: leagueKeys.list(filters),
+  });
+
+export const usePublicLeague = (id: string, code?: string) =>
+  useQuery({
+    enabled: id.length > 0,
+    queryFn: () => {
+      // The public detail route reads `?code=` without a validator, so the
+      // RPC type has no query slot; pass it through a non-literal args object.
+      const args = code
+        ? { param: { id }, query: { code } }
+        : { param: { id } };
+      return readLeagueJson(apiClient.api.v1.leagues.public[":id"].$get(args));
+    },
+    queryKey: leagueKeys.publicDetail(id, code),
+    retry: (failureCount, error) =>
+      !(error instanceof LeagueApiError && error.status < 500) &&
+      failureCount < 2,
+  });
+
+export const useJoinLeague = (code: string | null | undefined) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: JoinLeagueInput) => {
+      if (!code) {
+        return Promise.reject(
+          new LeagueApiError(
+            "This league isn't open for joining.",
+            409,
+            "LEAGUE_LOCKED"
+          )
+        );
+      }
+      const json: JoinLeagueInput = {};
+      if (input.divisionId) {
+        json.divisionId = input.divisionId;
+      }
+      const partner = input.partnerUsername?.trim().replace(/^@/u, "");
+      if (partner) {
+        json.partnerUsername = partner;
+      }
+      // The join route parses its body leniently (no zod validator), so the
+      // RPC type has no json slot; pass it through a non-literal args object.
+      const args = { json, param: { code } };
+      return readLeagueJson(apiClient.api.v1.leagues.join[":code"].$post(args));
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: leagueKeys.all });
+    },
+  });
+};
 
 export const useCreateLeague = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: (json: CreateLeagueInput) =>
-      readApiJson(apiClient.api.v1.leagues.$post({ json })),
+      readLeagueJson(apiClient.api.v1.leagues.$post({ json })),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["leagues"] });
+      queryClient.invalidateQueries({ queryKey: leagueKeys.all });
     },
   });
 };
@@ -74,39 +193,53 @@ export const useUpdateLeague = (id: string) => {
 
   return useMutation({
     mutationFn: (json: UpdateLeagueInput) =>
-      readApiJson(
+      readLeagueJson(
         apiClient.api.v1.leagues[":id"].$patch({
           json,
           param: { id },
         })
       ),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["leagues"] });
-      queryClient.invalidateQueries({ queryKey: ["leagues", id] });
+      queryClient.invalidateQueries({ queryKey: leagueKeys.all });
     },
   });
 };
 
-export const useLeagueMatchups = (id: string) =>
-  useQuery({
-    enabled: id.length > 0,
-    queryFn: () =>
-      readApiJson(
-        apiClient.api.v1.leagues[":id"].matchups.$get({
-          param: { id },
-        })
+export const useCancelLeague = (id: string) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: () =>
+      readLeagueJson(
+        apiClient.api.v1.leagues[":id"].cancel.$post({ param: { id } })
       ),
-    queryKey: ["leagues", id, "matchups"],
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: leagueKeys.all });
+    },
   });
+};
 
 export const useLeagueStandings = (id: string) =>
   useQuery({
     enabled: id.length > 0,
     queryFn: () =>
-      readApiJson(
+      readLeagueJson(
         apiClient.api.v1.leagues[":id"].standings.$get({
           param: { id },
         })
       ),
-    queryKey: ["leagues", id, "standings"],
+    queryKey: [...leagueKeys.detail(id), "standings"],
   });
+
+export type MyLeague = NonNullable<
+  ReturnType<typeof useMyLeagues>["data"]
+>["leagues"][number];
+export type PublicLeagueSummary = NonNullable<
+  ReturnType<typeof usePublicLeagues>["data"]
+>["leagues"][number];
+export type PublicLeagueDetail = NonNullable<
+  ReturnType<typeof usePublicLeague>["data"]
+>;
+export type ManagedLeagueDetail = NonNullable<
+  ReturnType<typeof useLeague>["data"]
+>;

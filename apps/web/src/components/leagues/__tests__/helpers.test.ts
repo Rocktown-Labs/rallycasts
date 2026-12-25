@@ -1,0 +1,144 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  dollarsToCents,
+  formatEntryFee,
+  formatLeagueCapacity,
+  formatLeagueRhythm,
+  formatLeagueTime,
+  leagueJoinUrl,
+  parseLeagueCapacity,
+  LEAGUE_PRESETS,
+} from "@/lib/league-labels";
+
+import { groupOrganizerLeagues } from "../organizer/league-groups";
+import { buildSettingsPatch } from "../organizer/league-settings";
+import {
+  applyPreset,
+  buildCreatePayload,
+  initialWizardState,
+} from "../wizard/wizard-state";
+import { makeLeague } from "./fixtures";
+
+describe("league label helpers", () => {
+  it("formats times, fees and rhythm", () => {
+    expect(formatLeagueTime("18:30")).toBe("6:30 PM");
+    expect(formatLeagueTime("00:05")).toBe("12:05 AM");
+    expect(formatEntryFee(0)).toBe("Free");
+    expect(formatEntryFee(2000)).toBe("$20 entry");
+    expect(formatEntryFee(2050)).toBe("$20.50 entry");
+    expect(formatLeagueRhythm({ dayOfWeek: 2, startTime: "18:30" })).toBe(
+      "Tuesdays at 6:30 PM"
+    );
+  });
+
+  it("parses dollars and capacity", () => {
+    expect(dollarsToCents("")).toBe(0);
+    expect(dollarsToCents("20.5")).toBe(2050);
+    expect(dollarsToCents("abc")).toBeNull();
+    expect(parseLeagueCapacity("3")).toBeNull();
+    expect(parseLeagueCapacity("128")).toBe(128);
+    expect(parseLeagueCapacity("513")).toBeNull();
+  });
+
+  it("counts players vs teams", () => {
+    expect(formatLeagueCapacity(makeLeague())).toBe("6 of 24 players");
+    expect(
+      formatLeagueCapacity({
+        currentUnits: 1,
+        maxUnits: null,
+        sessionFormat: "pool_play",
+      })
+    ).toBe("1 team");
+  });
+
+  it("only adds the invite code for non-public leagues", () => {
+    expect(
+      leagueJoinUrl("https://x.test", {
+        id: "a",
+        joinCode: "C",
+        visibility: "public",
+      })
+    ).toBe("https://x.test/leagues/a");
+    expect(
+      leagueJoinUrl("https://x.test", {
+        id: "a",
+        joinCode: "C",
+        visibility: "private",
+      })
+    ).toBe("https://x.test/leagues/a?code=C");
+  });
+});
+
+describe("wizard state", () => {
+  it("needs a preset and valid numbers before building a payload", () => {
+    const base = {
+      ...initialWizardState("org-1"),
+      locationLabel: "Park",
+      name: "Night",
+    };
+    expect(buildCreatePayload(base)).toBeNull();
+    const [preset] = LEAGUE_PRESETS;
+    if (!preset) {
+      throw new Error("presets missing");
+    }
+    const ready = applyPreset(base, preset);
+    expect(buildCreatePayload(ready)).toMatchObject({
+      courtLabels: ["Court 1", "Court 2", "Court 3", "Court 4"],
+      entryFeeCents: 0,
+      maxUnits: preset.defaultMaxUnits,
+      organizationId: "org-1",
+    });
+    expect(buildCreatePayload({ ...ready, maxUnits: "2" })).toBeNull();
+  });
+});
+
+describe("organizer groups", () => {
+  it("sorts leagues into Active, Ladders, Recruiting and Closed", () => {
+    const groups = groupOrganizerLeagues([
+      { containerType: "league", status: "active" },
+      { containerType: "ladder", status: "active" },
+      { containerType: "league", status: "drafting" },
+      { containerType: "ladder", status: "cancelled" },
+    ]);
+    expect(groups.active).toHaveLength(1);
+    expect(groups.ladders).toHaveLength(1);
+    expect(groups.recruiting).toHaveLength(1);
+    expect(groups.closed).toHaveLength(1);
+  });
+});
+
+describe("settings patch", () => {
+  const league = makeLeague() as unknown as Parameters<
+    typeof buildSettingsPatch
+  >[0];
+  const form = {
+    courtCount: String(league.courtLabels.length || 1),
+    dayOfWeek: league.dayOfWeek === null ? "" : String(league.dayOfWeek),
+    description: league.description ?? "",
+    entryFee:
+      league.entryFeeCents > 0 ? String(league.entryFeeCents / 100) : "",
+    locationLabel: league.locationLabel,
+    maxUnits: String(league.maxUnits),
+    name: league.name,
+    seasonWeeks: String(league.seasonWeeks),
+    startTime: league.startTime ?? "",
+    visibility: league.visibility as "public",
+  };
+
+  it("sends only changed fields", () => {
+    expect(buildSettingsPatch(league, form)).toEqual({});
+    expect(
+      buildSettingsPatch(league, { ...form, maxUnits: "32", name: "New" })
+    ).toEqual({
+      maxUnits: 32,
+      name: "New",
+    });
+  });
+
+  it("returns a readable error for bad input", () => {
+    expect(buildSettingsPatch(league, { ...form, maxUnits: "2" })).toBe(
+      "Size must be a number from 4 to 512."
+    );
+  });
+});
