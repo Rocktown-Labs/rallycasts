@@ -91,7 +91,7 @@ export const toLeagueApiError = async (response: LeagueResponseLike) => {
   return new LeagueApiError(message, response.status, code);
 };
 
-const readLeagueJson = async <R extends LeagueResponseLike>(
+export const readLeagueJson = async <R extends LeagueResponseLike>(
   request: Promise<R>
 ) => {
   const response = await request;

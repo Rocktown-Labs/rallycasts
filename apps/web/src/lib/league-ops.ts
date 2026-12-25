@@ -1,0 +1,294 @@
+import { LeagueApiError } from "@/lib/hooks/use-leagues";
+
+/**
+ * Pure helpers for the organizer roster, schedule and check-in screens
+ * (2A-09/2A-10). Times are always shown in the league's own time zone, not
+ * the browser's, so an organizer travelling still sees "Tuesday 6:30 PM".
+ */
+
+export const DEFAULT_TIME_ZONE = "UTC";
+
+export const resolveTimeZone = (timeZone: string | null | undefined) => {
+  if (!timeZone) {
+    return DEFAULT_TIME_ZONE;
+  }
+  try {
+    return new Intl.DateTimeFormat("en-US", { timeZone }).resolvedOptions()
+      .timeZone;
+  } catch {
+    return DEFAULT_TIME_ZONE;
+  }
+};
+
+const zonedParts = (date: Date, timeZone: string) => {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    day: "2-digit",
+    hour: "2-digit",
+    hourCycle: "h23",
+    minute: "2-digit",
+    month: "2-digit",
+    second: "2-digit",
+    timeZone,
+    year: "numeric",
+  }).formatToParts(date);
+  const read = (type: Intl.DateTimeFormatPartTypes) =>
+    Number(parts.find((part) => part.type === type)?.value ?? 0);
+  return {
+    day: read("day"),
+    hour: read("hour"),
+    minute: read("minute"),
+    month: read("month"),
+    second: read("second"),
+    year: read("year"),
+  };
+};
+
+/** Offset of `timeZone` from UTC at `instant`, in milliseconds. */
+const zoneOffsetMs = (instant: Date, timeZone: string) => {
+  const p = zonedParts(instant, timeZone);
+  const asUtc = Date.UTC(
+    p.year,
+    p.month - 1,
+    p.day,
+    p.hour,
+    p.minute,
+    p.second
+  );
+  return asUtc - (instant.getTime() - instant.getMilliseconds());
+};
+
+const DATE_RE = /^(?<y>\d{4})-(?<m>\d{2})-(?<d>\d{2})$/u;
+const TIME_RE = /^(?<hh>\d{2}):(?<mm>\d{2})$/u;
+
+/**
+ * "2027-01-12" + "18:30" in "America/New_York" → "2027-01-12T23:30:00.000Z".
+ * Returns null for malformed input. Uses a two-pass offset lookup so dates
+ * on either side of a daylight-saving switch land on the right wall time.
+ */
+export const zonedDateTimeToIso = (
+  date: string,
+  time: string,
+  timeZone: string | null | undefined
+) => {
+  const dateMatch = DATE_RE.exec(date)?.groups;
+  const timeMatch = TIME_RE.exec(time)?.groups;
+  if (!(dateMatch && timeMatch)) {
+    return null;
+  }
+  const hours = Number(timeMatch.hh);
+  const minutes = Number(timeMatch.mm);
+  if (hours > 23 || minutes > 59) {
+    return null;
+  }
+  const zone = resolveTimeZone(timeZone);
+  const wallClock = Date.UTC(
+    Number(dateMatch.y),
+    Number(dateMatch.m) - 1,
+    Number(dateMatch.d),
+    hours,
+    minutes
+  );
+  const firstGuess = wallClock - zoneOffsetMs(new Date(wallClock), zone);
+  const settled = wallClock - zoneOffsetMs(new Date(firstGuess), zone);
+  return new Date(settled).toISOString();
+};
+
+const pad = (value: number) => String(value).padStart(2, "0");
+
+/** The calendar date of `iso` in the league zone, as "YYYY-MM-DD". */
+export const zonedDateKey = (
+  iso: string,
+  timeZone: string | null | undefined
+) => {
+  const p = zonedParts(new Date(iso), resolveTimeZone(timeZone));
+  return `${p.year}-${pad(p.month)}-${pad(p.day)}`;
+};
+
+/** The wall-clock time of `iso` in the league zone, as "HH:MM". */
+export const zonedTimeKey = (
+  iso: string,
+  timeZone: string | null | undefined
+) => {
+  const p = zonedParts(new Date(iso), resolveTimeZone(timeZone));
+  return `${pad(p.hour)}:${pad(p.minute)}`;
+};
+
+/** "Tue, Jan 12 · 6:30 PM" in the league's zone. */
+export const formatSessionWhen = (
+  iso: string,
+  timeZone: string | null | undefined
+) => {
+  const zone = resolveTimeZone(timeZone);
+  const date = new Date(iso);
+  const day = new Intl.DateTimeFormat("en-US", {
+    day: "numeric",
+    month: "short",
+    timeZone: zone,
+    weekday: "short",
+  }).format(date);
+  const time = new Intl.DateTimeFormat("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: zone,
+  }).format(date);
+  return `${day} · ${time}`;
+};
+
+/** "January 2027" in the league's zone, for grouping the schedule. */
+export const formatSessionMonth = (
+  iso: string,
+  timeZone: string | null | undefined
+) =>
+  new Intl.DateTimeFormat("en-US", {
+    month: "long",
+    timeZone: resolveTimeZone(timeZone),
+    year: "numeric",
+  }).format(new Date(iso));
+
+/** Groups already-sorted sessions by league-local month, keeping order. */
+export const groupSessionsByMonth = <T extends { scheduledAt: string }>(
+  sessions: readonly T[],
+  timeZone: string | null | undefined
+) => {
+  const groups: { label: string; sessions: T[] }[] = [];
+  for (const session of sessions) {
+    const label = formatSessionMonth(session.scheduledAt, timeZone);
+    const last = groups.at(-1);
+    if (last?.label === label) {
+      last.sessions.push(session);
+    } else {
+      groups.push({ label, sessions: [session] });
+    }
+  }
+  return groups;
+};
+
+/** Short zone name for labels, e.g. "EST" or "GMT+1". */
+export const shortZoneName = (timeZone: string | null | undefined) => {
+  const zone = resolveTimeZone(timeZone);
+  const part = new Intl.DateTimeFormat("en-US", {
+    timeZone: zone,
+    timeZoneName: "short",
+  })
+    .formatToParts(new Date())
+    .find((item) => item.type === "timeZoneName");
+  return part?.value ?? zone;
+};
+
+/** Splits a free-text list of dates ("2027-02-16, 2027-03-02") into keys. */
+export const parseSkipDates = (value: string) => {
+  const dates = value
+    .split(/[\s,]+/u)
+    .map((item) => item.trim())
+    .filter(Boolean);
+  const invalid = dates.filter((item) => !DATE_RE.test(item));
+  return { dates: [...new Set(dates)].filter((d) => DATE_RE.test(d)), invalid };
+};
+
+export type SessionStatus =
+  | "active"
+  | "cancelled"
+  | "check_in"
+  | "completed"
+  | "scheduled";
+
+export const SESSION_STATUS_LABELS: Record<SessionStatus, string> = {
+  active: "In progress",
+  cancelled: "Cancelled",
+  check_in: "Check-in open",
+  completed: "Completed",
+  scheduled: "Scheduled",
+};
+
+export const sessionStatusLabel = (status: string) =>
+  SESSION_STATUS_LABELS[status as SessionStatus] ?? status;
+
+/** Which row actions an organizer gets for a session in each state. */
+export const sessionActions = (status: string) => ({
+  canCancel: status === "scheduled" || status === "check_in",
+  canDelete: status === "scheduled",
+  canEdit: status === "scheduled" || status === "check_in",
+  canEnd: status === "active",
+  canOpenCheckIn: status === "scheduled",
+  canStart: status === "scheduled" || status === "check_in",
+});
+
+/** The session the check-in desk should open by default. */
+export const pickDeskSession = <
+  T extends { id: string; scheduledAt: string; status: string },
+>(
+  sessions: readonly T[]
+) =>
+  sessions.find((session) => session.status === "active") ??
+  sessions.find((session) => session.status === "check_in") ??
+  sessions.find((session) => session.status === "scheduled") ??
+  null;
+
+const ERROR_COPY: Record<string, string> = {
+  ALREADY_ON_ROSTER: "That person is already on the roster.",
+  ALREADY_ON_TEAM: "That player is already on a team.",
+  CAPACITY_REACHED: "The league is full. Raise the limit in Settings first.",
+  CHECK_IN_NOT_FOUND: "That player hasn't checked in yet.",
+  CHECK_IN_NOT_OPEN: "Check-in isn't open yet.",
+  CHECK_IN_TOKEN_EXPIRED:
+    "This check-in link is invalid or has expired. Ask your organizer for the current QR code.",
+  CHECK_IN_TOKEN_INVALID:
+    "This check-in link is invalid or has expired. Ask your organizer for the current QR code.",
+  INVALID_STATUS_TRANSITION: "That change isn't allowed for this session now.",
+  NOT_ON_ROSTER:
+    "Your account isn't on this league's roster yet — talk to the organizer or use the join link.",
+  ROSTER_MEMBER_NOT_FOUND: "That player is no longer on the roster.",
+  SESSION_HAS_COMPLETED_MATCHES:
+    "This session already has finished matches, so it can't be changed.",
+  SESSION_HAS_PENDING_MATCHUPS:
+    "Some matches still need scores. End anyway to close them out.",
+  SESSION_NOT_ACTIVE: "This session is closed.",
+  SESSION_NOT_FOUND: "That session no longer exists.",
+  SINGLES_NO_TEAMS: "Singles leagues don't use teams.",
+  TEAM_FULL: "That team already has two starters.",
+  TEAM_HAS_COMPLETED_MATCHES:
+    "This team has played matches, so it was made inactive instead of deleted.",
+  TEAM_INACTIVE: "That team is inactive. Reactivate it first.",
+  TEAM_NOT_FOUND: "That team no longer exists.",
+  USER_NOT_FOUND: "We couldn't find a RallyCasts account with that username.",
+};
+
+/** Friendly copy for an API failure; falls back to the server message. */
+export const leagueOpsErrorMessage = (
+  error: unknown,
+  fallback = "Something went wrong. Try again."
+) => {
+  if (error instanceof LeagueApiError) {
+    if (error.code && ERROR_COPY[error.code]) {
+      return ERROR_COPY[error.code];
+    }
+    if (error.status === 403) {
+      return "Only club owners and admins can manage this league.";
+    }
+    return error.message || fallback;
+  }
+  return fallback;
+};
+
+export const isLeagueApiCode = (error: unknown, code: string) =>
+  error instanceof LeagueApiError && error.code === code;
+
+/** "@jane" style handle; strips a leading @ the organizer may type. */
+export const normalizeUsername = (value: string) =>
+  value.trim().replace(/^@+/u, "");
+
+/** Parses a 0–8 skill rating; "" → null, invalid → NaN. */
+export const parseRating = (value: string): number | null => {
+  const trimmed = value.trim();
+  if (trimmed === "") {
+    return null;
+  }
+  if (!/^\d(?:\.\d{1,2})?$/u.test(trimmed)) {
+    return Number.NaN;
+  }
+  const parsed = Number(trimmed);
+  return parsed >= 0 && parsed <= 8 ? parsed : Number.NaN;
+};
+
+export const isInvalidRating = (rating: number | null) =>
+  rating !== null && Number.isNaN(rating);
