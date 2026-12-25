@@ -57,8 +57,13 @@ function SocialButton({
   );
 }
 
-function SignIn() {
+function SignIn({ returnPath = "/" }: { returnPath?: string } = {}) {
   const router = useRouter();
+  // Where to land after signing in. The player check-in page passes its own
+  // URL so the token survives the sign-in.
+  const finishSignIn = useCallback(() => {
+    router.replace(returnPath as never);
+  }, [returnPath, router]);
   const [step, setStep] = useState<Step>("email");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -111,8 +116,8 @@ function SignIn() {
       setError(getErrorMessage(verifyError));
       return;
     }
-    router.replace("/");
-  }, [otp, router, trimmedEmail]);
+    finishSignIn();
+  }, [otp, finishSignIn, trimmedEmail]);
 
   useEffect(() => {
     const code = otp.trim();
@@ -150,15 +155,15 @@ function SignIn() {
       setError(getErrorMessage(passwordError));
       return;
     }
-    router.replace("/");
-  }, [password, router, trimmedEmail]);
+    finishSignIn();
+  }, [password, finishSignIn, trimmedEmail]);
 
   const handleSocial = useCallback(
     async (provider: "github" | "google") => {
       setPending("social");
       setError(null);
       const { error: socialError } = await authClient.signIn.social({
-        callbackURL: "/",
+        callbackURL: returnPath,
         provider,
       });
       setPending(null);
@@ -166,9 +171,9 @@ function SignIn() {
         setError(getErrorMessage(socialError));
         return;
       }
-      router.replace("/");
+      finishSignIn();
     },
-    [router]
+    [finishSignIn, returnPath]
   );
 
   return (

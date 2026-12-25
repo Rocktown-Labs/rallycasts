@@ -286,7 +286,8 @@ export default function OrganizerCheckInDeskScreen() {
                         <GhostButton label="Play" disabled={update.isPending} onPress={() => setStatusFor(person, "checked_in")} />
                       </View>
                     ) : null}
-                    {person.status === "checked_in" && person.availableFromRound !== null ? (
+                    {person.status === "checked_in" &&
+                    (person.availableFromRound ?? 0) > (session?.currentRound ?? 0) ? (
                       <View className="flex-1">
                         <GhostButton label="Play now" disabled={update.isPending} onPress={() => playNow(person)} />
                       </View>

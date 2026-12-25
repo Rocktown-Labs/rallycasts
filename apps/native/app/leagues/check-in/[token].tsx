@@ -81,7 +81,7 @@ export default function PlayerCheckInScreen() {
         {!signedIn ? (
           <>
             <Text className="mb-3 text-sm text-foreground">Sign in to check in to this night.</Text>
-            <SignIn />
+            <SignIn returnPath={`/leagues/check-in/${encodeURIComponent(tokenValue)}`} />
           </>
         ) : closed ? (
           <Text className="text-sm text-foreground">This session is closed.</Text>
