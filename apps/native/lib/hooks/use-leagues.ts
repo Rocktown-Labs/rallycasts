@@ -66,6 +66,7 @@ export interface LeagueSummary {
   standingsSort: string[];
   startTime: string | null;
   status: string;
+  timeZone: string | null;
   updatedAt: string;
   venueId: string | null;
   visibility: LeagueVisibility;

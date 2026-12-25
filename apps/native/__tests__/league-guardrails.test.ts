@@ -17,13 +17,21 @@ const NATIVE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const GUARDED_FILES = [
   "app/(tabs)/events.tsx",
   "app/leagues/[id].tsx",
+  "app/leagues/check-in/[token].tsx",
   "app/u/organizer.tsx",
   "app/u/organizer/leagues/index.tsx",
   "app/u/organizer/leagues/new.tsx",
   "app/u/organizer/leagues/[id].tsx",
+  "app/u/organizer/leagues/[id]/roster.tsx",
+  "app/u/organizer/leagues/[id]/schedule.tsx",
+  "app/u/organizer/leagues/[id]/check-in.tsx",
+  "components/leagues/check-in-qr-card.tsx",
   "components/leagues/league-card.tsx",
   "components/leagues/league-wizard.tsx",
+  "components/leagues/ops-ui.tsx",
+  "lib/hooks/use-league-operations.ts",
   "lib/league-labels.ts",
+  "lib/league-ops.ts",
 ];
 
 describe("mobile leagues design guardrails", () => {
@@ -85,10 +93,13 @@ describe("isNativeNotificationHref", () => {
   it("routes league and organizer league links natively", () => {
     expect(isNativeNotificationHref("/leagues/lg-123")).toBe(true);
     expect(isNativeNotificationHref("/leagues/lg-123?code=ABC123")).toBe(true);
-    expect(isNativeNotificationHref("/leagues/check-in/tok-99")).toBe(false);
+    expect(isNativeNotificationHref("/leagues/check-in/tok-99")).toBe(true);
     expect(isNativeNotificationHref("/u/organizer/leagues")).toBe(true);
     expect(isNativeNotificationHref("/u/organizer/leagues/new")).toBe(true);
     expect(isNativeNotificationHref("/u/organizer/leagues/lg-123")).toBe(true);
+    expect(isNativeNotificationHref("/u/organizer/leagues/lg-123/roster")).toBe(true);
+    expect(isNativeNotificationHref("/u/organizer/leagues/lg-123/schedule")).toBe(true);
+    expect(isNativeNotificationHref("/u/organizer/leagues/lg-123/check-in")).toBe(true);
     expect(isNativeNotificationHref("/unknown/web-only-path")).toBe(false);
   });
 });
