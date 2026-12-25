@@ -69,6 +69,12 @@ export type EmailSender = ReturnType<typeof createEmailSender>;
 export const hasEmailTransport = (env: EmailTransportEnv): boolean =>
   Boolean(env.EMAIL ?? env.RESEND_API_KEY);
 
+/** Demo players (.demo) and walk-in guests (.invalid) have no real inbox. */
+export const isDeliverableEmail = (email: string): boolean => {
+  const normalized = email.trim().toLowerCase();
+  return !(normalized.endsWith(".demo") || normalized.endsWith(".invalid"));
+};
+
 /**
  * Sends transactional email through Cloudflare Email Service when the native
  * `EMAIL` binding is present. Resend remains a fallback only for environments

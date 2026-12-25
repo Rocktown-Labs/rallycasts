@@ -50,6 +50,10 @@
         "name": "USER_NOTIFICATIONS",
         "class_name": "UserNotifications",
       },
+      {
+        "name": "LEAGUE_COORDINATOR",
+        "class_name": "LeagueCoordinator",
+      },
     ],
   },
   "queues": {
@@ -76,6 +80,10 @@
     {
       "tag": "v2",
       "new_sqlite_classes": ["ChatRoom", "UserNotifications"],
+    },
+    {
+      "tag": "v3",
+      "new_sqlite_classes": ["LeagueCoordinator"],
     },
   ],
 }

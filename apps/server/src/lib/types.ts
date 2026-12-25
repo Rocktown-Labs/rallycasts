@@ -48,6 +48,7 @@ export interface AppEnv {
     GOOGLE_CLIENT_SECRET?: string;
     GOOGLE_GENERATIVE_AI_API_KEY?: string;
     GOOGLE_PLACES_API_KEY?: string;
+    LEAGUE_COORDINATOR: DurableObjectNamespace;
     MEDIA_BUCKET?: R2Bucket;
     MUX_SIGNING_KEY_ID?: string;
     MUX_SIGNING_KEY_SECRET?: string;

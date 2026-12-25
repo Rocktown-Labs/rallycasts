@@ -7,7 +7,11 @@ import {
 } from "@rallycaststv/email/render";
 import { and, desc, eq, or } from "drizzle-orm";
 
-import { hasEmailTransport, sendTransactionalEmail } from "./email";
+import {
+  hasEmailTransport,
+  isDeliverableEmail,
+  sendTransactionalEmail,
+} from "./email";
 import type { EmailTransportEnv } from "./email";
 import { createNotification } from "./notifications";
 
@@ -25,10 +29,6 @@ export interface SendTournamentNotificationOptions {
   targetUserId?: string;
   type: "match_ready" | "tournament_won";
 }
-
-/** Demo players (.demo) and walk-in guests (.invalid) have no real inbox. */
-const isDeliverableEmail = (email: string) =>
-  !(email.endsWith(".demo") || email.endsWith(".invalid"));
 
 const getRoundName = (round: number): string => {
   if (round === 3) {

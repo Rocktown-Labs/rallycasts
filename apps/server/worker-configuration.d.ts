@@ -10,11 +10,12 @@ interface __BaseEnv_WranglerEnv {
 	EVENT_COORDINATOR: DurableObjectNamespace<import("./src/index").EventCoordinator>;
 	CHAT_ROOMS: DurableObjectNamespace<import("./src/index").ChatRoom>;
 	USER_NOTIFICATIONS: DurableObjectNamespace<import("./src/index").UserNotifications>;
+	LEAGUE_COORDINATOR: DurableObjectNamespace<import("./src/index").LeagueCoordinator>;
 }
 declare namespace Cloudflare {
 	interface GlobalProps {
 		mainModule: typeof import("./src/index");
-		durableNamespaces: "VenuePresence" | "EventCoordinator" | "ChatRoom" | "UserNotifications";
+		durableNamespaces: "VenuePresence" | "EventCoordinator" | "ChatRoom" | "UserNotifications" | "LeagueCoordinator";
 	}
 	interface Env extends __BaseEnv_WranglerEnv {}
 }

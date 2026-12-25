@@ -16,8 +16,10 @@ import * as HttpStatusCodes from "stoker/http-status-codes";
 import { z } from "zod";
 
 import { createId } from "../../lib/ids";
+import { getLeagueManager } from "../../lib/league/access";
 import type { AppEnv } from "../../lib/types";
 import { optionalAuth, requireAuth } from "../../middleware/auth";
+import { queueLeagueSync, withLeagueMode } from "./response";
 import {
   countActiveRoster,
   findUserByUsername,
@@ -39,6 +41,7 @@ import {
 import type {
   Db,
   LeagueRecord,
+  OrganizationRecord,
   RosterMemberRecord,
   SessionSummary,
   TeamRow,
@@ -533,6 +536,11 @@ const joinSolo = async (db: Db, context: JoinContext): Promise<JoinResult> => {
   };
 };
 
+const toPublicOrganization = (org: OrganizationRecord) => ({
+  ...toOrganizationSummary(org),
+  isOfficial: org.isOfficial,
+});
+
 export const publicRouter = new Hono<AppEnv>()
   .get("/", zValidator("query", listQuerySchema, validationHook), async (c) => {
     const db = createDb(c.env.DB);
@@ -614,11 +622,14 @@ export const publicRouter = new Hono<AppEnv>()
     return c.json(
       {
         leagues: page.map(({ league: record, organization: org }) =>
-          toLeagueSummary(record, {
-            includeJoinCode: false,
-            nextSession: nextSessions.get(record.id) ?? null,
-            organization: toOrganizationSummary(org),
-          })
+          withLeagueMode(
+            toLeagueSummary(record, {
+              includeJoinCode: false,
+              nextSession: nextSessions.get(record.id) ?? null,
+              organization: toPublicOrganization(org),
+            }),
+            record
+          )
         ),
       },
       HttpStatusCodes.OK
@@ -644,7 +655,7 @@ export const publicRouter = new Hono<AppEnv>()
       await loadPublicLeagueDetail(db, record, authUserId);
     const nextSession = toNextSessionSummary(upcomingSessions);
     const organizationSummary = access.organization
-      ? toOrganizationSummary(access.organization)
+      ? toPublicOrganization(access.organization)
       : null;
     const revealJoinCode =
       access.manager || access.matchingCode || record.visibility === "public";
@@ -656,11 +667,14 @@ export const publicRouter = new Hono<AppEnv>()
         canJoin: canViewerJoin(record, onRoster),
         divisions,
         joinCode: revealJoinCode ? (record.joinCode ?? null) : null,
-        league: toLeagueSummary(record, {
-          includeJoinCode: revealJoinCode,
-          nextSession,
-          organization: organizationSummary,
-        }),
+        league: withLeagueMode(
+          toLeagueSummary(record, {
+            includeJoinCode: revealJoinCode,
+            nextSession,
+            organization: organizationSummary,
+          }),
+          record
+        ),
         organization: organizationSummary,
         playoff: toPlayoffSummary(record),
         standings,
@@ -744,6 +758,9 @@ export const publicRouter = new Hono<AppEnv>()
           partnerUsername: request.partnerUsername,
         })
       : await joinSolo(db, context);
+    if (result.status === 201 && joinRecord.operationMode === "autonomous") {
+      queueLeagueSync(c, joinRecord.id);
+    }
     return c.json(result.body, result.status);
   })
   .get("/:id/matchups", optionalAuth, async (c) => {
@@ -769,19 +786,30 @@ export const publicRouter = new Hono<AppEnv>()
   })
   .get("/:id/standings", optionalAuth, async (c) => {
     const db = createDb(c.env.DB);
+    const leagueId = c.req.param("id");
+    const userId = c.var.authSession?.user?.id;
     const access = await resolvePublicLeagueAccess(
       db,
-      c.req.param("id"),
-      c.var.authSession?.user?.id,
+      leagueId,
+      userId,
       c.req.query("code")
     );
-    if (!access.ok) {
+    let resolvedLeagueId: string | null = null;
+    if (access.ok) {
+      resolvedLeagueId = access.league.id;
+    } else if (userId) {
+      const manager = await getLeagueManager(db, leagueId, userId);
+      if (manager.ok) {
+        resolvedLeagueId = manager.league.id;
+      }
+    }
+    if (!resolvedLeagueId) {
       return c.json(
         { code: "LEAGUE_NOT_FOUND", message: "League not found" },
         HttpStatusCodes.NOT_FOUND
       );
     }
-    let standings = await listStandings(db, access.league.id);
+    let standings = await listStandings(db, resolvedLeagueId);
     const divisionId = c.req.query("divisionId");
     if (divisionId) {
       standings = standings.filter((row) => row.divisionId === divisionId);

@@ -29,6 +29,7 @@ import { LEAGUE_CONTAINERS, MATCHUP_TYPES } from "../../lib/league/types";
 import type { SessionFormat, StandingSortKey } from "../../lib/league/types";
 import type { AppEnv } from "../../lib/types";
 import { requireAuth } from "../../middleware/auth";
+import { queueLeagueSync, withLeagueMode } from "./response";
 import {
   DEFAULT_COURT_LABELS,
   generateUniqueJoinCode,
@@ -61,52 +62,65 @@ const timeZoneSchema = z
     message: "Invalid IANA time zone",
   });
 
-const createLeagueSchema = z.object({
-  bestOf: z.union([z.literal(1), z.literal(3), z.literal(5)]).optional(),
-  casterMode: z.enum(["none", "optional", "required"]).default("optional"),
-  checkInMode: z.boolean().default(true),
-  checkInWindowMinutes: z.number().int().min(0).max(240).default(30),
-  containerType: containerTypeSchema,
-  courtLabels: z.array(z.string().trim().min(1).max(40)).max(50).optional(),
-  dayOfWeek: z.number().int().min(0).max(6).optional(),
-  description: z.string().max(2000).optional(),
-  divisionLabel: z.string().trim().max(80).optional(),
-  entryFeeCents: z.number().int().min(0).max(1_000_000).default(0),
-  isVideoLeague: z.boolean().default(true),
-  ladderRollingCap: z.number().int().min(4).max(100).default(20),
-  ladderStepFloor: z.number().int().min(2).max(50).default(10),
-  locationLabel: z.string().trim().min(1).max(160),
-  matchupType: matchupTypeSchema.optional(),
-  maxUnits: z.number().int().min(4).max(512).optional(),
-  name: z.string().trim().min(2).max(120),
-  organizationId: z.string().min(1).optional(),
-  participationGraceSessions: z.number().int().min(0).max(20).default(3),
-  participationMinPct: z.number().int().min(0).max(100).default(50),
-  pointTarget: z
-    .union([z.literal(11), z.literal(15), z.literal(21)])
-    .optional(),
-  poolSize: z.number().int().min(3).max(6).optional(),
-  registrationMode: z
-    .enum(["direct", "draft_live", "draft_async", "rolling_pool"])
-    .default("direct"),
-  roundDurationMinutes: z.number().int().min(1).max(90).default(12),
-  roundsPerNight: z.number().int().min(1).max(12).optional(),
-  seasonEndAt: z.coerce.date().optional(),
-  seasonStartAt: z.coerce.date().optional(),
-  seasonWeeks: z.number().int().min(1).max(52).optional(),
-  sessionFormat: sessionFormatSchema,
-  skillMax: z.number().min(0).max(8).optional(),
-  skillMin: z.number().min(0).max(8).optional(),
-  standingsSort: z.array(standingSortSchema).optional(),
-  startTime: z
-    .string()
-    .regex(/^\d{2}:\d{2}$/u)
-    .optional(),
-  timeZone: timeZoneSchema.optional(),
-  venueId: z.string().min(1).optional(),
-  visibility: z.enum(["public", "private", "hidden"]).default("public"),
-  winBy: z.union([z.literal(1), z.literal(2)]).optional(),
-});
+const createLeagueSchema = z
+  .object({
+    bestOf: z.union([z.literal(1), z.literal(3), z.literal(5)]).optional(),
+    casterMode: z.enum(["none", "optional", "required"]).default("optional"),
+    checkInMode: z.boolean().default(true),
+    checkInWindowMinutes: z.number().int().min(0).max(240).default(30),
+    containerType: containerTypeSchema,
+    courtLabels: z.array(z.string().trim().min(1).max(40)).max(50).optional(),
+    dayOfWeek: z.number().int().min(0).max(6).optional(),
+    description: z.string().max(2000).optional(),
+    divisionLabel: z.string().trim().max(80).optional(),
+    entryFeeCents: z.number().int().min(0).max(1_000_000).default(0),
+    isVideoLeague: z.boolean().default(true),
+    ladderRollingCap: z.number().int().min(4).max(100).default(20),
+    ladderStepFloor: z.number().int().min(2).max(50).default(10),
+    locationLabel: z.string().trim().min(1).max(160),
+    matchWindowDays: z.number().int().min(3).max(14).default(7),
+    matchupType: matchupTypeSchema.optional(),
+    maxUnits: z.number().int().min(4).max(512).optional(),
+    name: z.string().trim().min(2).max(120),
+    operationMode: z.enum(["staffed", "autonomous"]).default("staffed"),
+    organizationId: z.string().min(1).optional(),
+    participationGraceSessions: z.number().int().min(0).max(20).default(3),
+    participationMinPct: z.number().int().min(0).max(100).default(50),
+    pointTarget: z
+      .union([z.literal(11), z.literal(15), z.literal(21)])
+      .optional(),
+    poolSize: z.number().int().min(3).max(6).optional(),
+    registrationMode: z
+      .enum(["direct", "draft_live", "draft_async", "rolling_pool"])
+      .default("direct"),
+    roundDurationMinutes: z.number().int().min(1).max(90).default(12),
+    roundsPerNight: z.number().int().min(1).max(12).optional(),
+    seasonEndAt: z.coerce.date().optional(),
+    seasonStartAt: z.coerce.date().optional(),
+    seasonWeeks: z.number().int().min(1).max(52).optional(),
+    sessionFormat: sessionFormatSchema.optional(),
+    skillMax: z.number().min(0).max(8).optional(),
+    skillMin: z.number().min(0).max(8).optional(),
+    standingsSort: z.array(standingSortSchema).optional(),
+    startTime: z
+      .string()
+      .regex(/^\d{2}:\d{2}$/u)
+      .optional(),
+    startTrigger: z.enum(["manual", "on_full", "scheduled"]).optional(),
+    timeZone: timeZoneSchema.optional(),
+    venueId: z.string().min(1).optional(),
+    visibility: z.enum(["public", "private", "hidden"]).default("public"),
+    winBy: z.union([z.literal(1), z.literal(2)]).optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.operationMode !== "autonomous" && !data.sessionFormat) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Required",
+        path: ["sessionFormat"],
+      });
+    }
+  });
 
 const updateLeagueSchema = z.object({
   bestOf: z.union([z.literal(1), z.literal(3), z.literal(5)]).optional(),
@@ -123,9 +137,11 @@ const updateLeagueSchema = z.object({
   ladderRollingCap: z.number().int().min(4).max(100).optional(),
   ladderStepFloor: z.number().int().min(2).max(50).optional(),
   locationLabel: z.string().trim().min(1).max(160).optional(),
+  matchWindowDays: z.number().int().min(3).max(14).optional(),
   matchupType: matchupTypeSchema.optional(),
   maxUnits: z.number().int().min(4).max(512).optional(),
   name: z.string().trim().min(2).max(120).optional(),
+  operationMode: z.enum(["staffed", "autonomous"]).optional(),
   participationGraceSessions: z.number().int().min(0).max(20).optional(),
   participationMinPct: z.number().int().min(0).max(100).optional(),
   pointTarget: z
@@ -149,6 +165,7 @@ const updateLeagueSchema = z.object({
     .regex(/^\d{2}:\d{2}$/u)
     .nullable()
     .optional(),
+  startTrigger: z.enum(["manual", "on_full", "scheduled"]).optional(),
   timeZone: timeZoneSchema.nullable().optional(),
   venueId: z.string().min(1).nullable().optional(),
   visibility: z.enum(["public", "private", "hidden"]).optional(),
@@ -163,6 +180,26 @@ const resolveCourtLabels = (labels: string[] | undefined): string[] => {
     return labels;
   }
   return [...DEFAULT_COURT_LABELS];
+};
+
+/** Autonomous leagues default to two rounds per week unless a preset is tighter. */
+const AUTONOMOUS_DEFAULT_ROUNDS_PER_NIGHT = 2;
+
+const resolveCreateRoundsPerNight = (args: {
+  defaults: LeagueDefaults;
+  isAutonomous: boolean;
+  roundsPerNight: number | undefined;
+}): number => {
+  if (args.roundsPerNight !== undefined) {
+    return args.roundsPerNight;
+  }
+  if (!args.isAutonomous) {
+    return args.defaults.roundsPerNight;
+  }
+  return Math.min(
+    AUTONOMOUS_DEFAULT_ROUNDS_PER_NIGHT,
+    args.defaults.roundsPerNight
+  );
 };
 
 const resolveCreateSeasonWeeks = (
@@ -204,9 +241,65 @@ const validateSeasonRange = (
   return null;
 };
 
-const validateCreateRules = (data: CreateLeagueInput) =>
-  validateSkillRange(data.skillMin, data.skillMax) ??
-  validateSeasonRange(data.seasonStartAt, data.seasonEndAt);
+type StartTrigger = NonNullable<CreateLeagueInput["startTrigger"]>;
+
+const validateStartRules = (args: {
+  mode: "autonomous" | "staffed";
+  seasonStartAt: Date | null | undefined;
+  startTrigger: StartTrigger | null | undefined;
+}) => {
+  if (args.mode === "autonomous") {
+    if (args.startTrigger === "manual") {
+      return validationError("Autonomous leagues can't use manual starts", {
+        startTrigger: args.startTrigger,
+      });
+    }
+    if (args.startTrigger === "scheduled" && !args.seasonStartAt) {
+      return validationError(
+        "Scheduled autonomous leagues need a season start",
+        {
+          seasonStartAt: null,
+        }
+      );
+    }
+    return null;
+  }
+  if (args.startTrigger && args.startTrigger !== "on_full") {
+    return validationError("Staffed leagues only start on full", {
+      startTrigger: args.startTrigger,
+    });
+  }
+  return null;
+};
+
+const validateCreateRules = (data: CreateLeagueInput) => {
+  const rangeError =
+    validateSkillRange(data.skillMin, data.skillMax) ??
+    validateSeasonRange(data.seasonStartAt, data.seasonEndAt);
+  if (rangeError) {
+    return rangeError;
+  }
+  return validateStartRules({
+    mode: data.operationMode,
+    seasonStartAt: data.seasonStartAt,
+    startTrigger: data.startTrigger,
+  });
+};
+
+const resolveCreateSessionFormat = (
+  data: Pick<
+    CreateLeagueInput,
+    "containerType" | "matchupType" | "sessionFormat"
+  >
+): SessionFormat => {
+  if (data.sessionFormat) {
+    return data.sessionFormat;
+  }
+  if (data.containerType === "ladder") {
+    return "up_down_ladder";
+  }
+  return data.matchupType === "team" ? "pool_play" : "social_rotate";
+};
 
 const validatePatchRules = (record: LeagueRecord, data: UpdateLeagueInput) => {
   if (data.maxUnits !== undefined && data.maxUnits < record.currentUnits) {
@@ -319,8 +412,10 @@ const PATCH_SCALAR_FIELDS = [
   "ladderRollingCap",
   "ladderStepFloor",
   "locationLabel",
+  "matchWindowDays",
   "maxUnits",
   "name",
+  "operationMode",
   "participationGraceSessions",
   "participationMinPct",
   "pointTarget",
@@ -334,6 +429,7 @@ const PATCH_SCALAR_FIELDS = [
   "skillMax",
   "skillMin",
   "startTime",
+  "startTrigger",
   "timeZone",
   "venueId",
   "visibility",
@@ -375,14 +471,18 @@ const buildLeagueResponse = async (
     listNextSessions(db, [record.id]),
   ]);
   return {
-    league: toLeagueSummary(record, {
-      includeJoinCode: true,
-      nextSession: nextSessions.get(record.id) ?? null,
-      organization: org ? toOrganizationSummary(org) : null,
-    }),
+    league: withLeagueMode(
+      toLeagueSummary(record, {
+        includeJoinCode: true,
+        nextSession: nextSessions.get(record.id) ?? null,
+        organization: org ? toOrganizationSummary(org) : null,
+      }),
+      record
+    ),
   };
 };
 
+// oxlint-disable-next-line complexity -- Flat insert payload maps validated create input and preset defaults.
 const buildCreateValues = (args: {
   authUserId: string;
   data: CreateLeagueInput;
@@ -392,10 +492,13 @@ const buildCreateValues = (args: {
   organizationId: string;
 }): typeof league.$inferInsert => {
   const { authUserId, data, defaults, joinCode, now, organizationId } = args;
+  const isAutonomous = data.operationMode === "autonomous";
+  const effectiveSessionFormat = resolveCreateSessionFormat(data);
   return {
     bestOf: data.bestOf ?? defaults.bestOf,
-    casterMode: data.casterMode,
-    checkInMode: data.checkInMode,
+    casterMode:
+      isAutonomous && data.casterMode !== "none" ? "optional" : data.casterMode,
+    checkInMode: isAutonomous ? false : data.checkInMode,
     checkInWindowMinutes: data.checkInWindowMinutes,
     containerType: data.containerType,
     courtLabelsJson: JSON.stringify(resolveCourtLabels(data.courtLabels)),
@@ -408,20 +511,21 @@ const buildCreateValues = (args: {
     entryFeeCents: data.entryFeeCents,
     format: legacyFormatMirror(
       data.containerType,
-      data.sessionFormat,
+      effectiveSessionFormat,
       defaults.matchupType
     ),
     hostUserId: authUserId,
     id: createId(),
-    isVideoLeague: data.isVideoLeague,
+    isVideoLeague: isAutonomous ? true : data.isVideoLeague,
     joinCode,
     ladderRollingCap: data.ladderRollingCap,
     ladderStepFloor: data.ladderStepFloor,
     locationLabel: data.locationLabel,
-    matchWindowDays: 7,
+    matchWindowDays: data.matchWindowDays,
     matchupType: defaults.matchupType,
     maxUnits: data.maxUnits ?? defaults.preset.defaultMaxUnits,
     name: data.name,
+    operationMode: data.operationMode,
     organizationId,
     participationGraceSessions: data.participationGraceSessions,
     participationMinPct: data.participationMinPct,
@@ -429,19 +533,26 @@ const buildCreateValues = (args: {
     poolSize: data.poolSize ?? defaults.preset.defaultPoolSize,
     registrationMode: data.registrationMode,
     roundDurationMinutes: data.roundDurationMinutes,
-    roundsPerNight: data.roundsPerNight ?? defaults.roundsPerNight,
+    roundsPerNight: resolveCreateRoundsPerNight({
+      defaults,
+      isAutonomous,
+      roundsPerNight: data.roundsPerNight,
+    }),
     seasonEndAt: data.seasonEndAt ?? null,
     seasonStartAt: data.seasonStartAt ?? null,
     seasonWeeks: resolveCreateSeasonWeeks(
       data,
       defaults.preset.defaultSeasonWeeks
     ),
-    sessionFormat: data.sessionFormat,
+    sessionFormat: effectiveSessionFormat,
     skillMax: data.skillMax ?? null,
     skillMin: data.skillMin ?? null,
     standingsSort: (data.standingsSort ?? defaults.sort).join(","),
     startTime: data.startTime ?? null,
-    startTrigger: "on_full",
+    startTrigger:
+      isAutonomous && data.startTrigger === "scheduled"
+        ? "scheduled"
+        : "on_full",
     status: "recruiting",
     timeZone: data.timeZone ?? null,
     updatedAt: now,
@@ -477,11 +588,14 @@ export const lifecycleRouter = new Hono<AppEnv>()
     return c.json(
       {
         leagues: rows.map((row) => ({
-          ...toLeagueSummary(row.league, {
-            includeJoinCode: true,
-            nextSession: nextSessions.get(row.league.id) ?? null,
-            organization: toOrganizationSummary(row.organization),
-          }),
+          ...withLeagueMode(
+            toLeagueSummary(row.league, {
+              includeJoinCode: true,
+              nextSession: nextSessions.get(row.league.id) ?? null,
+              organization: toOrganizationSummary(row.organization),
+            }),
+            row.league
+          ),
           role: row.role as "admin" | "owner",
         })),
       },
@@ -512,10 +626,11 @@ export const lifecycleRouter = new Hono<AppEnv>()
           access.status
         );
       }
+      const effectiveSessionFormat = resolveCreateSessionFormat(data);
       const defaultsResult = resolveLeagueDefaults({
         containerType: data.containerType,
         matchupType: data.matchupType,
-        sessionFormat: data.sessionFormat,
+        sessionFormat: effectiveSessionFormat,
       });
       if (!defaultsResult.ok) {
         return c.json(
@@ -549,13 +664,19 @@ export const lifecycleRouter = new Hono<AppEnv>()
           HttpStatusCodes.INTERNAL_SERVER_ERROR
         );
       }
+      if (created.operationMode === "autonomous") {
+        queueLeagueSync(c, created.id);
+      }
       return c.json(
         {
-          league: toLeagueSummary(created, {
-            includeJoinCode: true,
-            nextSession: null,
-            organization: toOrganizationSummary(access.organization),
-          }),
+          league: withLeagueMode(
+            toLeagueSummary(created, {
+              includeJoinCode: true,
+              nextSession: null,
+              organization: toOrganizationSummary(access.organization),
+            }),
+            created
+          ),
         },
         HttpStatusCodes.CREATED
       );
@@ -622,11 +743,14 @@ export const lifecycleRouter = new Hono<AppEnv>()
           teamsActive: teams.filter((team) => team.active).length,
         },
         divisions,
-        league: toLeagueSummary(record, {
-          includeJoinCode: true,
-          nextSession,
-          organization: organizationSummary,
-        }),
+        league: withLeagueMode(
+          toLeagueSummary(record, {
+            includeJoinCode: true,
+            nextSession,
+            organization: organizationSummary,
+          }),
+          record
+        ),
         organization: organizationSummary,
         teams,
       },
@@ -637,6 +761,7 @@ export const lifecycleRouter = new Hono<AppEnv>()
     "/:id",
     requireAuth,
     zValidator("json", updateLeagueSchema, validationHook),
+    // oxlint-disable-next-line complexity -- PATCH guards mode lock/start rules and applies autonomous overrides.
     async (c) => {
       const db = createDb(c.env.DB);
       const { user: authUser } = c.var.authSession;
@@ -653,6 +778,19 @@ export const lifecycleRouter = new Hono<AppEnv>()
       }
       const record = manager.league;
       const data = c.req.valid("json");
+      if (
+        data.operationMode !== undefined &&
+        data.operationMode !== record.operationMode &&
+        record.status !== "recruiting"
+      ) {
+        return c.json(
+          {
+            code: "MODE_LOCKED",
+            message: "Operation mode can't change after recruiting ends",
+          },
+          HttpStatusCodes.CONFLICT
+        );
+      }
       const ruleError = validatePatchRules(record, data);
       if (ruleError) {
         return c.json(ruleError, HttpStatusCodes.UNPROCESSABLE_ENTITY);
@@ -668,6 +806,43 @@ export const lifecycleRouter = new Hono<AppEnv>()
         updatedByUserId: authUser.id,
       };
       applyScalarPatch(updates, data);
+      const nextMode = updates.operationMode ?? record.operationMode;
+      let nextTrigger = updates.startTrigger ?? record.startTrigger;
+      const nextSeasonStart =
+        updates.seasonStartAt === undefined
+          ? record.seasonStartAt
+          : updates.seasonStartAt;
+      if (
+        nextMode === "staffed" &&
+        data.startTrigger === undefined &&
+        nextTrigger !== "on_full"
+      ) {
+        updates.startTrigger = "on_full";
+        nextTrigger = "on_full";
+      }
+      const startError = validateStartRules({
+        mode: nextMode,
+        seasonStartAt: nextSeasonStart,
+        startTrigger: nextTrigger,
+      });
+      if (startError) {
+        return c.json(startError, HttpStatusCodes.UNPROCESSABLE_ENTITY);
+      }
+      if (nextMode === "autonomous") {
+        updates.checkInMode = false;
+        updates.isVideoLeague = true;
+        const nextCaster = updates.casterMode ?? record.casterMode;
+        if (nextCaster !== "none") {
+          updates.casterMode = "optional";
+        }
+      } else if (
+        record.operationMode === "autonomous" &&
+        data.checkInMode === undefined
+      ) {
+        // Autonomous constraints turned check-in off; restore the staffed
+        // default when switching back unless the caller chose explicitly.
+        updates.checkInMode = true;
+      }
       if (data.standingsSort !== undefined) {
         updates.standingsSort = data.standingsSort.join(",");
       }
@@ -686,6 +861,12 @@ export const lifecycleRouter = new Hono<AppEnv>()
           { message: "League not found" },
           HttpStatusCodes.NOT_FOUND
         );
+      }
+      if (
+        updated.operationMode === "autonomous" ||
+        record.operationMode === "autonomous"
+      ) {
+        queueLeagueSync(c, updated.id);
       }
       return c.json(await buildLeagueResponse(db, updated), HttpStatusCodes.OK);
     }
@@ -738,6 +919,9 @@ export const lifecycleRouter = new Hono<AppEnv>()
     const [, [updatedRow]] = batchResults;
     if (!updatedRow) {
       return c.json({ message: "League not found" }, HttpStatusCodes.NOT_FOUND);
+    }
+    if (updatedRow.operationMode === "autonomous") {
+      queueLeagueSync(c, updatedRow.id);
     }
     return c.json(
       await buildLeagueResponse(db, updatedRow),

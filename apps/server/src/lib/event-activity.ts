@@ -1,4 +1,32 @@
+export const LEAGUE_START_BLOCKED_TITLE = "League start blocked";
+
+export type LeagueActivityMessage =
+  | {
+      leagueId: string;
+      matchupIds: string[];
+      reason?: "not_enough_players";
+      sessionId: string;
+      sessionNumber: number;
+      type: "league.week.ready";
+      weekNumber: number;
+    }
+  | {
+      leagueId: string;
+      matchupId: string;
+      stage: 2 | 3;
+      type: "league.matchup.reminder";
+    }
+  | {
+      leagueId: string;
+      type: "league.start.blocked";
+    }
+  | {
+      leagueId: string;
+      type: "league.season.completed";
+    };
+
 export type EventActivityMessage =
+  | LeagueActivityMessage
   | {
       eventId: string;
       type: "event.registration.updated";

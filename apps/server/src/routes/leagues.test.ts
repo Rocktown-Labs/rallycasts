@@ -1,5 +1,5 @@
 import { createDb } from "@rallycaststv/db";
-import { event } from "@rallycaststv/db/schema/domain";
+import { event, organization } from "@rallycaststv/db/schema/domain";
 import {
   league as leagueTable,
   leagueDivision,
@@ -555,6 +555,7 @@ describe("public league discovery", () => {
     expect(socialEntry?.organization).toEqual({
       city: "Austin",
       id: clubA.id,
+      isOfficial: false,
       logoUrl: null,
       name: "River Club",
       slug: clubA.slug,
@@ -1601,6 +1602,7 @@ describe("public league detail", () => {
     expect(body.organization).toEqual({
       city: "Austin",
       id: club.id,
+      isOfficial: false,
       logoUrl: null,
       name: "Public Club",
       slug: club.slug,
@@ -1609,6 +1611,7 @@ describe("public league detail", () => {
     expect(Object.keys(body.organization as object).toSorted()).toEqual([
       "city",
       "id",
+      "isOfficial",
       "logoUrl",
       "name",
       "slug",
@@ -2613,11 +2616,15 @@ describe("league matchups and standings", () => {
       hiddenPaths.map(async (path) => ({
         anon: await api(path),
         ownerResponse: await api(path, { cookie: owner.cookie }),
+        path,
       }))
     );
-    for (const { anon, ownerResponse } of hiddenChecks) {
+    for (const { anon, ownerResponse, path } of hiddenChecks) {
       expect(anon.status).toBe(404);
-      expect(ownerResponse.status).toBe(404);
+      // Managers can read standings on hidden leagues; matchups stay hidden.
+      expect(ownerResponse.status).toBe(
+        path.includes("/standings") ? 200 : 404
+      );
     }
 
     const legacyId = await insertLegacyLeague(owner.id, {
@@ -2849,5 +2856,310 @@ describe("host profile leagues", () => {
 
     const missing = await api("/api/v1/hosts/no-such-host");
     expect(missing.status).toBe(404);
+  });
+});
+
+const modeView = (league: LeagueSummary) =>
+  league as LeagueSummary & {
+    matchWindowDays: number;
+    operationMode: string;
+    startTrigger: string | null;
+  };
+
+describe("autonomous league routes", () => {
+  it("creates autonomous leagues with preset defaults and validates mode rules", async () => {
+    const { club, owner } = await setupClub({ ownerName: "Autonomous Host" });
+
+    const created = await createLeagueRequest(owner.cookie, {
+      casterMode: "required",
+      containerType: "league",
+      locationLabel: "Kanis Park",
+      matchWindowDays: 10,
+      name: "Auto Flex",
+      operationMode: "autonomous",
+      organizationId: club.id,
+      roundsPerNight: 3,
+      timeZone: "America/Chicago",
+    });
+    expect(created.status).toBe(201);
+    const createdBody = (await created.json()) as CreatedLeagueResponse;
+    const createdLeague = modeView(createdBody.league);
+    expect(createdLeague).toMatchObject({
+      checkInMode: false,
+      matchWindowDays: 10,
+      operationMode: "autonomous",
+      roundsPerNight: 3,
+      sessionFormat: "social_rotate",
+      startTrigger: "on_full",
+      timeZone: "America/Chicago",
+    });
+    const [row] = await testDb()
+      .select()
+      .from(leagueTable)
+      .where(eq(leagueTable.id, createdLeague.id));
+    expect(row).toMatchObject({
+      casterMode: "optional",
+      checkInMode: false,
+      isVideoLeague: true,
+      matchWindowDays: 10,
+      operationMode: "autonomous",
+      roundsPerNight: 3,
+      startTrigger: "on_full",
+    });
+
+    const defaultWindow = await createLeagueOk(owner.cookie, club.id, {
+      casterMode: "none",
+      name: "Auto Default Window",
+      operationMode: "autonomous",
+    });
+    expect(modeView(defaultWindow).matchWindowDays).toBe(7);
+    const [defaultRow] = await testDb()
+      .select()
+      .from(leagueTable)
+      .where(eq(leagueTable.id, defaultWindow.id));
+    expect(defaultRow).toMatchObject({
+      casterMode: "none",
+      matchWindowDays: 7,
+      operationMode: "autonomous",
+      roundsPerNight: 2,
+    });
+
+    const ladder = await createLeagueRequest(owner.cookie, {
+      ...baseLeague,
+      containerType: "ladder",
+      name: "Auto Ladder",
+      operationMode: "autonomous",
+      organizationId: club.id,
+      sessionFormat: undefined,
+    });
+    expect(ladder.status).toBe(201);
+    const ladderLeague = modeView(
+      ((await ladder.json()) as CreatedLeagueResponse).league
+    );
+    expect(ladderLeague.sessionFormat).toBe("up_down_ladder");
+
+    const singlesLadder = await createLeagueOk(owner.cookie, club.id, {
+      containerType: "ladder",
+      matchupType: "singles",
+      name: "Auto Singles Ladder",
+      operationMode: "autonomous",
+      sessionFormat: undefined,
+    });
+    const [singlesLadderRow] = await testDb()
+      .select()
+      .from(leagueTable)
+      .where(eq(leagueTable.id, singlesLadder.id));
+    expect(singlesLadderRow).toMatchObject({
+      bestOf: 3,
+      roundsPerNight: 1,
+      sessionFormat: "up_down_ladder",
+    });
+
+    const teamLeague = await createLeagueRequest(owner.cookie, {
+      containerType: "league",
+      locationLabel: "Kanis Park",
+      matchupType: "team",
+      name: "Auto Team Pool",
+      operationMode: "autonomous",
+      organizationId: club.id,
+      sessionFormat: undefined,
+    });
+    expect(teamLeague.status).toBe(201);
+    const [teamLeagueRow] = await testDb()
+      .select()
+      .from(leagueTable)
+      .where(
+        eq(
+          leagueTable.id,
+          ((await teamLeague.json()) as CreatedLeagueResponse).league.id
+        )
+      );
+    expect(teamLeagueRow).toMatchObject({
+      matchupType: "team",
+      sessionFormat: "pool_play",
+    });
+
+    const staffedManual = await createLeagueRequest(owner.cookie, {
+      ...baseLeague,
+      name: "Staffed Manual",
+      operationMode: "staffed",
+      organizationId: club.id,
+      startTrigger: "manual",
+    });
+    expect(staffedManual.status).toBe(422);
+    expect(await staffedManual.json()).toMatchObject({
+      code: "VALIDATION_ERROR",
+      details: { startTrigger: "manual" },
+    });
+
+    const scheduledMissingStart = await createLeagueRequest(owner.cookie, {
+      ...baseLeague,
+      name: "Missing Start",
+      operationMode: "autonomous",
+      organizationId: club.id,
+      startTrigger: "scheduled",
+    });
+    expect(scheduledMissingStart.status).toBe(422);
+    expect(await scheduledMissingStart.json()).toMatchObject({
+      code: "VALIDATION_ERROR",
+      details: { seasonStartAt: null },
+    });
+
+    const scheduled = await createLeagueRequest(owner.cookie, {
+      ...baseLeague,
+      name: "Scheduled Flex",
+      operationMode: "autonomous",
+      organizationId: club.id,
+      seasonStartAt: new Date(Date.now() + 86_400_000).toISOString(),
+      startTrigger: "scheduled",
+    });
+    expect(scheduled.status).toBe(201);
+    expect(
+      modeView(((await scheduled.json()) as CreatedLeagueResponse).league)
+    ).toMatchObject({ operationMode: "autonomous", startTrigger: "scheduled" });
+
+    const manual = await createLeagueRequest(owner.cookie, {
+      ...baseLeague,
+      name: "Manual Flex",
+      operationMode: "autonomous",
+      organizationId: club.id,
+      startTrigger: "manual",
+    });
+    expect(manual.status).toBe(422);
+    expect(await manual.json()).toMatchObject({
+      code: "VALIDATION_ERROR",
+      details: { startTrigger: "manual" },
+      message: "Autonomous leagues can't use manual starts",
+    });
+
+    for (const matchWindowDays of [2, 15]) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- each invalid window is a separate request
+      const badWindow = await createLeagueRequest(owner.cookie, {
+        ...baseLeague,
+        matchWindowDays,
+        name: "Bad Window",
+        operationMode: "autonomous",
+        organizationId: club.id,
+      });
+      expect(badWindow.status).toBe(400);
+    }
+  });
+
+  it("locks operationMode after recruiting and applies autonomous constraints on PATCH", async () => {
+    const { club, owner } = await setupClub({ ownerName: "Mode Host" });
+    const recruitLeague = await createLeagueOk(owner.cookie, club.id, {
+      name: "Recruiting Switch",
+    });
+
+    // While recruiting, switching into autonomous applies the preset fields.
+    const switched = await patchLeague(recruitLeague.id, owner.cookie, {
+      casterMode: "required",
+      matchWindowDays: 9,
+      operationMode: "autonomous",
+    });
+    expect(switched.status).toBe(200);
+    const switchedBody = (await switched.json()) as CreatedLeagueResponse;
+    expect(modeView(switchedBody.league)).toMatchObject({
+      checkInMode: false,
+      matchWindowDays: 9,
+      operationMode: "autonomous",
+    });
+    const [switchedRow] = await testDb()
+      .select()
+      .from(leagueTable)
+      .where(eq(leagueTable.id, recruitLeague.id));
+    expect(switchedRow).toMatchObject({
+      casterMode: "optional",
+      checkInMode: false,
+      isVideoLeague: true,
+      matchWindowDays: 9,
+      operationMode: "autonomous",
+    });
+
+    const backToStaffed = await patchLeague(recruitLeague.id, owner.cookie, {
+      operationMode: "staffed",
+    });
+    expect(backToStaffed.status).toBe(200);
+    const [staffedRow] = await testDb()
+      .select()
+      .from(leagueTable)
+      .where(eq(leagueTable.id, recruitLeague.id));
+    expect(staffedRow).toMatchObject({
+      checkInMode: true,
+      operationMode: "staffed",
+    });
+    const switchedAgain = await patchLeague(recruitLeague.id, owner.cookie, {
+      operationMode: "autonomous",
+    });
+    expect(switchedAgain.status).toBe(200);
+
+    const manualPatch = await patchLeague(recruitLeague.id, owner.cookie, {
+      startTrigger: "manual",
+    });
+    expect(manualPatch.status).toBe(422);
+
+    const staffedPatch = await createLeagueOk(owner.cookie, club.id, {
+      name: "Staffed Trigger",
+    });
+    const staffedScheduled = await patchLeague(staffedPatch.id, owner.cookie, {
+      startTrigger: "scheduled",
+    });
+    expect(staffedScheduled.status).toBe(422);
+
+    await testDb()
+      .update(leagueTable)
+      .set({ status: "active" })
+      .where(eq(leagueTable.id, recruitLeague.id));
+
+    const locked = await patchLeague(recruitLeague.id, owner.cookie, {
+      operationMode: "staffed",
+    });
+    expect(locked.status).toBe(409);
+    expect(await locked.json()).toMatchObject({ code: "MODE_LOCKED" });
+
+    // Re-sending the same mode after recruiting is still allowed.
+    const sameMode = await patchLeague(recruitLeague.id, owner.cookie, {
+      matchWindowDays: 11,
+      operationMode: "autonomous",
+    });
+    expect(sameMode.status).toBe(200);
+    expect(
+      modeView(((await sameMode.json()) as CreatedLeagueResponse).league)
+        .matchWindowDays
+    ).toBe(11);
+  });
+
+  it("exposes organization.isOfficial on public list and detail responses", async () => {
+    const { club, owner } = await setupClub({
+      name: "Official Club",
+      ownerName: "Official Host",
+    });
+    const created = await createLeagueOk(owner.cookie, club.id, {
+      name: "Official Flex",
+      operationMode: "autonomous",
+      visibility: "public",
+    });
+    await testDb()
+      .update(organization)
+      .set({ isOfficial: true })
+      .where(eq(organization.id, club.id));
+
+    const listResponse = await api(`/api/v1/leagues?organizationId=${club.id}`);
+    expect(listResponse.status).toBe(200);
+    const listBody = (await listResponse.json()) as {
+      leagues: { organization: { isOfficial: boolean } | null }[];
+    };
+    expect(listBody.leagues).toHaveLength(1);
+    expect(
+      listBody.leagues.every((item) => item.organization?.isOfficial === true)
+    ).toBe(true);
+
+    const detailResponse = await api(`/api/v1/leagues/public/${created.id}`);
+    expect(detailResponse.status).toBe(200);
+    const detailBody = (await detailResponse.json()) as PublicLeagueResponse;
+    expect(detailBody.organization).toMatchObject({
+      id: club.id,
+      isOfficial: true,
+    });
   });
 });

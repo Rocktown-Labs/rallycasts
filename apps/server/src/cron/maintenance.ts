@@ -4,17 +4,40 @@ import {
   event,
   eventMatch,
   eventRegistration,
+  notification,
+  organizationMember,
 } from "@rallycaststv/db/schema/domain";
+import {
+  league,
+  leaguePayment,
+  leagueRosterMember,
+  leagueSession,
+  leagueSessionMatchup,
+} from "@rallycaststv/db/schema/leagues";
 import { and, eq, inArray, like, or, sql } from "drizzle-orm";
 
+import { LEAGUE_START_BLOCKED_TITLE } from "../lib/event-activity";
+import {
+  CHECKOUT_HOLD_GRACE_MS,
+  computeWeekWindowStart,
+  REMINDER_DUE_SOON_MS,
+  REMINDER_OVERDUE_MS,
+} from "../lib/league/autonomous";
+import { getLeagueCoordinatorStub } from "../lib/league/coordinator-client";
+import { MIN_ENTRANTS, MIN_SINGLES_ENTRANTS } from "../lib/league/presets";
 import { checkPushReceipts } from "../lib/push";
 
 export interface MaintenanceEnv {
   DB: D1Database;
   EMAIL?: SendEmail;
   EXPO_ACCESS_TOKEN?: string;
+  LEAGUE_COORDINATOR?: DurableObjectNamespace;
   USER_NOTIFICATIONS?: DurableObjectNamespace;
 }
+
+/** Cap autonomous league reconciliation work per hourly run. */
+export const MAX_RECONCILED_LEAGUES = 50;
+const DAY_MS = 86_400_000;
 
 /** Archive published events this long after they end. */
 const EVENT_ARCHIVE_GRACE_MS = 48 * 60 * 60 * 1000;
@@ -32,9 +55,175 @@ export interface MaintenanceResult {
   deletedDemoUsers: number;
   pushReceiptsChecked: number;
   pushTokensDisabled: number;
+  reconciledAutonomousLeagues: number;
 }
 
 const eventEndMillis = sql<number>`COALESCE(${event.endsAt}, ${event.startsAt} + ${DEFAULT_EVENT_DURATION_MS})`;
+
+/**
+ * Self-healing backstop for autonomous leagues whose exact-time DO alarm was
+ * missed (for example a row seeded directly in D1). It only pings the
+ * per-league coordinator for rows with an overdue deadline or pending hold;
+ * it never advances state itself and never polls healthy leagues.
+ */
+export async function reconcileAutonomousLeagues(
+  db: ReturnType<typeof createDb>,
+  env: Pick<MaintenanceEnv, "LEAGUE_COORDINATOR">,
+  now: number = Date.now()
+): Promise<number> {
+  const namespace = env.LEAGUE_COORDINATOR;
+  if (!namespace) {
+    return 0;
+  }
+
+  try {
+    const holdCutoff = now - CHECKOUT_HOLD_GRACE_MS;
+    const eligibleRosterCount = sql`(SELECT count(*) FROM ${leagueRosterMember} WHERE ${leagueRosterMember.leagueId} = ${league.id} AND ${leagueRosterMember.active} = 1 AND ${leagueRosterMember.paymentStatus} IN ('free','paid'))`;
+    const minimumRoster = sql`CASE WHEN ${league.matchupType} = 'singles' THEN ${MIN_SINGLES_ENTRANTS} ELSE ${MIN_ENTRANTS} END`;
+    const overdueStart = and(
+      eq(league.status, "recruiting"),
+      eq(league.startTrigger, "scheduled"),
+      sql`${league.seasonStartAt} IS NOT NULL`,
+      sql`${league.seasonStartAt} <= ${now}`,
+      sql`${eligibleRosterCount} >= ${minimumRoster}`
+    );
+    // A scheduled start that passes below the minimum stays recruiting, but the
+    // org admins still need the one-time blocked-start notice. Exclude rows
+    // already notified so they can't crowd out other overdue leagues forever.
+    // Only include blocked starts that have at least one possible recipient so
+    // a league with no org admins and no remaining host cannot consume a slot
+    // forever without ever writing the dedupe notification row.
+    const hasBlockedStartRecipient = sql`(${league.hostUserId} IS NOT NULL OR (${league.organizationId} IS NOT NULL AND EXISTS (SELECT 1 FROM ${organizationMember} WHERE ${organizationMember.organizationId} = ${league.organizationId} AND ${organizationMember.role} <> 'editor')))`;
+    const overdueBlockedStart = and(
+      eq(league.status, "recruiting"),
+      eq(league.startTrigger, "scheduled"),
+      sql`${league.seasonStartAt} IS NOT NULL AND ${league.seasonStartAt} <= ${now}`,
+      sql`${eligibleRosterCount} < ${minimumRoster}`,
+      hasBlockedStartRecipient,
+      sql`NOT EXISTS (SELECT 1 FROM ${notification} WHERE ${notification.entityType} = 'league' AND ${notification.entityId} = ${league.id} AND ${notification.title} = ${LEAGUE_START_BLOCKED_TITLE})`
+    );
+    const fullOnFull = and(
+      eq(league.status, "recruiting"),
+      eq(league.startTrigger, "on_full"),
+      sql`${eligibleRosterCount} >= ${league.maxUnits}`
+    );
+    const pendingHold = sql`EXISTS (SELECT 1 FROM ${leaguePayment} WHERE ${leaguePayment.leagueId} = ${league.id} AND ${leaguePayment.status} = 'pending' AND (${leaguePayment.createdAt} <= ${holdCutoff} OR (${leaguePayment.createdAt} IS NULL AND ${leaguePayment.expiresAt} <= ${now})))`;
+    // Only matchups on the currently active session are actionable by the
+    // planner; matchups left behind on completed sessions must not pin a
+    // league at the front of the reconciliation queue forever.
+    const overdueMatchup = sql`EXISTS (SELECT 1 FROM ${leagueSessionMatchup} INNER JOIN ${leagueSession} ON ${leagueSession.id} = ${leagueSessionMatchup.sessionId} WHERE ${leagueSessionMatchup.leagueId} = ${league.id} AND ${leagueSession.status} = 'active' AND ${leagueSessionMatchup.status} IN ('scheduled','in_progress') AND ${leagueSessionMatchup.dueAt} IS NOT NULL AND ${leagueSessionMatchup.dueAt} <= ${now})`;
+    const dueReminder = sql`EXISTS (SELECT 1 FROM ${leagueSessionMatchup} INNER JOIN ${leagueSession} ON ${leagueSession.id} = ${leagueSessionMatchup.sessionId} WHERE ${leagueSessionMatchup.leagueId} = ${league.id} AND ${leagueSession.status} = 'active' AND ${leagueSessionMatchup.status} IN ('scheduled','in_progress') AND ${leagueSessionMatchup.dueAt} IS NOT NULL AND ((${leagueSessionMatchup.reminderStage} < 2 AND ${leagueSessionMatchup.dueAt} <= ${now + REMINDER_DUE_SOON_MS}) OR (${leagueSessionMatchup.reminderStage} < 3 AND ${leagueSessionMatchup.dueAt} <= ${now + REMINDER_OVERDUE_MS})))`;
+    const overdueSession = sql`EXISTS (SELECT 1 FROM ${leagueSession} WHERE ${leagueSession.leagueId} = ${league.id} AND ${leagueSession.status} = 'active' AND ${leagueSession.scheduledAt} + ${league.matchWindowDays} * ${DAY_MS} <= ${now})`;
+    const resolvedActiveSession = sql`EXISTS (SELECT 1 FROM ${leagueSession} WHERE ${leagueSession.leagueId} = ${league.id} AND ${leagueSession.status} = 'active' AND ${leagueSession.scheduledAt} <= ${now} AND EXISTS (SELECT 1 FROM ${leagueSessionMatchup} WHERE ${leagueSessionMatchup.sessionId} = ${leagueSession.id}) AND NOT EXISTS (SELECT 1 FROM ${leagueSessionMatchup} WHERE ${leagueSessionMatchup.sessionId} = ${leagueSession.id} AND ${leagueSessionMatchup.status} IN ('scheduled','in_progress')))`;
+    const readyToComplete = and(
+      eq(league.status, "active"),
+      sql`${league.currentWeek} >= ${league.seasonWeeks}`,
+      sql`EXISTS (SELECT 1 FROM ${leagueSession} WHERE ${leagueSession.leagueId} = ${league.id} AND ${leagueSession.sessionNumber} = ${league.seasonWeeks} AND ${leagueSession.status} = 'completed')`
+    );
+
+    const rows = await db
+      .select({ id: league.id })
+      .from(league)
+      .where(
+        and(
+          eq(league.operationMode, "autonomous"),
+          inArray(league.status, ["recruiting", "active"]),
+          or(
+            overdueStart,
+            overdueBlockedStart,
+            fullOnFull,
+            pendingHold,
+            overdueMatchup,
+            dueReminder,
+            overdueSession,
+            resolvedActiveSession,
+            readyToComplete
+          )
+        )
+      )
+      .orderBy(league.updatedAt)
+      .limit(MAX_RECONCILED_LEAGUES);
+
+    const ids = rows.map((row) => row.id);
+    if (ids.length < MAX_RECONCILED_LEAGUES) {
+      // Week boundaries snap to day_of_week/start_time in the league time
+      // zone, which SQL can't evaluate. Fetch the coarse candidates (linear
+      // window start already passed) and filter with the planner's exact DST
+      // aware helper before spending reconciliation slots.
+      const coarseNextWeek = and(
+        eq(league.status, "active"),
+        sql`${league.currentWeek} < ${league.seasonWeeks}`,
+        sql`${league.startedAt} IS NOT NULL`,
+        sql`${league.startedAt} + ${league.currentWeek} * ${league.matchWindowDays} * ${DAY_MS} <= ${now}`,
+        sql`NOT EXISTS (SELECT 1 FROM ${leagueSession} WHERE ${leagueSession.leagueId} = ${league.id} AND ${leagueSession.sessionNumber} = ${league.currentWeek} + 1)`
+      );
+      const nextWeekCandidates = await db
+        .select({
+          currentWeek: league.currentWeek,
+          dayOfWeek: league.dayOfWeek,
+          id: league.id,
+          matchWindowDays: league.matchWindowDays,
+          startTime: league.startTime,
+          startedAt: league.startedAt,
+          timeZone: league.timeZone,
+        })
+        .from(league)
+        .where(and(eq(league.operationMode, "autonomous"), coarseNextWeek))
+        .orderBy(league.updatedAt)
+        // Bound the coarse scan; exact snapped-week filtering happens in JS
+        // and only has to inspect a small multiple of the per-run cap.
+        .limit(MAX_RECONCILED_LEAGUES * 4);
+      const remaining = MAX_RECONCILED_LEAGUES - ids.length;
+      const overdueNextWeekIds = nextWeekCandidates
+        .filter((row) => {
+          const startedAt = row.startedAt?.getTime() ?? null;
+          if (startedAt === null) {
+            return false;
+          }
+          const windowStart = computeWeekWindowStart(
+            {
+              dayOfWeek: row.dayOfWeek,
+              id: row.id,
+              matchWindowDays: row.matchWindowDays,
+              startTime: row.startTime,
+              startedAt,
+              timeZone: row.timeZone,
+            },
+            row.currentWeek + 1
+          );
+          return windowStart !== null && windowStart <= now;
+        })
+        .slice(0, remaining)
+        .map((row) => row.id);
+      const seen = new Set(ids);
+      for (const id of overdueNextWeekIds) {
+        if (!seen.has(id)) {
+          seen.add(id);
+          ids.push(id);
+        }
+      }
+    }
+
+    let synced = 0;
+    for (const id of ids) {
+      try {
+        const stub = getLeagueCoordinatorStub(namespace, id);
+        // oxlint-disable-next-line eslint/no-await-in-loop -- capped reconciliation backstop, sequential by design
+        await stub.sync(id);
+        synced += 1;
+      } catch (error) {
+        console.error(`Failed to reconcile autonomous league ${id}:`, error);
+      }
+    }
+    return synced;
+  } catch (error) {
+    console.error(
+      "Failed to query autonomous leagues for reconciliation:",
+      error
+    );
+    return 0;
+  }
+}
 
 export async function runMaintenance(
   db: ReturnType<typeof createDb>,
@@ -48,12 +237,17 @@ export async function runMaintenance(
     deletedDemoUsers: 0,
     pushReceiptsChecked: 0,
     pushTokensDisabled: 0,
+    reconciledAutonomousLeagues: 0,
   };
 
   if (env) {
     const pushResult = await checkPushReceipts(db, env);
     result.pushReceiptsChecked = pushResult.checked;
     result.pushTokensDisabled = pushResult.disabled;
+    result.reconciledAutonomousLeagues = await reconcileAutonomousLeagues(
+      db,
+      env
+    );
   }
 
   // 1. Archive pass: published events stay public only for a grace window
