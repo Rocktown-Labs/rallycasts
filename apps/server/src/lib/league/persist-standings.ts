@@ -548,8 +548,9 @@ export type CompleteSessionResult =
  * Ends an active session (spec 3.5 / 5.7): optionally voids pending
  * matchups, persists the standings snapshot and, for ladders, tonight's
  * ladder moves and step history, then completes the session and advances the
- * league week. Every write runs in one D1 batch, so a failure leaves nothing
- * half-written.
+ * league week. A status-guarded update claims the session first so concurrent
+ * ends can't both write; the remaining writes run in one D1 batch, and a
+ * failed batch puts the session back to active.
  */
 export const completeLeagueSession = async (
   db: Db,
