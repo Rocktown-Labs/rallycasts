@@ -12,10 +12,13 @@ type NewEventMatch = typeof eventMatch.$inferInsert;
 export const EVENT_MATCH_INSERT_CHUNK_SIZE = 4;
 
 /**
- * Inserts many event_match rows as chunked INSERTs inside one D1 batch, so a
- * large bracket stays under the bind limit and is still written atomically.
+ * Builds chunked INSERT statements for many event_match rows so a large
+ * bracket stays under the D1 bind limit when batched by the caller.
  */
-export const insertEventMatches = async (db: Db, rows: NewEventMatch[]) => {
+export const buildEventMatchInsertStatements = (
+  db: Db,
+  rows: NewEventMatch[]
+) => {
   const statements = [];
   for (
     let index = 0;
@@ -28,6 +31,12 @@ export const insertEventMatches = async (db: Db, rows: NewEventMatch[]) => {
         .values(rows.slice(index, index + EVENT_MATCH_INSERT_CHUNK_SIZE))
     );
   }
+  return statements;
+};
+
+/** Inserts many event_match rows atomically in one D1 batch. */
+export const insertEventMatches = async (db: Db, rows: NewEventMatch[]) => {
+  const statements = buildEventMatchInsertStatements(db, rows);
   const [first, ...rest] = statements;
   if (!first) {
     return;

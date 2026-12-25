@@ -253,6 +253,13 @@
       "when": 1798173454939,
       "tag": "0035_autonomous_leagues",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "6",
+      "when": 1798218589401,
+      "tag": "0036_league_skip_state_and_playoff_index",
+      "breakpoints": true
     }
   ]
 }

@@ -9,6 +9,7 @@ import {
   leagueSessionMatchup,
   leagueSessionMatchupPlayer,
   leagueStanding,
+  leagueTeam,
 } from "@rallycaststv/db/schema/leagues";
 import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
@@ -775,11 +776,25 @@ describe("computeNextLeagueAlarmAt", () => {
         },
       ],
     };
-    // The void matchup no longer arms; only the next week-open does.
+    // A void matchup keeps its active week open until due_at, so it arms the
+    // deadline alarm (no reminder nudges).
+    expect(computeNextLeagueAlarmAt(stage0, NOW + 1)).toBe(
+      dueAt - REMINDER_DUE_SOON_MS
+    );
+    expect(computeNextLeagueAlarmAt(resolved, NOW)).toBe(dueAt);
+    expect(computeNextLeagueAlarmAt({ ...resolved, seasonWeeks: 1 }, NOW)).toBe(
+      dueAt
+    );
     expect(
-      computeNextLeagueAlarmAt({ ...resolved, seasonWeeks: 1 }, NOW)
+      computeNextLeagueAlarmAt(
+        {
+          ...resolved,
+          seasonWeeks: 1,
+          sessions: [{ ...session, status: "completed" }],
+        },
+        NOW
+      )
     ).toBeNull();
-    expect(computeNextLeagueAlarmAt(resolved, NOW)).toBe(NOW + 6 * DAY);
   });
 
   it("ignores past deadlines and takes the earliest future one", () => {
@@ -1610,6 +1625,31 @@ describe("expireLeagueCheckoutHoldsForLeague (D1)", () => {
     const paid = await seedRoster({ leagueId, paymentStatus: "free" });
     const held = await seedRoster({ leagueId, paymentStatus: "pending" });
     const recent = await seedRoster({ leagueId, paymentStatus: "pending" });
+    const sub = await seedRoster({ leagueId, paymentStatus: "free" });
+    const teamId = "team-hold";
+    await db().insert(leagueTeam).values({
+      captainUserId: owner,
+      id: teamId,
+      leagueId,
+      name: "Hold Team",
+    });
+    const placement = {
+      squadLine: "SUB" as const,
+      subForUserId: held.userId,
+      teamId,
+    };
+    await db()
+      .update(leagueRosterMember)
+      .set(placement)
+      .where(eq(leagueRosterMember.id, held.id));
+    await db()
+      .update(leagueRosterMember)
+      .set({ squadLine: "A_TEAM", subForUserId: held.userId, teamId })
+      .where(eq(leagueRosterMember.id, sub.id));
+    await db()
+      .update(leagueRosterMember)
+      .set({ squadLine: "STARTER", teamId })
+      .where(eq(leagueRosterMember.id, paid.id));
     await db()
       .insert(leaguePayment)
       .values([
@@ -1656,15 +1696,33 @@ describe("expireLeagueCheckoutHoldsForLeague (D1)", () => {
       .select()
       .from(leagueRosterMember)
       .where(eq(leagueRosterMember.leagueId, leagueId));
-    expect(roster.find((row) => row.id === held.id)?.active).toBe(false);
+    const expiredMember = roster.find((row) => row.id === held.id);
+    expect(expiredMember?.active).toBe(false);
+    expect(expiredMember).toMatchObject({
+      squadLine: "STARTER",
+      subForUserId: null,
+      teamId: null,
+    });
     expect(roster.find((row) => row.id === recent.id)?.active).toBe(true);
-    expect(roster.find((row) => row.id === paid.id)?.active).toBe(true);
+    expect(roster.find((row) => row.id === paid.id)).toMatchObject({
+      active: true,
+      squadLine: "STARTER",
+      teamId,
+    });
+    // Another member's sub link to the expired hold is cleared; placement stays.
+    expect(roster.find((row) => row.id === sub.id)).toMatchObject({
+      active: true,
+      squadLine: "A_TEAM",
+      subForUserId: null,
+      teamId,
+    });
 
     const [row] = await db()
       .select()
       .from(league)
       .where(eq(league.id, leagueId));
-    expect(row?.currentUnits).toBe(2);
+    // paid + recent hold + the active sub member (no longer linked).
+    expect(row?.currentUnits).toBe(3);
 
     expect(await expireLeagueCheckoutHoldsForLeague(db(), leagueId, NOW)).toBe(
       0

@@ -195,6 +195,7 @@ export const league = sqliteTable(
     index("league_host_status_idx").on(table.hostUserId, table.status),
     index("league_program_status_idx").on(table.programId, table.status),
     index("league_operation_status_idx").on(table.operationMode, table.status),
+    index("league_playoff_event_idx").on(table.playoffEventId),
     uniqueIndex("league_join_code_idx").on(table.joinCode),
     index("league_organization_status_idx").on(
       table.organizationId,
@@ -379,6 +380,7 @@ export const leagueCheckIn = sqliteTable(
     sessionId: text("session_id")
       .notNull()
       .references(() => leagueSession.id, { onDelete: "cascade" }),
+    skipJson: text("skip_json"),
     status: text("status", {
       enum: ["checked_in", "sitting_out", "withdrawn"],
     })

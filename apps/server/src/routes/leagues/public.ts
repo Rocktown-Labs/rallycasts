@@ -4,9 +4,11 @@ import { organization } from "@rallycaststv/db/schema/domain";
 import {
   league,
   leagueDivision,
+  leagueLadderStepHistory,
   leagueMatchup,
   leagueRosterMember,
   leagueSession,
+  leagueStanding,
   leagueTeam,
 } from "@rallycaststv/db/schema/leagues";
 import { and, asc, eq, inArray } from "drizzle-orm";
@@ -17,9 +19,17 @@ import { z } from "zod";
 
 import { createId } from "../../lib/ids";
 import { getLeagueManager } from "../../lib/league/access";
+import {
+  asBatch,
+  computeAndPersistStandings,
+  standingsSubjectType,
+} from "../../lib/league/persist-standings";
+import { resolveStepFloor } from "../../lib/league/standings";
 import type { AppEnv } from "../../lib/types";
 import { optionalAuth, requireAuth } from "../../middleware/auth";
+import { buildAutonomousMatchupBoard } from "./player-matchups";
 import { queueLeagueSync, withLeagueMode } from "./response";
+import { accessErrorBody, errorBody } from "./route-helpers";
 import {
   countActiveRoster,
   findUserByUsername,
@@ -44,9 +54,15 @@ import type {
   OrganizationRecord,
   RosterMemberRecord,
   SessionSummary,
+  StandingRow,
   TeamRow,
   UserSummary,
 } from "./shared";
+import {
+  computePreviewForActiveSession,
+  standingsConfig,
+  toStandingRows,
+} from "./standings-view";
 
 const listQuerySchema = z.object({
   containerType: z.enum(["league", "ladder"]).optional(),
@@ -476,6 +492,7 @@ const joinWithPartner = async (
   };
   return {
     body: {
+      ...(paymentStatus === "pending" ? { checkoutRequired: true } : {}),
       member: callerRow,
       members: [callerRow, partnerRow],
       team: teamRow,
@@ -530,6 +547,7 @@ const joinSolo = async (db: Db, context: JoinContext): Promise<JoinResult> => {
   const teamName = await getTeamName(db, memberRecord.teamId);
   return {
     body: {
+      ...(paymentStatus === "pending" ? { checkoutRequired: true } : {}),
       member: toRosterMemberRow(memberRecord, callerSummary, teamName),
     },
     status: 201,
@@ -540,6 +558,84 @@ const toPublicOrganization = (org: OrganizationRecord) => ({
   ...toOrganizationSummary(org),
   isOfficial: org.isOfficial,
 });
+
+const ladderStepSchema = z.object({
+  step: z.number().int().min(1),
+});
+
+/**
+ * Live standings projection for league reads: when a session is active, or an
+ * active roster member/team is missing from the persisted snapshot, compute in
+ * memory over completed sessions plus the active session without persisting
+ * (the public standings shape is intentionally live per spec §5.8).
+ */
+const standingsProjection = async (
+  db: Db,
+  record: LeagueRecord,
+  checkMissingSubject: boolean
+): Promise<{ standings: StandingRow[] } | null> => {
+  const activeSessions = await db
+    .select({ id: leagueSession.id })
+    .from(leagueSession)
+    .where(
+      and(
+        eq(leagueSession.leagueId, record.id),
+        eq(leagueSession.status, "active")
+      )
+    );
+  if (activeSessions.length === 0 && !checkMissingSubject) {
+    return null;
+  }
+  if (checkMissingSubject && activeSessions.length === 0) {
+    const rosterSubjectType = standingsSubjectType(record);
+    const [persisted, rosterRows, teamRows] = await Promise.all([
+      db
+        .select({
+          subjectId: leagueStanding.subjectId,
+          subjectType: leagueStanding.subjectType,
+        })
+        .from(leagueStanding)
+        .where(eq(leagueStanding.leagueId, record.id)),
+      rosterSubjectType === "team"
+        ? Promise.resolve([])
+        : db
+            .select({ userId: leagueRosterMember.userId })
+            .from(leagueRosterMember)
+            .where(
+              and(
+                eq(leagueRosterMember.leagueId, record.id),
+                eq(leagueRosterMember.active, true)
+              )
+            ),
+      rosterSubjectType === "team"
+        ? db
+            .select({ id: leagueTeam.id })
+            .from(leagueTeam)
+            .where(
+              and(
+                eq(leagueTeam.leagueId, record.id),
+                eq(leagueTeam.active, true)
+              )
+            )
+        : Promise.resolve([]),
+    ]);
+    const snapshotIds = new Set(
+      persisted
+        .filter((row) => row.subjectType === rosterSubjectType)
+        .map((row) => row.subjectId)
+    );
+    const activeIds =
+      rosterSubjectType === "team"
+        ? (teamRows as { id: string }[]).map((row) => row.id)
+        : (rosterRows as { userId: string }[]).map((row) => row.userId);
+    const missingSubject = activeIds.some((id) => !snapshotIds.has(id));
+    if (!missingSubject) {
+      return null;
+    }
+  }
+  const computed = await computePreviewForActiveSession(db, record);
+  return { standings: await toStandingRows(db, record.id, computed) };
+};
 
 export const publicRouter = new Hono<AppEnv>()
   .get("/", zValidator("query", listQuerySchema, validationHook), async (c) => {
@@ -737,6 +833,9 @@ export const publicRouter = new Hono<AppEnv>()
       const teamName = await getTeamName(db, existingCaller.teamId);
       return c.json(
         {
+          ...(existingCaller.paymentStatus === "pending"
+            ? { checkoutRequired: true }
+            : {}),
           alreadyOnRoster: true,
           member: toRosterMemberRow(existingCaller, callerSummary, teamName),
         },
@@ -777,6 +876,18 @@ export const publicRouter = new Hono<AppEnv>()
         HttpStatusCodes.NOT_FOUND
       );
     }
+    if (access.league.operationMode === "autonomous") {
+      const board = await buildAutonomousMatchupBoard(
+        db,
+        access.league,
+        c.var.authSession?.user?.id,
+        access.manager
+      );
+      return c.json(
+        { matchups: board.matchups, weeks: board.weeks },
+        HttpStatusCodes.OK
+      );
+    }
     const matchups = await db
       .select()
       .from(leagueMatchup)
@@ -794,22 +905,28 @@ export const publicRouter = new Hono<AppEnv>()
       userId,
       c.req.query("code")
     );
-    let resolvedLeagueId: string | null = null;
+    let record: LeagueRecord | null = null;
+    let isManager = false;
     if (access.ok) {
-      resolvedLeagueId = access.league.id;
+      record = access.league;
+      isManager = access.manager;
     } else if (userId) {
       const manager = await getLeagueManager(db, leagueId, userId);
       if (manager.ok) {
-        resolvedLeagueId = manager.league.id;
+        record = manager.league;
+        isManager = true;
       }
     }
-    if (!resolvedLeagueId) {
+    if (!record) {
       return c.json(
         { code: "LEAGUE_NOT_FOUND", message: "League not found" },
         HttpStatusCodes.NOT_FOUND
       );
     }
-    let standings = await listStandings(db, resolvedLeagueId);
+    const liveProjection = await standingsProjection(db, record, isManager);
+    let standings =
+      liveProjection?.standings ?? (await listStandings(db, record.id));
+    const usedLive = liveProjection !== null;
     const divisionId = c.req.query("divisionId");
     if (divisionId) {
       standings = standings.filter((row) => row.divisionId === divisionId);
@@ -818,5 +935,136 @@ export const publicRouter = new Hono<AppEnv>()
     if (includeIneligible === "0" || includeIneligible === "false") {
       standings = standings.filter((row) => row.eligible);
     }
+    const divisions = await listDivisions(db, record.id);
+    return c.json(
+      {
+        config: standingsConfig(record, isManager),
+        divisions,
+        live: usedLive,
+        standings,
+      },
+      HttpStatusCodes.OK
+    );
+  })
+  .post("/:id/standings/recompute", requireAuth, async (c) => {
+    const db = createDb(c.env.DB);
+    const access = await getLeagueManager(
+      db,
+      c.req.param("id"),
+      c.var.authSession.user.id
+    );
+    if (!access.ok) {
+      return c.json(accessErrorBody(access), access.status);
+    }
+    const computed = await computeAndPersistStandings(db, access.league);
+    const standings = await toStandingRows(db, access.league.id, computed);
     return c.json({ standings }, HttpStatusCodes.OK);
-  });
+  })
+  .patch(
+    "/:id/standings/:userId/step",
+    requireAuth,
+    zValidator("json", ladderStepSchema, validationHook),
+    async (c) => {
+      const db = createDb(c.env.DB);
+      const access = await getLeagueManager(
+        db,
+        c.req.param("id"),
+        c.var.authSession.user.id
+      );
+      if (!access.ok) {
+        return c.json(accessErrorBody(access), access.status);
+      }
+      const record = access.league;
+      if (record.containerType !== "ladder") {
+        return c.json(
+          errorBody("NOT_A_LADDER", "Ladder steps only apply to ladders"),
+          HttpStatusCodes.BAD_REQUEST
+        );
+      }
+      const input = c.req.valid("json");
+      const userId = c.req.param("userId");
+      const findStanding = async () => {
+        const [row] = await db
+          .select()
+          .from(leagueStanding)
+          .where(
+            and(
+              eq(leagueStanding.leagueId, record.id),
+              eq(leagueStanding.subjectType, "user"),
+              eq(leagueStanding.subjectId, userId)
+            )
+          )
+          .limit(1);
+        return row;
+      };
+      let standing = await findStanding();
+      if (!standing) {
+        // The manager standings view projects live roster members that aren't
+        // in the persisted snapshot yet; persist once before rejecting.
+        await computeAndPersistStandings(db, record);
+        standing = await findStanding();
+      }
+      if (!standing) {
+        return c.json(
+          errorBody("STANDING_NOT_FOUND", "Standing not found"),
+          HttpStatusCodes.NOT_FOUND
+        );
+      }
+      const [division] = standing.divisionId
+        ? await db
+            .select({ ladderStepFloor: leagueDivision.ladderStepFloor })
+            .from(leagueDivision)
+            .where(eq(leagueDivision.id, standing.divisionId))
+            .limit(1)
+        : [];
+      const stepFloor = resolveStepFloor(
+        record.ladderStepFloor,
+        division?.ladderStepFloor
+      );
+      if (input.step > stepFloor) {
+        return c.json(
+          validationErrorBody(`Step must be between 1 and ${stepFloor}`),
+          HttpStatusCodes.UNPROCESSABLE_ENTITY
+        );
+      }
+      const previousStep = standing.ladderStep ?? null;
+      const now = new Date();
+      if (previousStep !== input.step) {
+        const delta = previousStep === null ? 0 : previousStep - input.step;
+        // Spec §5.9: manual adjustments always record step history, including
+        // the first placement (from_step falls back to the new step).
+        const statements: BatchItem<"sqlite">[] = [
+          db.insert(leagueLadderStepHistory).values({
+            createdAt: now,
+            createdByUserId: c.var.authSession.user.id,
+            delta,
+            divisionId: standing.divisionId ?? null,
+            fromStep: previousStep ?? input.step,
+            id: createId(),
+            leagueId: record.id,
+            reason: "manual",
+            sessionId: null,
+            toStep: input.step,
+            userId,
+          }),
+          db
+            .update(leagueStanding)
+            .set({
+              ladderStep: input.step,
+              previousStep: previousStep ?? input.step,
+              stepDelta: delta,
+              updatedAt: now,
+            })
+            .where(eq(leagueStanding.id, standing.id)),
+        ];
+        await db.batch(asBatch(statements));
+        await computeAndPersistStandings(db, record);
+      }
+      const rows = await listStandings(db, record.id);
+      const updated =
+        rows.find(
+          (row) => row.subjectType === "user" && row.subjectId === userId
+        ) ?? null;
+      return c.json({ standing: updated }, HttpStatusCodes.OK);
+    }
+  );

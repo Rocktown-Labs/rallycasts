@@ -350,9 +350,13 @@ const activeSessionReadyToClose = (
     (matchup) => matchup.sessionId === activeSession.id
   );
   const dueAt = sessionDueAt(state, activeSession);
+  // Void matchups (skip-a-week, manager void) don't complete a week early:
+  // a skipped player can still undo until due_at while the week stays open.
   const unresolved = matchups.some(
     (matchup) =>
-      matchup.status === "scheduled" || matchup.status === "in_progress"
+      matchup.status === "scheduled" ||
+      matchup.status === "in_progress" ||
+      matchup.status === "void"
   );
   return (
     now >= dueAt ||
@@ -460,11 +464,24 @@ export const computeNextLeagueAlarmAt = (
     }
   }
 
+  const activeSessionIds = new Set(
+    state.sessions
+      .filter((session) => session.status === "active")
+      .map((session) => session.id)
+  );
   for (const matchup of state.matchups) {
-    if (matchup.status !== "scheduled" && matchup.status !== "in_progress") {
+    if (matchup.dueAt === null) {
       continue;
     }
-    if (matchup.dueAt === null) {
+    if (matchup.status === "void") {
+      // A skipped/void matchup holds its active week open until due_at so the
+      // skip can be undone; wake the coordinator at that deadline.
+      if (activeSessionIds.has(matchup.sessionId)) {
+        consider(matchup.dueAt);
+      }
+      continue;
+    }
+    if (matchup.status !== "scheduled" && matchup.status !== "in_progress") {
       continue;
     }
     if (matchup.reminderStage < 2) {
@@ -1427,6 +1444,7 @@ export const expireLeagueCheckoutHoldsForLeague = async (
     .select({
       id: leaguePayment.id,
       rosterMemberId: leaguePayment.rosterMemberId,
+      userId: leaguePayment.userId,
     })
     .from(leaguePayment)
     .where(
@@ -1463,15 +1481,37 @@ export const expireLeagueCheckoutHoldsForLeague = async (
         ) as unknown as BatchItem<"sqlite">
     );
   }
+  const staleUserIds = [
+    ...new Set(stalePayments.map((payment) => payment.userId)),
+  ];
   for (const chunk of chunkRows(rosterIds, 80)) {
     statements.push(
       db
         .update(leagueRosterMember)
-        .set({ active: false, updatedAt: nowDate })
+        .set({
+          active: false,
+          squadLine: "STARTER",
+          subForUserId: null,
+          teamId: null,
+          updatedAt: nowDate,
+        })
         .where(
           and(
             inArray(leagueRosterMember.id, chunk),
             eq(leagueRosterMember.paymentStatus, "pending")
+          )
+        ) as unknown as BatchItem<"sqlite">
+    );
+  }
+  for (const chunk of chunkRows(staleUserIds, 80)) {
+    statements.push(
+      db
+        .update(leagueRosterMember)
+        .set({ subForUserId: null, updatedAt: nowDate })
+        .where(
+          and(
+            eq(leagueRosterMember.leagueId, leagueId),
+            inArray(leagueRosterMember.subForUserId, chunk)
           )
         ) as unknown as BatchItem<"sqlite">
     );

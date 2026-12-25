@@ -73,7 +73,7 @@ export const PUBLIC_STATUSES = ["recruiting", "active", "playoffs"] as const;
 /** Keep each IN (...) well under D1's 100 bound-parameter statement limit. */
 const QUERY_ID_CHUNK = 45;
 
-const chunkIds = (ids: string[]): string[][] => {
+export const chunkIds = (ids: string[]): string[][] => {
   const unique = [...new Set(ids)];
   const chunks: string[][] = [];
   for (let index = 0; index < unique.length; index += QUERY_ID_CHUNK) {
@@ -541,7 +541,7 @@ export const listStandings = async (
   db: Db,
   leagueId: string
 ): Promise<StandingRow[]> => {
-  const [divisions, standingRows] = await Promise.all([
+  const [divisions, standingRows, rosterRows] = await Promise.all([
     db
       .select()
       .from(leagueDivision)
@@ -551,10 +551,31 @@ export const listStandings = async (
       .from(leagueStanding)
       .where(eq(leagueStanding.leagueId, leagueId))
       .orderBy(asc(leagueStanding.rank), asc(leagueStanding.id)),
+    db
+      .select({
+        active: leagueRosterMember.active,
+        createdAt: leagueRosterMember.createdAt,
+        displayName: leagueRosterMember.displayName,
+        userId: leagueRosterMember.userId,
+      })
+      .from(leagueRosterMember)
+      .where(eq(leagueRosterMember.leagueId, leagueId)),
   ]);
   const divisionNameById = new Map(
     divisions.map((division) => [division.id, division.name])
   );
+  // Match loadStandingsSource's subject display name: active rows first,
+  // earliest joiner wins, roster display name falls back to account name.
+  const rosterNameByUser = new Map<string, string>();
+  for (const member of rosterRows.toSorted(
+    (left, right) =>
+      Number(right.active) - Number(left.active) ||
+      (left.createdAt?.getTime() ?? 0) - (right.createdAt?.getTime() ?? 0)
+  )) {
+    if (member.displayName && !rosterNameByUser.has(member.userId)) {
+      rosterNameByUser.set(member.userId, member.displayName);
+    }
+  }
 
   if (standingRows.length > 0) {
     const userIds = standingRows
@@ -601,7 +622,9 @@ export const listStandings = async (
         avgPointDiff: row.avgPointDiff,
         displayName:
           row.subjectType === "user"
-            ? (memberUser?.name ?? "Player")
+            ? (rosterNameByUser.get(row.subjectId) ??
+              memberUser?.name ??
+              "Player")
             : (team?.name ?? "Team"),
         divisionId: row.divisionId ?? null,
         divisionName: row.divisionId

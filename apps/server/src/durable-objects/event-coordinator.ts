@@ -1,4 +1,5 @@
 import { createDb } from "@rallycaststv/db";
+import { user as userTable } from "@rallycaststv/db/schema/auth";
 import {
   event,
   eventMatch,
@@ -6,14 +7,21 @@ import {
   eventScoreSubmission,
   organizationMember,
 } from "@rallycaststv/db/schema/domain";
+import { league } from "@rallycaststv/db/schema/leagues";
 import { DurableObject } from "cloudflare:workers";
-import { and, asc, eq, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 
 import { planSingleEliminationAdvancement } from "../lib/bracket";
 import { enqueueEventActivity } from "../lib/event-activity";
 import type { EventActivityMessage } from "../lib/event-activity";
 import { insertEventMatches } from "../lib/event-matches";
 import { createId } from "../lib/ids";
+import { D1_SAFE_BIND_LIMIT } from "../lib/league/chunks";
+import {
+  createSideLabelResolver,
+  loadLeagueSideLabels,
+} from "../lib/league/labels";
+import type { SideUserSummary } from "../lib/league/labels";
 
 interface EventCoordinatorEnv {
   DB: D1Database;
@@ -157,7 +165,7 @@ export class EventCoordinator extends DurableObject<EventCoordinatorEnv> {
         )
       )
       .limit(1);
-    const matches = await db
+    const matchRows = await db
       .select()
       .from(eventMatch)
       .where(eq(eventMatch.eventId, eventId))
@@ -167,6 +175,79 @@ export class EventCoordinator extends DurableObject<EventCoordinatorEnv> {
       .from(eventScoreSubmission)
       .where(eq(eventScoreSubmission.eventId, eventId))
       .orderBy(asc(eventScoreSubmission.createdAt));
+
+    // League playoff sides prefer the stored team label; later rounds fill
+    // in on advancement. Non-playoff events keep their stored labels.
+    const [playoffLeague] = await db
+      .select({ id: league.id })
+      .from(league)
+      .where(eq(league.playoffEventId, eventId))
+      .limit(1);
+    let matches = matchRows;
+    if (playoffLeague) {
+      const playerIds = [
+        ...new Set(
+          matchRows.flatMap((match) =>
+            [match.playerOneUserId, match.playerTwoUserId].filter(
+              (value): value is string => Boolean(value)
+            )
+          )
+        ),
+      ];
+      const userIdChunks: string[][] = [];
+      for (
+        let index = 0;
+        index < playerIds.length;
+        index += D1_SAFE_BIND_LIMIT
+      ) {
+        userIdChunks.push(playerIds.slice(index, index + D1_SAFE_BIND_LIMIT));
+      }
+      const userRowChunks = await Promise.all(
+        userIdChunks.map((chunk) =>
+          db
+            .select({
+              displayUsername: userTable.displayUsername,
+              id: userTable.id,
+              name: userTable.name,
+              username: userTable.username,
+            })
+            .from(userTable)
+            .where(inArray(userTable.id, chunk))
+        )
+      );
+      const userSummaryById = new Map<string, SideUserSummary>();
+      for (const row of userRowChunks.flat()) {
+        userSummaryById.set(row.id, {
+          displayName: row.displayUsername ?? row.name,
+          name: row.name,
+          username: row.username,
+        });
+      }
+      const { teamNameById, teamNameByUser } = await loadLeagueSideLabels(
+        db,
+        playoffLeague.id
+      );
+      const resolve = createSideLabelResolver({
+        teamNameById,
+        teamNameByUser,
+        userSummaryById,
+      });
+      matches = matchRows.map((match) => ({
+        ...match,
+        sideOneLabel:
+          resolve({
+            explicitLabel: match.sideOneLabel,
+            teamId: match.sideOneTeamId,
+            userId: match.playerOneUserId,
+          }) ?? match.sideOneLabel,
+        sideTwoLabel:
+          resolve({
+            explicitLabel: match.sideTwoLabel,
+            teamId: match.sideTwoTeamId,
+            userId: match.playerTwoUserId,
+          }) ?? match.sideTwoLabel,
+      }));
+    }
 
     return {
       matches,

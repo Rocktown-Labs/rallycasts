@@ -316,9 +316,21 @@ const inDivision = (
   subjectDivision: string | null
 ) => sessionDivision === null || sessionDivision === subjectDivision;
 
-const stepFloorFor = (source: StandingsSource, divisionId: string | null) =>
-  source.divisions.find((division) => division.id === divisionId)
-    ?.ladderStepFloor ?? source.league.ladderStepFloor;
+/** A division's Step floor falls back to the league default when unset. */
+export const resolveStepFloor = (
+  leagueFloor: number,
+  divisionFloor?: number | null
+): number => divisionFloor ?? leagueFloor;
+
+export const stepFloorFor = (
+  source: StandingsSource,
+  divisionId: string | null
+): number =>
+  resolveStepFloor(
+    source.league.ladderStepFloor,
+    source.divisions.find((division) => division.id === divisionId)
+      ?.ladderStepFloor
+  );
 
 /**
  * Ladder Steps for every subject: stored steps are kept; a brand-new

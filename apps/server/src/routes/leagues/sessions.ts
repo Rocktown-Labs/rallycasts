@@ -156,7 +156,7 @@ export interface SessionRow extends SessionSummary {
   startedAt: string | null;
 }
 
-const toSessionRow = (
+export const toSessionRow = (
   session: SessionRecord,
   now = new Date()
 ): SessionRow => ({
@@ -216,7 +216,11 @@ const isTruthyFlag = (value: unknown) =>
 // Data helpers
 // ---------------------------------------------------------------------------
 
-const findSession = async (db: Db, leagueId: string, sessionId: string) => {
+export const findSession = async (
+  db: Db,
+  leagueId: string,
+  sessionId: string
+) => {
   const [row] = await db
     .select()
     .from(leagueSession)
@@ -626,6 +630,7 @@ export const sessionsRouter = new Hono<AppEnv>()
           id: record.id,
           name: record.name,
           organizationSlug: org[0]?.slug ?? null,
+          timeZone: record.timeZone,
         },
         opensAt: session.checkInOpensAt?.toISOString() ?? null,
         session: {

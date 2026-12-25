@@ -20,7 +20,16 @@ import { z } from "zod";
 import { processAdBudgetCompleted } from "../lib/ads";
 import { createId } from "../lib/ids";
 import { readJsonPayload } from "../lib/json";
+import { processLeagueCheckoutEvent } from "../lib/league/payments";
 import { createNotification } from "../lib/notifications";
+import {
+  getStripeNumber as getNumber,
+  getStripeRecord as getRecord,
+  getStripeString as getString,
+  STRIPE_API_VERSION,
+  STRIPE_REQUEST_TIMEOUT_MS,
+  stripeForm,
+} from "../lib/stripe-form";
 import {
   PRO_TRIAL_DAYS,
   ensureProPriceId,
@@ -34,7 +43,6 @@ import type { AppEnv } from "../lib/types";
 import { requireAuth } from "../middleware/auth";
 import { requireVerifiedAuth } from "../middleware/security";
 
-const STRIPE_API_VERSION = "2026-07-29.dahlia";
 /**
  * Unified platform take rate on money flows: 10% on event entry fees and
  * casting payouts. RallyCasts Pro members pay half the casting fee.
@@ -44,36 +52,6 @@ const STRIPE_API_VERSION = "2026-07-29.dahlia";
 const APPLICATION_FEE_BASIS_POINTS = PLATFORM_FEE_BASIS_POINTS;
 /** RallyCasts Pro members pay this much less on casting requests. */
 const PRO_CASTING_DISCOUNT_BASIS_POINTS = 500;
-const STRIPE_REQUEST_TIMEOUT_MS = 10_000;
-
-const getRecord = (
-  value: unknown,
-  key: string
-): Record<string, unknown> | null => {
-  if (!value || typeof value !== "object") {
-    return null;
-  }
-  const property = (value as Record<string, unknown>)[key];
-  return property && typeof property === "object"
-    ? (property as Record<string, unknown>)
-    : null;
-};
-
-const getString = (value: unknown, key: string): string | null => {
-  if (!value || typeof value !== "object") {
-    return null;
-  }
-  const property = (value as Record<string, unknown>)[key];
-  return typeof property === "string" ? property : null;
-};
-
-const getNumber = (value: unknown, key: string): number | null => {
-  if (!value || typeof value !== "object") {
-    return null;
-  }
-  const property = (value as Record<string, unknown>)[key];
-  return typeof property === "number" ? property : null;
-};
 
 const stripeJson = async <T>(
   path: string,
@@ -105,37 +83,9 @@ const stripeJson = async <T>(
   }
 };
 
-export const stripeForm = async <T>(
-  path: string,
-  secret: string,
-  values: Record<string, string>,
-  idempotencyKey?: string
-): Promise<T> => {
-  const controller = new AbortController();
-  const timeout = setTimeout(
-    () => controller.abort(),
-    STRIPE_REQUEST_TIMEOUT_MS
-  );
-  try {
-    const response = await fetch(`https://api.stripe.com${path}`, {
-      body: new URLSearchParams(values),
-      headers: {
-        ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
-        Authorization: `Bearer ${secret}`,
-        "Content-Type": "application/x-www-form-urlencoded",
-        "Stripe-Version": STRIPE_API_VERSION,
-      },
-      method: "POST",
-      signal: controller.signal,
-    });
-    if (!response.ok) {
-      throw new Error(`Stripe request failed (${response.status})`);
-    }
-    return (await response.json()) as T;
-  } finally {
-    clearTimeout(timeout);
-  }
-};
+// Re-exported for existing callers (ads, casting jobs); the implementation
+// lives in lib/stripe-form so league payment modules can share it.
+export { stripeForm } from "../lib/stripe-form";
 
 const hexToBytes = (value: string): Uint8Array | null => {
   if (value.length % 2 !== 0 || !/^[a-f\d]+$/iu.test(value)) {
@@ -1250,10 +1200,14 @@ export const stripeRouter = new Hono<AppEnv>()
         object
       );
       if (!handledByPro) {
-        const handledByAds = object
-          ? await processAdBudgetCompleted(db, object)
+        const handledByLeague = object
+          ? await processLeagueCheckoutEvent(db, c.env, eventType, object)
           : false;
-        if (!handledByAds && object) {
+        const handledByAds =
+          !handledByLeague && object
+            ? await processAdBudgetCompleted(db, object)
+            : false;
+        if (!handledByLeague && !handledByAds && object) {
           await processCheckoutCompleted(
             db,
             c.env,

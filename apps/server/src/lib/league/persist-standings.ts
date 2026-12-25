@@ -28,13 +28,13 @@ import {
   PRESETS,
   legacyFormatToModern,
 } from "./presets";
-import { countGames } from "./scoring";
-import type { GameScore } from "./scoring";
+import { countGames, parseGamesJson } from "./scoring";
 import {
   clampStep,
   compareStandings,
   computeLadderMoves,
   computeSeasonStandings,
+  stepFloorFor,
 } from "./standings";
 import type {
   ComputedStanding,
@@ -125,26 +125,6 @@ const parseSort = (record: LeagueRecord): StandingSortKey[] => {
     .map((value) => value.trim())
     .filter(isSortKey);
   return keys.length > 0 ? keys : [...fallback];
-};
-
-const parseGames = (raw: string | null): GameScore[] => {
-  if (!raw) {
-    return [];
-  }
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed)
-      ? parsed.filter(
-          (game): game is GameScore =>
-            typeof game === "object" &&
-            game !== null &&
-            typeof (game as GameScore).a === "number" &&
-            typeof (game as GameScore).b === "number"
-        )
-      : [];
-  } catch {
-    return [];
-  }
 };
 
 export const parsePlanState = (raw: string | null): SessionPlanState | null => {
@@ -315,7 +295,7 @@ export const loadStandingsSource = async (
       .map((player) => player.userId);
 
   const standingsMatchups: StandingsMatchup[] = matchups.map((matchup) => {
-    const games = countGames(parseGames(matchup.gamesJson));
+    const games = countGames(parseGamesJson(matchup.gamesJson));
     return {
       completedAt: matchup.completedAt ?? null,
       divisionId: matchup.divisionId ?? null,
@@ -495,10 +475,7 @@ const ladderMovesFor = (args: {
   if (pods.length === 0) {
     return [];
   }
-  const stepFloor =
-    args.source.divisions.find(
-      (division) => division.id === args.session.divisionId
-    )?.ladderStepFloor ?? args.record.ladderStepFloor;
+  const stepFloor = stepFloorFor(args.source, args.session.divisionId);
   const currentSteps: Record<string, number> = {};
   for (const row of args.rows) {
     if (row.subjectType === "user") {
