@@ -1,9 +1,43 @@
 import { createDb } from "@rallycaststv/db";
 import { user } from "@rallycaststv/db/schema/auth";
-import { event, eventRegistration } from "@rallycaststv/db/schema/domain";
-import { and, eq, ne } from "drizzle-orm";
+import {
+  event,
+  eventRegistration,
+  notification,
+  organizationMember,
+  userProfile,
+} from "@rallycaststv/db/schema/domain";
+import {
+  league,
+  leagueRosterMember,
+  leagueSessionMatchup,
+  leagueSessionMatchupPlayer,
+} from "@rallycaststv/db/schema/leagues";
+import { and, eq, inArray, ne } from "drizzle-orm";
 
+import {
+  hasEmailTransport,
+  isDeliverableEmail,
+  sendTransactionalEmail,
+} from "../lib/email";
 import type { EventActivityMessage } from "../lib/event-activity";
+import { LEAGUE_START_BLOCKED_TITLE } from "../lib/event-activity";
+import {
+  LEAGUE_UNSUBSCRIBE_HEADERS,
+  RALLYCASTS_WEB_ORIGIN,
+  renderLeagueEmailHtml,
+  renderLeagueEmailText,
+} from "../lib/league-email";
+import {
+  REMINDER_DUE_SOON_MS,
+  REMINDER_OVERDUE_MS,
+} from "../lib/league/autonomous";
+import {
+  legacyFormatToModern,
+  minimumEntrants,
+  PRESETS,
+} from "../lib/league/presets";
+import { resolveTimeZone } from "../lib/league/time-zone";
 import { createNotification } from "../lib/notifications";
 import { sendTournamentNotification } from "../lib/tournament-notifications";
 
@@ -18,10 +52,27 @@ export interface Env {
   USER_NOTIFICATIONS?: DurableObjectNamespace;
 }
 
-const getEventParticipants = (
-  db: ReturnType<typeof createDb>,
-  eventId: string
-) =>
+type Db = ReturnType<typeof createDb>;
+type LeagueRecord = typeof league.$inferSelect;
+type MatchupRecord = typeof leagueSessionMatchup.$inferSelect;
+
+const ID_CHUNK = 80;
+const REMINDER_DUE_SOON_DAYS = Math.round(
+  REMINDER_DUE_SOON_MS / (24 * 60 * 60 * 1000)
+);
+const REMINDER_OVERDUE_HOURS = Math.round(
+  REMINDER_OVERDUE_MS / (60 * 60 * 1000)
+);
+
+const chunk = <T>(rows: readonly T[], size: number): T[][] => {
+  const chunks: T[][] = [];
+  for (let index = 0; index < rows.length; index += size) {
+    chunks.push(rows.slice(index, index + size));
+  }
+  return chunks;
+};
+
+const getEventParticipants = (db: Db, eventId: string) =>
   db
     .select({ userId: eventRegistration.userId })
     .from(eventRegistration)
@@ -34,7 +85,7 @@ const getEventParticipants = (
     );
 
 const notifyParticipants = async (
-  db: ReturnType<typeof createDb>,
+  db: Db,
   env: Env,
   eventId: string,
   input: {
@@ -62,11 +113,495 @@ const notifyParticipants = async (
   }
 };
 
+interface LeagueContact {
+  email: string;
+  emailNotificationsEnabled: boolean;
+  name: string;
+}
+
+const loadLeagueContacts = async (
+  db: Db,
+  userIds: string[]
+): Promise<Map<string, LeagueContact>> => {
+  const result = new Map<string, LeagueContact>();
+  const unique = [...new Set(userIds)];
+  for (const ids of chunk(unique, ID_CHUNK)) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- D1 bind-size chunks
+    const [users, profiles] = await Promise.all([
+      db
+        .select({ email: user.email, id: user.id, name: user.name })
+        .from(user)
+        .where(inArray(user.id, ids)),
+      db
+        .select({
+          emailNotificationsEnabled: userProfile.emailNotificationsEnabled,
+          userId: userProfile.userId,
+        })
+        .from(userProfile)
+        .where(inArray(userProfile.userId, ids)),
+    ]);
+    const profileByUser = new Map(
+      profiles.map((profile) => [
+        profile.userId,
+        profile.emailNotificationsEnabled,
+      ])
+    );
+    for (const row of users) {
+      result.set(row.id, {
+        email: row.email,
+        emailNotificationsEnabled: profileByUser.get(row.id) !== false,
+        name: row.name,
+      });
+    }
+  }
+  return result;
+};
+
+interface MatchupPlayerRow {
+  side: "a" | "b";
+  slot: number;
+  userId: string;
+}
+
+const loadMatchupPlayers = async (
+  db: Db,
+  matchupIds: string[]
+): Promise<Map<string, MatchupPlayerRow[]>> => {
+  const result = new Map<string, MatchupPlayerRow[]>();
+  for (const ids of chunk(matchupIds, ID_CHUNK)) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- D1 bind-size chunks
+    const rows = await db
+      .select({
+        matchupId: leagueSessionMatchupPlayer.matchupId,
+        side: leagueSessionMatchupPlayer.side,
+        slot: leagueSessionMatchupPlayer.slot,
+        userId: leagueSessionMatchupPlayer.userId,
+      })
+      .from(leagueSessionMatchupPlayer)
+      .where(inArray(leagueSessionMatchupPlayer.matchupId, ids));
+    for (const row of rows) {
+      const list = result.get(row.matchupId) ?? [];
+      list.push({ side: row.side, slot: row.slot, userId: row.userId });
+      result.set(row.matchupId, list);
+    }
+  }
+  for (const rows of result.values()) {
+    rows.sort((left, right) => left.slot - right.slot);
+  }
+  return result;
+};
+
+const formatDueDay = (dueAt: Date | null, timeZone: string | null): string => {
+  if (!dueAt) {
+    return "the due date";
+  }
+  return new Intl.DateTimeFormat("en-US", {
+    day: "numeric",
+    month: "short",
+    timeZone: resolveTimeZone(timeZone),
+    weekday: "short",
+  }).format(dueAt);
+};
+
+const sideLabel = (
+  matchup: MatchupRecord,
+  side: "a" | "b",
+  players: MatchupPlayerRow[],
+  contacts: Map<string, LeagueContact>
+): string => {
+  const explicit = side === "a" ? matchup.sideALabel : matchup.sideBLabel;
+  if (explicit && explicit.trim().length > 0) {
+    return explicit.trim();
+  }
+  const names = players
+    .filter((player) => player.side === side)
+    .map((player) => contacts.get(player.userId)?.name ?? "Opponent");
+  return names.length > 0 ? names.join(" & ") : "Opponent";
+};
+
+const sendLeagueEmail = async (
+  env: Env,
+  args: {
+    ctaLabel: string;
+    ctaUrl: string;
+    idempotencyKey: string;
+    name: string;
+    body: string;
+    title: string;
+    to: string;
+  }
+) => {
+  if (!hasEmailTransport(env)) {
+    return;
+  }
+  try {
+    const html = renderLeagueEmailHtml({
+      body: args.body,
+      ctaLabel: args.ctaLabel,
+      ctaUrl: args.ctaUrl,
+      recipientName: args.name,
+      title: args.title,
+    });
+    await sendTransactionalEmail(env, {
+      headers: { ...LEAGUE_UNSUBSCRIBE_HEADERS },
+      html,
+      idempotencyKey: args.idempotencyKey,
+      subject: args.title,
+      text: renderLeagueEmailText({
+        body: args.body,
+        ctaLabel: args.ctaLabel,
+        ctaUrl: args.ctaUrl,
+        recipientName: args.name,
+        title: args.title,
+      }),
+      to: [args.to],
+    });
+  } catch (error) {
+    console.error("Failed to send league reminder email:", error);
+  }
+};
+
+const canEmailContact = (env: Env, contact: LeagueContact | undefined) =>
+  Boolean(
+    contact &&
+    hasEmailTransport(env) &&
+    contact.email &&
+    contact.emailNotificationsEnabled &&
+    isDeliverableEmail(contact.email)
+  );
+
+const loadActiveRosterUserIds = async (
+  db: Db,
+  leagueId: string,
+  paidOnly: boolean
+): Promise<string[]> => {
+  const rows = await db
+    .select({ userId: leagueRosterMember.userId })
+    .from(leagueRosterMember)
+    .where(
+      paidOnly
+        ? and(
+            eq(leagueRosterMember.leagueId, leagueId),
+            eq(leagueRosterMember.active, true),
+            inArray(leagueRosterMember.paymentStatus, ["free", "paid"])
+          )
+        : and(
+            eq(leagueRosterMember.leagueId, leagueId),
+            eq(leagueRosterMember.active, true)
+          )
+    );
+  return [...new Set(rows.map((row) => row.userId))];
+};
+
+const loadLeagueForActivity = async (
+  db: Db,
+  leagueId: string
+): Promise<LeagueRecord | null> => {
+  const [record] = await db
+    .select()
+    .from(league)
+    .where(eq(league.id, leagueId))
+    .limit(1);
+  return record ?? null;
+};
+
+const getLeagueSessionFormat = (record: LeagueRecord) =>
+  record.sessionFormat ?? legacyFormatToModern(record.format).sessionFormat;
+
+const handleLeagueWeekReady = async (
+  db: Db,
+  env: Env,
+  message: Extract<EventActivityMessage, { type: "league.week.ready" }>
+) => {
+  const record = await loadLeagueForActivity(db, message.leagueId);
+  if (!record) {
+    return;
+  }
+  const leagueHref = `/leagues/${record.id}`;
+
+  if (message.reason === "not_enough_players") {
+    const userIds = await loadActiveRosterUserIds(db, record.id, false);
+    for (const userId of userIds) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- notification fan-out; sequential by design
+      await createNotification(
+        db,
+        {
+          body: `Week ${message.weekNumber} was skipped because not enough players signed up. The season moves on to the next week.`,
+          entityId: record.id,
+          entityType: "league",
+          href: leagueHref,
+          title: "Not enough players this week",
+          type: "league",
+          userId,
+        },
+        env
+      );
+    }
+    return;
+  }
+
+  const matchupRows = await db
+    .select()
+    .from(leagueSessionMatchup)
+    .where(
+      and(
+        eq(leagueSessionMatchup.leagueId, record.id),
+        eq(leagueSessionMatchup.sessionId, message.sessionId)
+      )
+    );
+  const wantedIds = new Set(message.matchupIds);
+  const matchups = matchupRows.filter(
+    (matchup) =>
+      wantedIds.has(matchup.id) &&
+      (matchup.status === "scheduled" || matchup.status === "in_progress")
+  );
+  if (matchups.length === 0) {
+    return;
+  }
+
+  const playersByMatchup = await loadMatchupPlayers(
+    db,
+    matchups.map((matchup) => matchup.id)
+  );
+  const allUserIds: string[] = [];
+  for (const players of playersByMatchup.values()) {
+    allUserIds.push(...players.map((player) => player.userId));
+  }
+  const contacts = await loadLeagueContacts(db, allUserIds);
+
+  for (const matchup of matchups) {
+    const players = playersByMatchup.get(matchup.id) ?? [];
+    const opponentForSide = {
+      a: sideLabel(matchup, "b", players, contacts),
+      b: sideLabel(matchup, "a", players, contacts),
+    };
+    const dueDay = formatDueDay(matchup.dueAt, record.timeZone);
+    const title = `Your week ${message.weekNumber} match is ready`;
+    const href = leagueHref;
+    const notified = new Set<string>();
+    for (const player of players) {
+      if (notified.has(player.userId)) {
+        continue;
+      }
+      notified.add(player.userId);
+      const body = `${opponentForSide[player.side]}. Pick a time and play by ${dueDay}.`;
+      const contact = contacts.get(player.userId);
+      // oxlint-disable-next-line eslint/no-await-in-loop -- notification fan-out; sequential by design
+      await createNotification(
+        db,
+        {
+          body,
+          entityId: record.id,
+          entityType: "league",
+          href,
+          title,
+          type: "league",
+          userId: player.userId,
+        },
+        env
+      );
+      if (canEmailContact(env, contact)) {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- email fan-out; sequential by design
+        await sendLeagueEmail(env, {
+          body,
+          ctaLabel: "View match",
+          ctaUrl: `${RALLYCASTS_WEB_ORIGIN}${href}`,
+          idempotencyKey: `league-week-ready/${matchup.id}/${player.userId}`,
+          name: contact?.name ?? "Player",
+          title,
+          to: contact?.email ?? "",
+        });
+      }
+    }
+  }
+};
+
+const handleLeagueMatchupReminder = async (
+  db: Db,
+  env: Env,
+  message: Extract<EventActivityMessage, { type: "league.matchup.reminder" }>
+) => {
+  const record = await loadLeagueForActivity(db, message.leagueId);
+  if (!record) {
+    return;
+  }
+  const [matchup] = await db
+    .select()
+    .from(leagueSessionMatchup)
+    .where(
+      and(
+        eq(leagueSessionMatchup.id, message.matchupId),
+        eq(leagueSessionMatchup.leagueId, record.id)
+      )
+    )
+    .limit(1);
+  if (
+    !matchup ||
+    (matchup.status !== "scheduled" && matchup.status !== "in_progress")
+  ) {
+    return;
+  }
+  const playersByMatchup = await loadMatchupPlayers(db, [matchup.id]);
+  const players = playersByMatchup.get(matchup.id) ?? [];
+  if (players.length === 0) {
+    return;
+  }
+  const contacts = await loadLeagueContacts(
+    db,
+    players.map((player) => player.userId)
+  );
+  const dueDay = formatDueDay(matchup.dueAt, record.timeZone);
+  const href = `/leagues/${record.id}`;
+  const isLastCall = message.stage === 3;
+  const title = isLastCall
+    ? "Last call for your match"
+    : `Match due in ${REMINDER_DUE_SOON_DAYS} days`;
+  const body = isLastCall
+    ? `Post a score in the next ${REMINDER_OVERDUE_HOURS} hours or the match won't count.`
+    : `Play and post your score by ${dueDay}.`;
+  const notified = new Set<string>();
+  for (const player of players) {
+    if (notified.has(player.userId)) {
+      continue;
+    }
+    notified.add(player.userId);
+    const contact = contacts.get(player.userId);
+    // oxlint-disable-next-line eslint/no-await-in-loop -- notification fan-out; sequential by design
+    await createNotification(
+      db,
+      {
+        body,
+        entityId: record.id,
+        entityType: "league",
+        href,
+        title,
+        type: "league",
+        userId: player.userId,
+      },
+      env
+    );
+    if (isLastCall && canEmailContact(env, contact)) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- email fan-out; sequential by design
+      await sendLeagueEmail(env, {
+        body,
+        ctaLabel: "Post your score",
+        ctaUrl: `https://rallycasts.com${href}`,
+        idempotencyKey: `league-reminder-stage-3/${matchup.id}/${player.userId}`,
+        name: contact?.name ?? "Player",
+        title,
+        to: contact?.email ?? "",
+      });
+    }
+  }
+};
+
+const handleLeagueStartBlocked = async (
+  db: Db,
+  env: Env,
+  message: Extract<EventActivityMessage, { type: "league.start.blocked" }>
+) => {
+  const record = await loadLeagueForActivity(db, message.leagueId);
+  if (!record || !record.organizationId) {
+    return;
+  }
+  const admins = await db
+    .select({ userId: organizationMember.userId })
+    .from(organizationMember)
+    .where(
+      and(
+        eq(organizationMember.organizationId, record.organizationId),
+        ne(organizationMember.role, "editor")
+      )
+    );
+  const format = getLeagueSessionFormat(record);
+  const noun = PRESETS[format].requiresTeams ? "teams" : "players";
+  const minimum = minimumEntrants(record.matchupType);
+  const body = `${record.name} is ready to start but still needs at least ${minimum} ${noun}. Share the join link to fill the roster.`;
+  for (const admin of admins) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- notification fan-out; sequential by design
+    const [existing] = await db
+      .select({ id: notification.id })
+      .from(notification)
+      .where(
+        and(
+          eq(notification.userId, admin.userId),
+          eq(notification.entityType, "league"),
+          eq(notification.entityId, record.id),
+          eq(notification.title, LEAGUE_START_BLOCKED_TITLE)
+        )
+      )
+      .limit(1);
+    if (existing) {
+      continue;
+    }
+    // oxlint-disable-next-line eslint/no-await-in-loop -- notification fan-out; sequential by design
+    await createNotification(
+      db,
+      {
+        body,
+        entityId: record.id,
+        entityType: "league",
+        href: `/leagues/${record.id}`,
+        title: LEAGUE_START_BLOCKED_TITLE,
+        type: "league",
+        userId: admin.userId,
+      },
+      env
+    );
+  }
+};
+
+const handleLeagueSeasonCompleted = async (
+  db: Db,
+  env: Env,
+  message: Extract<EventActivityMessage, { type: "league.season.completed" }>
+) => {
+  const record = await loadLeagueForActivity(db, message.leagueId);
+  if (!record) {
+    return;
+  }
+  const userIds = await loadActiveRosterUserIds(db, record.id, true);
+  for (const userId of userIds) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- notification fan-out; sequential by design
+    await createNotification(
+      db,
+      {
+        body: `${record.name} wrapped up. Check the final standings and celebrate the winners.`,
+        entityId: record.id,
+        entityType: "league",
+        href: `/leagues/${record.id}`,
+        title: "Season complete",
+        type: "league",
+        userId,
+      },
+      env
+    );
+  }
+};
+
 const processEventActivity = async (
   message: EventActivityMessage,
   env: Env
 ) => {
   const db = createDb(env.DB);
+
+  if (message.type === "league.week.ready") {
+    await handleLeagueWeekReady(db, env, message);
+    return;
+  }
+  if (message.type === "league.matchup.reminder") {
+    await handleLeagueMatchupReminder(db, env, message);
+    return;
+  }
+  if (message.type === "league.start.blocked") {
+    await handleLeagueStartBlocked(db, env, message);
+    return;
+  }
+  if (message.type === "league.season.completed") {
+    await handleLeagueSeasonCompleted(db, env, message);
+    return;
+  }
+
   const [record] = await db
     .select()
     .from(event)

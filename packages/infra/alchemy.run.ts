@@ -100,6 +100,7 @@ export interface ServerEnv {
   GOOGLE_CLIENT_SECRET: string;
   GOOGLE_GENERATIVE_AI_API_KEY: string;
   GOOGLE_PLACES_API_KEY: string;
+  LEAGUE_COORDINATOR: DurableObjectNamespace;
   MEDIA_BUCKET: R2Bucket;
   MUX_SIGNING_KEY_ID: string;
   MUX_SIGNING_KEY_SECRET: string;
@@ -272,6 +273,9 @@ export default Alchemy.Stack(
         EVENT_COORDINATOR: Cloudflare.DurableObject("event-coordinator", {
           className: "EventCoordinator",
         }),
+        LEAGUE_COORDINATOR: Cloudflare.DurableObject("league-coordinator", {
+          className: "LeagueCoordinator",
+        }),
         USER_NOTIFICATIONS: Cloudflare.DurableObject("user-notifications", {
           className: "UserNotifications",
         }),
@@ -350,6 +354,10 @@ export default Alchemy.Stack(
         DB: db,
         EMAIL: emailBinding,
         ...secretBinding("EXPO_ACCESS_TOKEN"),
+        LEAGUE_COORDINATOR: Cloudflare.DurableObject("league-coordinator", {
+          className: "LeagueCoordinator",
+          scriptName: physicalName("rallycasts-server", isProd, stage),
+        }),
         USER_NOTIFICATIONS: Cloudflare.DurableObject("user-notifications", {
           className: "UserNotifications",
           scriptName: physicalName("rallycasts-server", isProd, stage),
