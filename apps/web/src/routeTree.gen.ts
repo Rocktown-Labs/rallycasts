@@ -33,6 +33,7 @@ import { Route as EventsHostsRouteImport } from './routes/events.hosts'
 import { Route as EventsNewRouteImport } from './routes/events.new'
 import { Route as EventsOrganizersRouteImport } from './routes/events.organizers'
 import { Route as HostsSlugRouteImport } from './routes/hosts.$slug'
+import { Route as LeaguesIdRouteImport } from './routes/leagues.$id'
 import { Route as LiveIndexRouteImport } from './routes/live.index'
 import { Route as LiveIdRouteImport } from './routes/live.$id'
 import { Route as OrganizersSlugRouteImport } from './routes/organizers.$slug'
@@ -102,11 +103,14 @@ import { Route as AuthUVideosLiveRouteImport } from './routes/_auth/u/videos/liv
 import { Route as AuthUVideosMeRouteImport } from './routes/_auth/u/videos/me'
 import { Route as AuthEventsHostsSlugManageRouteImport } from './routes/_auth/events.hosts.$slug.manage'
 import { Route as AuthEventsOrganizersSlugManageRouteImport } from './routes/_auth/events.organizers.$slug.manage'
+import { Route as AuthUOrganizerLeaguesIndexRouteImport } from './routes/_auth/u/organizer/leagues.index'
 import { Route as AuthUOrganizerLeaguesIdRouteImport } from './routes/_auth/u/organizer/leagues.$id'
 import { Route as AuthUOrganizerLeaguesNewRouteImport } from './routes/_auth/u/organizer/leagues.new'
 import { Route as AuthUOrganizerOrganizationsSlugRouteImport } from './routes/_auth/u/organizer/organizations_.$slug'
 import { Route as AuthUOrganizerTournamentsNewRouteImport } from './routes/_auth/u/organizer/tournaments.new'
 import { Route as AuthUStudioVideosIdRouteImport } from './routes/_auth/u/studio/videos.$id'
+import { Route as AuthUOrganizerLeaguesIdIndexRouteImport } from './routes/_auth/u/organizer/leagues.$id.index'
+import { Route as AuthUOrganizerLeaguesIdSettingsRouteImport } from './routes/_auth/u/organizer/leagues.$id.settings'
 import { Route as AuthUOrganizerOrganizationsSlugTeamRouteImport } from './routes/_auth/u/organizer/organizations_.$slug_.team'
 import { Route as AuthUStudioVideosIdClipsRouteImport } from './routes/_auth/u/studio/videos.$id_.clips'
 import { Route as AuthUStudioVideosIdClipsClipIdRouteImport } from './routes/_auth/u/studio/videos.$id_.clips_.$clipId'
@@ -229,6 +233,11 @@ const HostsSlugRoute = HostsSlugRouteImport.update({
   id: '/$slug',
   path: '/$slug',
   getParentRoute: () => HostsRoute,
+} as any)
+const LeaguesIdRoute = LeaguesIdRouteImport.update({
+  id: '/leagues/$id',
+  path: '/leagues/$id',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const LiveIndexRoute = LiveIndexRouteImport.update({
   id: '/live/',
@@ -581,6 +590,12 @@ const AuthEventsOrganizersSlugManageRoute =
     path: '/events/organizers/$slug/manage',
     getParentRoute: () => AuthRouteRoute,
   } as any)
+const AuthUOrganizerLeaguesIndexRoute =
+  AuthUOrganizerLeaguesIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => AuthUOrganizerLeaguesRoute,
+  } as any)
 const AuthUOrganizerLeaguesIdRoute = AuthUOrganizerLeaguesIdRouteImport.update({
   id: '/$id',
   path: '/$id',
@@ -609,6 +624,18 @@ const AuthUStudioVideosIdRoute = AuthUStudioVideosIdRouteImport.update({
   path: '/studio/videos/$id',
   getParentRoute: () => AuthURoute,
 } as any)
+const AuthUOrganizerLeaguesIdIndexRoute =
+  AuthUOrganizerLeaguesIdIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => AuthUOrganizerLeaguesIdRoute,
+  } as any)
+const AuthUOrganizerLeaguesIdSettingsRoute =
+  AuthUOrganizerLeaguesIdSettingsRouteImport.update({
+    id: '/settings',
+    path: '/settings',
+    getParentRoute: () => AuthUOrganizerLeaguesIdRoute,
+  } as any)
 const AuthUOrganizerOrganizationsSlugTeamRoute =
   AuthUOrganizerOrganizationsSlugTeamRouteImport.update({
     id: '/organizations_/$slug_/team',
@@ -650,6 +677,7 @@ export interface FileRoutesByFullPath {
   '/events/new': typeof EventsNewRoute
   '/events/organizers': typeof EventsOrganizersRouteWithChildren
   '/hosts/$slug': typeof HostsSlugRoute
+  '/leagues/$id': typeof LeaguesIdRoute
   '/live/$id': typeof LiveIdRoute
   '/organizers/$slug': typeof OrganizersSlugRoute
   '/places/$id': typeof PlacesIdRoute
@@ -721,13 +749,16 @@ export interface FileRoutesByFullPath {
   '/u/videos/': typeof AuthUVideosIndexRoute
   '/events/hosts/$slug/manage': typeof AuthEventsHostsSlugManageRoute
   '/events/organizers/$slug/manage': typeof AuthEventsOrganizersSlugManageRoute
-  '/u/organizer/leagues/$id': typeof AuthUOrganizerLeaguesIdRoute
+  '/u/organizer/leagues/$id': typeof AuthUOrganizerLeaguesIdRouteWithChildren
   '/u/organizer/leagues/new': typeof AuthUOrganizerLeaguesNewRoute
   '/u/organizer/organizations/$slug': typeof AuthUOrganizerOrganizationsSlugRoute
   '/u/organizer/tournaments/new': typeof AuthUOrganizerTournamentsNewRoute
   '/u/studio/videos/$id': typeof AuthUStudioVideosIdRoute
+  '/u/organizer/leagues/': typeof AuthUOrganizerLeaguesIndexRoute
+  '/u/organizer/leagues/$id/settings': typeof AuthUOrganizerLeaguesIdSettingsRoute
   '/u/organizer/organizations/$slug/team': typeof AuthUOrganizerOrganizationsSlugTeamRoute
   '/u/studio/videos/$id/clips': typeof AuthUStudioVideosIdClipsRoute
+  '/u/organizer/leagues/$id/': typeof AuthUOrganizerLeaguesIdIndexRoute
   '/u/studio/videos/$id/clips/$clipId': typeof AuthUStudioVideosIdClipsClipIdRoute
 }
 export interface FileRoutesByTo {
@@ -746,6 +777,7 @@ export interface FileRoutesByTo {
   '/events/new': typeof EventsNewRoute
   '/events/organizers': typeof EventsOrganizersRouteWithChildren
   '/hosts/$slug': typeof HostsSlugRoute
+  '/leagues/$id': typeof LeaguesIdRoute
   '/live/$id': typeof LiveIdRoute
   '/organizers/$slug': typeof OrganizersSlugRoute
   '/places/$id': typeof PlacesIdRoute
@@ -790,7 +822,6 @@ export interface FileRoutesByTo {
   '/u/organizer/ads': typeof AuthUOrganizerAdsRoute
   '/u/organizer/analytics': typeof AuthUOrganizerAnalyticsRoute
   '/u/organizer/events': typeof AuthUOrganizerEventsRoute
-  '/u/organizer/leagues': typeof AuthUOrganizerLeaguesRouteWithChildren
   '/u/organizer/organizations': typeof AuthUOrganizerOrganizationsRoute
   '/u/organizer/payments': typeof AuthUOrganizerPaymentsRoute
   '/u/organizer/tournaments': typeof AuthUOrganizerTournamentsRouteWithChildren
@@ -813,13 +844,15 @@ export interface FileRoutesByTo {
   '/u/videos': typeof AuthUVideosIndexRoute
   '/events/hosts/$slug/manage': typeof AuthEventsHostsSlugManageRoute
   '/events/organizers/$slug/manage': typeof AuthEventsOrganizersSlugManageRoute
-  '/u/organizer/leagues/$id': typeof AuthUOrganizerLeaguesIdRoute
   '/u/organizer/leagues/new': typeof AuthUOrganizerLeaguesNewRoute
   '/u/organizer/organizations/$slug': typeof AuthUOrganizerOrganizationsSlugRoute
   '/u/organizer/tournaments/new': typeof AuthUOrganizerTournamentsNewRoute
   '/u/studio/videos/$id': typeof AuthUStudioVideosIdRoute
+  '/u/organizer/leagues': typeof AuthUOrganizerLeaguesIndexRoute
+  '/u/organizer/leagues/$id/settings': typeof AuthUOrganizerLeaguesIdSettingsRoute
   '/u/organizer/organizations/$slug/team': typeof AuthUOrganizerOrganizationsSlugTeamRoute
   '/u/studio/videos/$id/clips': typeof AuthUStudioVideosIdClipsRoute
+  '/u/organizer/leagues/$id': typeof AuthUOrganizerLeaguesIdIndexRoute
   '/u/studio/videos/$id/clips/$clipId': typeof AuthUStudioVideosIdClipsClipIdRoute
 }
 export interface FileRoutesById {
@@ -846,6 +879,7 @@ export interface FileRoutesById {
   '/events/new': typeof EventsNewRoute
   '/events/organizers': typeof EventsOrganizersRouteWithChildren
   '/hosts/$slug': typeof HostsSlugRoute
+  '/leagues/$id': typeof LeaguesIdRoute
   '/live/$id': typeof LiveIdRoute
   '/organizers/$slug': typeof OrganizersSlugRoute
   '/places/$id': typeof PlacesIdRoute
@@ -917,13 +951,16 @@ export interface FileRoutesById {
   '/_auth/u/videos/': typeof AuthUVideosIndexRoute
   '/_auth/events/hosts/$slug/manage': typeof AuthEventsHostsSlugManageRoute
   '/_auth/events/organizers/$slug/manage': typeof AuthEventsOrganizersSlugManageRoute
-  '/_auth/u/organizer/leagues/$id': typeof AuthUOrganizerLeaguesIdRoute
+  '/_auth/u/organizer/leagues/$id': typeof AuthUOrganizerLeaguesIdRouteWithChildren
   '/_auth/u/organizer/leagues/new': typeof AuthUOrganizerLeaguesNewRoute
   '/_auth/u/organizer/organizations_/$slug': typeof AuthUOrganizerOrganizationsSlugRoute
   '/_auth/u/organizer/tournaments/new': typeof AuthUOrganizerTournamentsNewRoute
   '/_auth/u/studio/videos/$id': typeof AuthUStudioVideosIdRoute
+  '/_auth/u/organizer/leagues/': typeof AuthUOrganizerLeaguesIndexRoute
+  '/_auth/u/organizer/leagues/$id/settings': typeof AuthUOrganizerLeaguesIdSettingsRoute
   '/_auth/u/organizer/organizations_/$slug_/team': typeof AuthUOrganizerOrganizationsSlugTeamRoute
   '/_auth/u/studio/videos/$id_/clips': typeof AuthUStudioVideosIdClipsRoute
+  '/_auth/u/organizer/leagues/$id/': typeof AuthUOrganizerLeaguesIdIndexRoute
   '/_auth/u/studio/videos/$id_/clips_/$clipId': typeof AuthUStudioVideosIdClipsClipIdRoute
 }
 export interface FileRouteTypes {
@@ -950,6 +987,7 @@ export interface FileRouteTypes {
     | '/events/new'
     | '/events/organizers'
     | '/hosts/$slug'
+    | '/leagues/$id'
     | '/live/$id'
     | '/organizers/$slug'
     | '/places/$id'
@@ -1026,8 +1064,11 @@ export interface FileRouteTypes {
     | '/u/organizer/organizations/$slug'
     | '/u/organizer/tournaments/new'
     | '/u/studio/videos/$id'
+    | '/u/organizer/leagues/'
+    | '/u/organizer/leagues/$id/settings'
     | '/u/organizer/organizations/$slug/team'
     | '/u/studio/videos/$id/clips'
+    | '/u/organizer/leagues/$id/'
     | '/u/studio/videos/$id/clips/$clipId'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -1046,6 +1087,7 @@ export interface FileRouteTypes {
     | '/events/new'
     | '/events/organizers'
     | '/hosts/$slug'
+    | '/leagues/$id'
     | '/live/$id'
     | '/organizers/$slug'
     | '/places/$id'
@@ -1090,7 +1132,6 @@ export interface FileRouteTypes {
     | '/u/organizer/ads'
     | '/u/organizer/analytics'
     | '/u/organizer/events'
-    | '/u/organizer/leagues'
     | '/u/organizer/organizations'
     | '/u/organizer/payments'
     | '/u/organizer/tournaments'
@@ -1113,13 +1154,15 @@ export interface FileRouteTypes {
     | '/u/videos'
     | '/events/hosts/$slug/manage'
     | '/events/organizers/$slug/manage'
-    | '/u/organizer/leagues/$id'
     | '/u/organizer/leagues/new'
     | '/u/organizer/organizations/$slug'
     | '/u/organizer/tournaments/new'
     | '/u/studio/videos/$id'
+    | '/u/organizer/leagues'
+    | '/u/organizer/leagues/$id/settings'
     | '/u/organizer/organizations/$slug/team'
     | '/u/studio/videos/$id/clips'
+    | '/u/organizer/leagues/$id'
     | '/u/studio/videos/$id/clips/$clipId'
   id:
     | '__root__'
@@ -1145,6 +1188,7 @@ export interface FileRouteTypes {
     | '/events/new'
     | '/events/organizers'
     | '/hosts/$slug'
+    | '/leagues/$id'
     | '/live/$id'
     | '/organizers/$slug'
     | '/places/$id'
@@ -1221,8 +1265,11 @@ export interface FileRouteTypes {
     | '/_auth/u/organizer/organizations_/$slug'
     | '/_auth/u/organizer/tournaments/new'
     | '/_auth/u/studio/videos/$id'
+    | '/_auth/u/organizer/leagues/'
+    | '/_auth/u/organizer/leagues/$id/settings'
     | '/_auth/u/organizer/organizations_/$slug_/team'
     | '/_auth/u/studio/videos/$id_/clips'
+    | '/_auth/u/organizer/leagues/$id/'
     | '/_auth/u/studio/videos/$id_/clips_/$clipId'
   fileRoutesById: FileRoutesById
 }
@@ -1241,6 +1288,7 @@ export interface RootRouteChildren {
   ResetPasswordRoute: typeof ResetPasswordRoute
   ShopRoute: typeof ShopRouteWithChildren
   TrendingRoute: typeof TrendingRoute
+  LeaguesIdRoute: typeof LeaguesIdRoute
   LiveIdRoute: typeof LiveIdRoute
   PlacesIdRoute: typeof PlacesIdRoute
   VenuesIdRoute: typeof VenuesIdRoute
@@ -1417,6 +1465,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/hosts/$slug'
       preLoaderRoute: typeof HostsSlugRouteImport
       parentRoute: typeof HostsRoute
+    }
+    '/leagues/$id': {
+      id: '/leagues/$id'
+      path: '/leagues/$id'
+      fullPath: '/leagues/$id'
+      preLoaderRoute: typeof LeaguesIdRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/live/': {
       id: '/live/'
@@ -1901,6 +1956,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthEventsOrganizersSlugManageRouteImport
       parentRoute: typeof AuthRouteRoute
     }
+    '/_auth/u/organizer/leagues/': {
+      id: '/_auth/u/organizer/leagues/'
+      path: '/'
+      fullPath: '/u/organizer/leagues/'
+      preLoaderRoute: typeof AuthUOrganizerLeaguesIndexRouteImport
+      parentRoute: typeof AuthUOrganizerLeaguesRoute
+    }
     '/_auth/u/organizer/leagues/$id': {
       id: '/_auth/u/organizer/leagues/$id'
       path: '/$id'
@@ -1935,6 +1997,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/u/studio/videos/$id'
       preLoaderRoute: typeof AuthUStudioVideosIdRouteImport
       parentRoute: typeof AuthURoute
+    }
+    '/_auth/u/organizer/leagues/$id/': {
+      id: '/_auth/u/organizer/leagues/$id/'
+      path: '/'
+      fullPath: '/u/organizer/leagues/$id/'
+      preLoaderRoute: typeof AuthUOrganizerLeaguesIdIndexRouteImport
+      parentRoute: typeof AuthUOrganizerLeaguesIdRoute
+    }
+    '/_auth/u/organizer/leagues/$id/settings': {
+      id: '/_auth/u/organizer/leagues/$id/settings'
+      path: '/settings'
+      fullPath: '/u/organizer/leagues/$id/settings'
+      preLoaderRoute: typeof AuthUOrganizerLeaguesIdSettingsRouteImport
+      parentRoute: typeof AuthUOrganizerLeaguesIdRoute
     }
     '/_auth/u/organizer/organizations_/$slug_/team': {
       id: '/_auth/u/organizer/organizations_/$slug_/team'
@@ -2000,14 +2076,32 @@ const AuthUHistoryRouteWithChildren = AuthUHistoryRoute._addFileChildren(
   AuthUHistoryRouteChildren,
 )
 
+interface AuthUOrganizerLeaguesIdRouteChildren {
+  AuthUOrganizerLeaguesIdSettingsRoute: typeof AuthUOrganizerLeaguesIdSettingsRoute
+  AuthUOrganizerLeaguesIdIndexRoute: typeof AuthUOrganizerLeaguesIdIndexRoute
+}
+
+const AuthUOrganizerLeaguesIdRouteChildren: AuthUOrganizerLeaguesIdRouteChildren =
+  {
+    AuthUOrganizerLeaguesIdSettingsRoute: AuthUOrganizerLeaguesIdSettingsRoute,
+    AuthUOrganizerLeaguesIdIndexRoute: AuthUOrganizerLeaguesIdIndexRoute,
+  }
+
+const AuthUOrganizerLeaguesIdRouteWithChildren =
+  AuthUOrganizerLeaguesIdRoute._addFileChildren(
+    AuthUOrganizerLeaguesIdRouteChildren,
+  )
+
 interface AuthUOrganizerLeaguesRouteChildren {
-  AuthUOrganizerLeaguesIdRoute: typeof AuthUOrganizerLeaguesIdRoute
+  AuthUOrganizerLeaguesIdRoute: typeof AuthUOrganizerLeaguesIdRouteWithChildren
   AuthUOrganizerLeaguesNewRoute: typeof AuthUOrganizerLeaguesNewRoute
+  AuthUOrganizerLeaguesIndexRoute: typeof AuthUOrganizerLeaguesIndexRoute
 }
 
 const AuthUOrganizerLeaguesRouteChildren: AuthUOrganizerLeaguesRouteChildren = {
-  AuthUOrganizerLeaguesIdRoute: AuthUOrganizerLeaguesIdRoute,
+  AuthUOrganizerLeaguesIdRoute: AuthUOrganizerLeaguesIdRouteWithChildren,
   AuthUOrganizerLeaguesNewRoute: AuthUOrganizerLeaguesNewRoute,
+  AuthUOrganizerLeaguesIndexRoute: AuthUOrganizerLeaguesIndexRoute,
 }
 
 const AuthUOrganizerLeaguesRouteWithChildren =
@@ -2293,6 +2387,7 @@ const rootRouteChildren: RootRouteChildren = {
   ResetPasswordRoute: ResetPasswordRoute,
   ShopRoute: ShopRouteWithChildren,
   TrendingRoute: TrendingRoute,
+  LeaguesIdRoute: LeaguesIdRoute,
   LiveIdRoute: LiveIdRoute,
   PlacesIdRoute: PlacesIdRoute,
   VenuesIdRoute: VenuesIdRoute,

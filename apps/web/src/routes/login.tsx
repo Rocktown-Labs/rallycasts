@@ -12,6 +12,7 @@ const RouteComponent = () => {
     error,
     error_description: errorDescription,
     mode,
+    redirect,
   } = useSearch({ from: "/login" });
   const [activeMode, setActiveMode] = useState<"signin" | "signup" | "forgot">(
     mode ?? "signin"
@@ -40,7 +41,10 @@ const RouteComponent = () => {
   }
 
   return activeMode === "signin" ? (
-    <SignInForm onSwitchToSignUp={() => setActiveMode("signup")} />
+    <SignInForm
+      onSwitchToSignUp={() => setActiveMode("signup")}
+      redirectTo={redirect}
+    />
   ) : (
     <SignUpForm onSwitchToSignIn={() => setActiveMode("signin")} />
   );
@@ -50,6 +54,7 @@ const loginSearchSchema = z.object({
   error: z.string().optional(),
   error_description: z.string().optional(),
   mode: z.enum(["signin", "signup", "forgot"]).optional(),
+  redirect: z.string().optional(),
 });
 
 export const Route = createFileRoute("/login")({

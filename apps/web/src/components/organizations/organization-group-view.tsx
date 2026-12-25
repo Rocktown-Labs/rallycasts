@@ -19,6 +19,8 @@ import {
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
+import { OrganizationLeaguesTab } from "@/components/leagues/public/organization-leagues-tab";
+import type { PublicLeagueCardData } from "@/components/leagues/public/public-league-card";
 import { authClient } from "@/lib/auth-client";
 import {
   useJoinOrganization,
@@ -42,6 +44,7 @@ export interface OrganizationGroupViewProps {
       status: string;
     }[];
     isMember?: boolean;
+    leagues?: PublicLeagueCardData[];
     members: {
       role: string;
       user: {
@@ -77,6 +80,14 @@ export interface OrganizationGroupViewProps {
   slug: string;
 }
 
+type OrganizationTab =
+  | "about"
+  | "discussion"
+  | "events"
+  | "leagues"
+  | "media"
+  | "people";
+
 interface MediaItem {
   authorName?: string;
   id: string;
@@ -93,9 +104,7 @@ interface OrganizationSidebarProps {
   members: OrganizationGroupViewProps["data"]["members"];
   name: string;
   onOpenLightboxPost: (post: LightboxPostItem) => void;
-  onTabChange: (
-    tab: "about" | "discussion" | "events" | "media" | "people"
-  ) => void;
+  onTabChange: (tab: OrganizationTab) => void;
   recentMediaItems: MediaItem[];
 }
 
@@ -536,6 +545,29 @@ function OrganizationPeopleTab({ members }: OrganizationPeopleTabProps) {
   );
 }
 
+/**
+ * Leagues & Ladders tab: shown when the club has public leagues, or to club
+ * managers so they can start one. Kept outside the view to hold its branches.
+ */
+const organizationLeaguesTab = (
+  data: OrganizationGroupViewProps["data"],
+  canManageMembers: boolean
+) => {
+  const leagues = data.leagues ?? [];
+  const canManage =
+    canManageMembers || data.userRole === "owner" || data.userRole === "admin";
+  const items =
+    leagues.length > 0 || canManage
+      ? [
+          {
+            id: "leagues",
+            label: `Leagues & Ladders (${leagues.length})`,
+          } as const,
+        ]
+      : [];
+  return { canManage, items, leagues };
+};
+
 export function OrganizationGroupView({
   data,
   slug,
@@ -543,9 +575,7 @@ export function OrganizationGroupView({
   const { data: session } = authClient.useSession();
   const { organization, members, events, posts, videos } = data;
 
-  const [activeTab, setActiveTab] = useState<
-    "about" | "discussion" | "events" | "media" | "people"
-  >("discussion");
+  const [activeTab, setActiveTab] = useState<OrganizationTab>("discussion");
 
   // Lightbox State
   const [activeLightboxPost, setActiveLightboxPost] =
@@ -566,6 +596,7 @@ export function OrganizationGroupView({
       member.user.id === session?.user?.id &&
       (member.role === "owner" || member.role === "admin")
   );
+  const leaguesTab = organizationLeaguesTab(data, canManage);
   const isJoined =
     data.isMember ??
     members.some((member) => member.user.id === session?.user?.id);
@@ -775,6 +806,7 @@ export function OrganizationGroupView({
               { id: "discussion", label: "Discussion" },
               { id: "about", label: "About" },
               { id: "events", label: `Events (${events.length})` },
+              ...leaguesTab.items,
               { id: "media", label: `Media (${allMediaItems.length})` },
               { id: "people", label: `People (${members.length})` },
             ] as const
@@ -880,6 +912,15 @@ export function OrganizationGroupView({
           <OrganizationEventsTab
             canManage={canManage}
             events={events}
+            organizationId={organization.id}
+          />
+        ) : null}
+
+        {/* TAB 3b: LEAGUES & LADDERS */}
+        {activeTab === "leagues" ? (
+          <OrganizationLeaguesTab
+            canManage={leaguesTab.canManage}
+            leagues={leaguesTab.leagues}
             organizationId={organization.id}
           />
         ) : null}

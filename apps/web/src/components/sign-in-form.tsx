@@ -24,7 +24,34 @@ import { getAuthErrorCode, getAuthErrorMessage } from "@/lib/auth-errors";
 
 import Loader from "./loader";
 
-const SignInForm = ({ onSwitchToSignUp }: { onSwitchToSignUp: () => void }) => {
+/** Only same-site paths are allowed as a post-sign-in target. */
+const REDIRECT_BASE = "https://same-site.invalid";
+
+/**
+ * Only same-site paths are allowed as a post-sign-in target. Parsing with
+ * URL catches backslashes, control characters and protocol-relative tricks.
+ */
+export const safeRedirectPath = (value?: string) => {
+  if (!value?.startsWith("/")) {
+    return null;
+  }
+  try {
+    const url = new URL(value, REDIRECT_BASE);
+    return url.origin === REDIRECT_BASE
+      ? `${url.pathname}${url.search}${url.hash}`
+      : null;
+  } catch {
+    return null;
+  }
+};
+
+const SignInForm = ({
+  onSwitchToSignUp,
+  redirectTo,
+}: {
+  onSwitchToSignUp: () => void;
+  redirectTo?: string;
+}) => {
   const navigate = useNavigate({
     from: "/",
   });
@@ -39,7 +66,12 @@ const SignInForm = ({ onSwitchToSignUp }: { onSwitchToSignUp: () => void }) => {
       toast.error(getAuthErrorMessage(error));
     },
     onSuccess: () => {
-      navigate({ to: "/u" });
+      const target = safeRedirectPath(redirectTo);
+      if (target) {
+        navigate({ href: target });
+      } else {
+        navigate({ to: "/u" });
+      }
       toast.success("Sign in successful");
     },
   });
@@ -49,8 +81,12 @@ const SignInForm = ({ onSwitchToSignUp }: { onSwitchToSignUp: () => void }) => {
   const sendVerificationEmail = useSendVerificationEmail(authClient);
 
   const signInWithGoogle = () => {
+    const target = safeRedirectPath(redirectTo);
     signInSocial.mutate({
-      callbackURL: new URL("/onboarding", window.location.origin).toString(),
+      callbackURL: new URL(
+        target ?? "/onboarding",
+        window.location.origin
+      ).toString(),
       errorCallbackURL: new URL("/login", window.location.origin).toString(),
       provider: "google",
     });

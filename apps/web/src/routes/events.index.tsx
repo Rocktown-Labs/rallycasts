@@ -15,6 +15,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 
+import { LeaguesDiscoverySection } from "@/components/leagues/public/leagues-discovery-section";
 import { EmptyState, EventCard } from "@/components/rally/cards";
 import {
   useEvents,
@@ -315,6 +316,9 @@ function EventsPage() {
 
     return (
       <div className="animate-in fade-in space-y-10 duration-500">
+        {/* Leagues & Ladders: hides itself when nothing is public */}
+        <LeaguesDiscoverySection />
+
         {/* Section 1: Near You */}
         <div className="space-y-4">
           <div className="flex items-center justify-between">
