@@ -2,6 +2,7 @@ import { Button } from "@rallycaststv/ui/components/button";
 import { Checkbox } from "@rallycaststv/ui/components/checkbox";
 import { Input } from "@rallycaststv/ui/components/input";
 import { Label } from "@rallycaststv/ui/components/label";
+import { cn } from "@rallycaststv/ui/lib/utils";
 import { UserPlus } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -107,7 +108,7 @@ const DivisionSelect = ({
   return (
     <select
       aria-label={`Division for ${member.displayName}`}
-      className={`${selectClassName} h-8 w-36`}
+      className={cn(selectClassName, "h-8 w-36")}
       disabled={update.isPending}
       onChange={(event) =>
         update.mutate(
@@ -147,7 +148,7 @@ const MemberRow = ({
   return (
     <li className="flex flex-wrap items-center gap-3 py-3">
       <PlayerAvatar image={member.image} name={member.displayName} />
-      <div className="min-w-0 flex-1">
+      <div className="min-w-32 flex-1">
         <p className="truncate text-sm font-semibold">{member.displayName}</p>
         <p className="text-muted-foreground truncate text-xs">
           {member.username ? `@${member.username}` : "No username"}

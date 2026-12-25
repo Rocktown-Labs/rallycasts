@@ -132,7 +132,7 @@ const ParticipantRow = ({
         </span>
       ) : null}
       <PlayerAvatar image={participant.image} name={participant.displayName} />
-      <div className="min-w-0 flex-1">
+      <div className="min-w-32 flex-1">
         <p className="truncate text-sm font-semibold">
           {participant.displayName}
         </p>

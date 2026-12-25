@@ -1,4 +1,5 @@
 import { Button } from "@rallycaststv/ui/components/button";
+import { cn } from "@rallycaststv/ui/lib/utils";
 import { Link } from "@tanstack/react-router";
 import { Info } from "lucide-react";
 import { useState } from "react";
@@ -52,7 +53,7 @@ export const SessionPicker = ({
 }) => (
   <select
     aria-label="Session"
-    className={`${selectClassName} sm:w-80`}
+    className={cn(selectClassName, "sm:w-80")}
     onChange={(event) => onChange(event.target.value)}
     value={selectedId}
   >
