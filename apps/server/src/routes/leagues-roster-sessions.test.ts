@@ -283,7 +283,7 @@ const winnerOf = (a: number, b: number) => (a > b ? "a" : "b");
 const insertMatchup = async (args: {
   leagueId: string;
   sessionId: string;
-  status: "scheduled" | "completed" | "in_progress";
+  status: "scheduled" | "completed" | "in_progress" | "disputed";
   sideA: string[];
   sideB: string[];
   sideATeamId?: string | null;
@@ -1355,6 +1355,41 @@ describe("league session end", () => {
     await json(await post("start"), 200);
     await json(await post("end"), 200);
     expect(await leagueField(record.id, "status")).toBe("completed");
+  });
+
+  it("blocks on disputed results and lets only one concurrent end win", async () => {
+    const { club, owner } = await setupClub();
+    const record = await createLeague(owner, club.id);
+    const [ana, ben] = await signUpAll(["Ana", "Ben"] as const);
+    await addMembersInOrder(owner, record.id, [ana, ben]);
+    const session = await createSession(owner, record.id);
+    const base = `/api/v1/leagues/${record.id}/sessions/${session.id}`;
+    const post = (path: string, body: Record<string, unknown> = {}) =>
+      api(`${base}/${path}`, { body, cookie: owner.cookie, method: "POST" });
+    await json(await post("start"), 200);
+    const disputedId = await insertMatchup({
+      leagueId: record.id,
+      sessionId: session.id,
+      sideA: [ana.id],
+      sideB: [ben.id],
+      status: "disputed",
+    });
+    const blocked = await json<ErrorBody>(await post("end"), 409);
+    expect(blocked).toMatchObject({
+      code: "SESSION_HAS_PENDING_MATCHUPS",
+      details: { pendingCount: 1 },
+    });
+
+    const statuses = await Promise.all([
+      statusOf(post("end", { force: true })),
+      statusOf(post("end", { force: true })),
+    ]);
+    expect(statuses.toSorted()).toEqual([200, 409]);
+    const history = await testDb()
+      .select()
+      .from(leagueSessionMatchup)
+      .where(eq(leagueSessionMatchup.id, disputedId));
+    expect(history[0]?.status).toBe("void");
   });
 
   it("writes ladder moves and step history for a ladder session", async () => {

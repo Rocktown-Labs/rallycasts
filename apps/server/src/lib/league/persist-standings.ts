@@ -59,7 +59,10 @@ type SessionRecord = typeof leagueSession.$inferSelect;
 type StandingRecord = typeof leagueStanding.$inferSelect;
 type BatchStatements = [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]];
 
-const PENDING_MATCHUP_STATUSES: MatchupStatus[] = ["scheduled", "in_progress"];
+// Disputed results aren't credited, so they block a normal end like
+// unfinished matchups and are voided by a forced end.
+const PENDING_MATCHUP_STATUSES: (typeof leagueSessionMatchup.$inferSelect)["status"][] =
+  ["scheduled", "in_progress", "disputed"];
 
 /** Narrows a statement list to the non-empty tuple `db.batch` expects. */
 export const asBatch = (statements: unknown[]): BatchStatements =>
@@ -558,7 +561,7 @@ export const completeLeagueSession = async (
     now?: Date;
   }
 ): Promise<CompleteSessionResult> => {
-  const { record, session } = args;
+  const { session } = args;
   const now = args.now ?? new Date();
   if (session.status !== "active") {
     return {
@@ -587,6 +590,47 @@ export const completeLeagueSession = async (
       status: 409,
     };
   }
+
+  // Claim the session first so two concurrent ends can't both persist
+  // standings and ladder history.
+  const claimed = await db
+    .update(leagueSession)
+    .set({ status: "completed", updatedAt: now })
+    .where(
+      and(eq(leagueSession.id, session.id), eq(leagueSession.status, "active"))
+    )
+    .returning({ id: leagueSession.id });
+  if (claimed.length === 0) {
+    return {
+      code: "SESSION_NOT_ACTIVE",
+      details: { status: "completed" },
+      message: "Only an active session can be ended",
+      ok: false,
+      status: 409,
+    };
+  }
+  try {
+    return await persistSessionEnd(db, { ...args, now, pending });
+  } catch (error) {
+    await db
+      .update(leagueSession)
+      .set({ status: "active", updatedAt: new Date() })
+      .where(eq(leagueSession.id, session.id));
+    throw error;
+  }
+};
+
+const persistSessionEnd = async (
+  db: Db,
+  args: {
+    record: LeagueRecord;
+    session: SessionRecord;
+    actorUserId: string | null;
+    now: Date;
+    pending: { id: string }[];
+  }
+): Promise<CompleteSessionResult> => {
+  const { record, session, now, pending } = args;
 
   const { existing, source } = await loadStandingsSource(db, record, {
     sessionStatus: new Map([[session.id, "completed"]]),
