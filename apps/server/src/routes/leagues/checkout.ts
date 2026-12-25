@@ -6,7 +6,7 @@ import {
   leagueRosterMember,
 } from "@rallycaststv/db/schema/leagues";
 import { platformFeeCents } from "@rallycaststv/env/platform-fees";
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, isNull, ne } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { Hono } from "hono";
 import * as HttpStatusCodes from "stoker/http-status-codes";
@@ -301,7 +301,7 @@ export const checkoutRouter = new Hono<AppEnv>()
         HttpStatusCodes.CONFLICT
       );
     }
-    const previousSessionId =
+    let previousSessionId =
       fresh?.status === "pending" &&
       fresh.stripeCheckoutSessionId &&
       fresh.stripeCheckoutSessionId !== sessionId
@@ -325,14 +325,20 @@ export const checkoutRouter = new Hono<AppEnv>()
       updatedAt: now,
       userId: authUser.id,
     };
-    const claimRow = async (paymentId: string): Promise<boolean> => {
+    const claimRow = async (
+      paymentId: string,
+      expectedSessionId: string | null
+    ): Promise<boolean> => {
       const [updated] = await db
         .update(leaguePayment)
         .set(pendingValues)
         .where(
           and(
             eq(leaguePayment.id, paymentId),
-            ne(leaguePayment.status, "succeeded")
+            ne(leaguePayment.status, "succeeded"),
+            expectedSessionId
+              ? eq(leaguePayment.stripeCheckoutSessionId, expectedSessionId)
+              : isNull(leaguePayment.stripeCheckoutSessionId)
           )
         )
         .returning({ id: leaguePayment.id });
@@ -341,7 +347,10 @@ export const checkoutRouter = new Hono<AppEnv>()
     let written = false;
     try {
       if (fresh) {
-        written = await claimRow(fresh.id);
+        written = await claimRow(
+          fresh.id,
+          fresh.stripeCheckoutSessionId ?? null
+        );
       } else {
         const inserted = await db
           .insert(leaguePayment)
@@ -351,7 +360,7 @@ export const checkoutRouter = new Hono<AppEnv>()
         written = inserted.length > 0;
         if (!written) {
           // A concurrent checkout inserted the row first; claim it unless it
-          // was just paid.
+          // was just paid or rotated again.
           const [retry] = await db
             .select()
             .from(leaguePayment)
@@ -365,7 +374,14 @@ export const checkoutRouter = new Hono<AppEnv>()
             );
           }
           if (retry) {
-            written = await claimRow(retry.id);
+            if (
+              retry.status === "pending" &&
+              retry.stripeCheckoutSessionId &&
+              retry.stripeCheckoutSessionId !== sessionId
+            ) {
+              previousSessionId = retry.stripeCheckoutSessionId;
+            }
+            written = await claimRow(retry.id, retry.stripeCheckoutSessionId);
           }
         }
       }

@@ -163,6 +163,17 @@ export const playoffsRouter = new Hono<AppEnv>()
         HttpStatusCodes.CONFLICT
       );
     }
+    if (!record.playoffEventId && record.playoffSeededAt) {
+      // A previous seed request is mid-flight (claim written, bracket batch not
+      // committed yet); reject instead of racing it to create a second bracket.
+      return c.json(
+        errorBody(
+          "PLAYOFF_ALREADY_SEEDED",
+          "This league already has a seeded playoff bracket"
+        ),
+        HttpStatusCodes.CONFLICT
+      );
+    }
     let existingDraftEventId: string | null = null;
     if (record.playoffEventId) {
       const [existingEvent] = await db
@@ -337,43 +348,18 @@ export const playoffsRouter = new Hono<AppEnv>()
       .limit(1);
     // Status moves to playoffs only when no session is still open.
     const nextStatus = openSessions.length === 0 ? "playoffs" : record.status;
-    // Reserve the league row with a compare-and-set on its prior playoff
-    // pointer/seed time so two overlapping seed requests cannot both create
-    // orphaned brackets.
-    const [claimed] = await db
-      .update(league)
-      .set({ playoffSeededAt: now })
-      .where(
-        and(
-          eq(league.id, record.id),
-          record.playoffEventId
-            ? eq(league.playoffEventId, record.playoffEventId)
-            : isNull(league.playoffEventId),
-          record.playoffSeededAt
-            ? eq(league.playoffSeededAt, record.playoffSeededAt)
-            : isNull(league.playoffSeededAt)
-        )
-      )
-      .returning({ id: league.id });
-    if (!claimed) {
-      return c.json(
-        errorBody(
-          "PLAYOFF_ALREADY_SEEDED",
-          "This league already has a seeded playoff bracket"
-        ),
-        HttpStatusCodes.CONFLICT
-      );
-    }
     const statements: unknown[] = [];
     if (existingDraftEventId) {
+      // Delete the old draft's children first, but keep deleting the event row
+      // until after league.playoff_event_id moves off it (the FK is ON DELETE
+      // SET NULL, which would null the pointer before the CAS below).
       statements.push(
         db
           .delete(eventMatch)
           .where(eq(eventMatch.eventId, existingDraftEventId)),
         db
           .delete(eventRegistration)
-          .where(eq(eventRegistration.eventId, existingDraftEventId)),
-        db.delete(event).where(eq(event.id, existingDraftEventId))
+          .where(eq(eventRegistration.eventId, existingDraftEventId))
       );
     }
     statements.push(
@@ -384,7 +370,10 @@ export const playoffsRouter = new Hono<AppEnv>()
         registrationRows,
         EVENT_REGISTRATION_INSERT_CHUNK
       ),
-      ...buildEventMatchInsertStatements(db, matchRows),
+      ...buildEventMatchInsertStatements(db, matchRows)
+    );
+    const claimIndex = statements.length;
+    statements.push(
       db
         .update(league)
         .set({
@@ -394,17 +383,46 @@ export const playoffsRouter = new Hono<AppEnv>()
           updatedAt: now,
           updatedByUserId: userId,
         })
-        .where(eq(league.id, record.id))
+        .where(
+          and(
+            eq(league.id, record.id),
+            record.playoffEventId
+              ? eq(league.playoffEventId, record.playoffEventId)
+              : isNull(league.playoffEventId),
+            record.playoffSeededAt
+              ? eq(league.playoffSeededAt, record.playoffSeededAt)
+              : isNull(league.playoffSeededAt)
+          )
+        )
+        .returning({ id: league.id })
     );
-    try {
-      await db.batch(asBatch(statements));
-    } catch (error) {
-      // Only release our own claim; a concurrent seeding may already own it.
-      await db
-        .update(league)
-        .set({ playoffSeededAt: record.playoffSeededAt })
-        .where(and(eq(league.id, record.id), eq(league.playoffSeededAt, now)));
-      throw error;
+    if (existingDraftEventId) {
+      statements.push(
+        db.delete(event).where(eq(event.id, existingDraftEventId))
+      );
+    }
+    const batchResults = (await db.batch(asBatch(statements))) as unknown[];
+    const [linked] = (batchResults[claimIndex] ?? []) as { id: string }[];
+    if (!linked) {
+      // A concurrent seeding request won the compare-and-set inside the batch;
+      // remove the event and bracket this request inserted so nothing is
+      // orphaned.
+      await db.batch(
+        asBatch([
+          db.delete(eventMatch).where(eq(eventMatch.eventId, eventId)),
+          db
+            .delete(eventRegistration)
+            .where(eq(eventRegistration.eventId, eventId)),
+          db.delete(event).where(eq(event.id, eventId)),
+        ])
+      );
+      return c.json(
+        errorBody(
+          "PLAYOFF_ALREADY_SEEDED",
+          "This league already has a seeded playoff bracket"
+        ),
+        HttpStatusCodes.CONFLICT
+      );
     }
     const [created] = await db
       .select()

@@ -510,7 +510,8 @@ jobs:
             0032_happy_captain_flint \
             0033_petite_zuras \
             0034_league_operations \
-            0035_autonomous_leagues; do
+            0035_autonomous_leagues \
+            0036_league_skip_state_and_playoff_index; do
             if ! printf '%s\n' "$MIGRATIONS_JSON" | jq -e --arg migration "$migration" \
               'any(.[]?.results[]?; .name == $migration or .name == ($migration + ".sql"))' \
               >/dev/null; then

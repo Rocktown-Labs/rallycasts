@@ -39,4 +39,3 @@
 0033_petite_zuras
 0034_league_operations
 0035_autonomous_leagues
-0036_league_skip_state_and_playoff_index

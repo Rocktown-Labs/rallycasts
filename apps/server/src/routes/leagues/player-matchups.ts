@@ -510,7 +510,7 @@ interface SkipPriorCheckIn {
   divisionId: string | null;
   late: boolean;
   method: CheckInRecord["method"];
-  status: Exclude<CheckInRecord["status"], "withdrawn">;
+  status: CheckInRecord["status"];
   teamId: string | null;
 }
 
@@ -547,9 +547,12 @@ const parseSkipState = (raw: string | null): SkipState | null => {
 const toSkipPriorCheckIn = (
   existing: CheckInRecord | undefined
 ): SkipPriorCheckIn | null => {
-  if (!existing || existing.status === "withdrawn") {
+  if (!existing) {
     return null;
   }
+  // A manager-recorded withdrawal is still a real prior check-in: capture its
+  // method/timestamp/actor (and withdrawn status) so undo restores it exactly
+  // instead of deleting the row.
   return {
     availableFromRound: existing.availableFromRound,
     checkedInAt: existing.checkedInAt?.getTime() ?? null,
@@ -1184,10 +1187,10 @@ export const playerMatchupsRouter = new Hono<AppEnv>()
             userId,
           })
           .onConflictDoUpdate({
+            // Keep any existing check-in provenance (including a manager's
+            // withdrawal method/timestamp/actor); the skip is recorded in
+            // skip_json and restored/removed from there on undo.
             set: {
-              checkedInAt: now,
-              checkedInByUserId: userId,
-              method: "self",
               skipJson,
               status: "withdrawn",
               updatedAt: now,
@@ -1266,9 +1269,25 @@ export const playerMatchupsRouter = new Hono<AppEnv>()
     if (
       !existingCheckIn ||
       existingCheckIn.status !== "withdrawn" ||
-      existingCheckIn.method !== "self" ||
       !skipState
     ) {
+      return c.json(
+        errorBody("WEEK_NOT_SKIPPED", "You haven't skipped this week"),
+        HttpStatusCodes.CONFLICT
+      );
+    }
+    // The row must still carry the provenance this skip left behind. If a
+    // manager withdrew or re-recorded the check-in afterwards, don't let undo
+    // overwrite or delete that manager action.
+    const previous = skipState.priorCheckIn;
+    const preservesSkipProvenance = previous
+      ? existingCheckIn.method === previous.method &&
+        (existingCheckIn.checkedInAt?.getTime() ?? null) ===
+          previous.checkedInAt &&
+        existingCheckIn.checkedInByUserId === previous.checkedInByUserId
+      : existingCheckIn.method === "self" &&
+        existingCheckIn.checkedInByUserId === userId;
+    if (!preservesSkipProvenance) {
       return c.json(
         errorBody("WEEK_NOT_SKIPPED", "You haven't skipped this week"),
         HttpStatusCodes.CONFLICT

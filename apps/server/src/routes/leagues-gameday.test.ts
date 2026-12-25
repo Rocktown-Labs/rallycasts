@@ -11,6 +11,7 @@ import {
   leagueSessionMatchup,
   leagueStanding,
 } from "@rallycaststv/db/schema/leagues";
+import { env } from "cloudflare:workers";
 import { and, asc, eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 
@@ -22,6 +23,7 @@ import {
   checkInPlayer,
   createLeague,
   createSession,
+  envWithDbHook,
   insertMatchup,
   json,
   leagueField,
@@ -719,6 +721,86 @@ describe("Game Day standings & ladder steps", () => {
     expect(publicLive.config).not.toHaveProperty("ladderStepFloor");
   });
 
+  it("refreshes persisted standings after a manager edits or force-voids a completed session score", async () => {
+    const { club, owner } = await setupClub();
+    const record = await createLeague(owner, club.id, {
+      name: "Completed Edit League",
+    });
+    const [ana, ben, cy, di] = await signUpAll([
+      "Ana",
+      "Ben",
+      "Cy",
+      "Di",
+    ] as const);
+    await addMembersInOrder(owner, record.id, [ana, ben, cy, di]);
+    const base = `/api/v1/leagues/${record.id}`;
+    const session = await createSession(owner, record.id);
+    await setSession(session.id, { status: "completed" });
+    const matchupId = await insertMatchup({
+      leagueId: record.id,
+      scores: [11, 5],
+      sessionId: session.id,
+      sideA: [ana.id, ben.id],
+      sideB: [cy.id, di.id],
+      status: "completed",
+    });
+    await json<{ standings: StandingRow[] }>(
+      await api(`${base}/standings/recompute`, {
+        cookie: owner.cookie,
+        method: "POST",
+      }),
+      200
+    );
+    const publicBefore = await json<ManagerStandingsResponse>(
+      await api(`${base}/standings`),
+      200
+    );
+    expect(publicBefore.live).toBe(false);
+    expect(
+      publicBefore.standings.find((row) => row.subjectId === ana.id)
+    ).toMatchObject({ matchesWon: 1, pointsFor: 11 });
+
+    const sessionBase = `${base}/sessions/${session.id}/matchups/${matchupId}`;
+    const rescored = await api(`${sessionBase}/score`, {
+      body: { games: [{ a: 5, b: 11 }] },
+      cookie: owner.cookie,
+      method: "PATCH",
+    });
+    await json<ScoreResponse>(rescored, 200);
+    const publicAfterEdit = await json<ManagerStandingsResponse>(
+      await api(`${base}/standings`),
+      200
+    );
+    expect(publicAfterEdit.live).toBe(false);
+    expect(
+      publicAfterEdit.standings.find((row) => row.subjectId === ana.id)
+    ).toMatchObject({ matchesWon: 0, pointsFor: 5 });
+    expect(
+      publicAfterEdit.standings.find((row) => row.subjectId === cy.id)
+    ).toMatchObject({ matchesWon: 1, pointsFor: 11 });
+
+    const voided = await api(`${sessionBase}?force=1`, {
+      cookie: owner.cookie,
+      method: "DELETE",
+    });
+    await json<{ matchupId: string; status: string }>(voided, 200);
+    const publicAfterVoid = await json<ManagerStandingsResponse>(
+      await api(`${base}/standings`),
+      200
+    );
+    expect(publicAfterVoid.live).toBe(false);
+    for (const player of [ana, ben, cy, di]) {
+      expect(
+        publicAfterVoid.standings.find((row) => row.subjectId === player.id)
+      ).toMatchObject({ matchesWon: 0, pointsFor: 0 });
+    }
+    const persistedAfterVoid = await testDb()
+      .select({ pointsFor: leagueStanding.pointsFor })
+      .from(leagueStanding)
+      .where(eq(leagueStanding.leagueId, record.id));
+    expect(persistedAfterVoid.every((row) => row.pointsFor === 0)).toBe(true);
+  });
+
   it("adjusts ladder steps within the floor and records manual history", async () => {
     const { club, owner } = await setupClub();
     const editor = await signUp("Ladder Editor");
@@ -1321,5 +1403,61 @@ describe("League playoffs handoff", () => {
         .every((entrant) => eligibleLabels.has(entrant.label))
     ).toBe(true);
     expect(included.seeded[3]?.label).toBe(teams[3]?.name);
+  });
+
+  it("rejects an in-flight seeding claim and removes its bracket when the seeding CAS loses", async () => {
+    const { owner, record } = await setupTeamLeague();
+    const base = `/api/v1/leagues/${record.id}`;
+    const startAt = new Date(Date.now() + 7 * 86_400_000).toISOString();
+    const db = testDb();
+    await updateLeague(record.id, { playoffSeededAt: new Date() });
+    const inFlight = await json<ErrorBody>(
+      await api(`${base}/playoffs`, {
+        body: { qualifiers: 4, startAt },
+        cookie: owner.cookie,
+        method: "POST",
+      }),
+      409
+    );
+    expect(inFlight.code).toBe("PLAYOFF_ALREADY_SEEDED");
+    expect(await db.select().from(eventTable)).toHaveLength(0);
+
+    await updateLeague(record.id, { playoffSeededAt: null });
+    const competingSeedAt = new Date(Date.now() + 5000);
+    let raced = false;
+    const hooked = envWithDbHook(env, async ({ batch, sql }) => {
+      if (
+        !raced &&
+        batch?.some(
+          (statement) =>
+            statement.sql.includes('update "league"') &&
+            statement.sql.includes('"playoff_event_id" =')
+        )
+      ) {
+        raced = true;
+        await updateLeague(record.id, { playoffSeededAt: competingSeedAt });
+        void sql;
+      }
+    });
+    const lost = await json<ErrorBody>(
+      await api(
+        `${base}/playoffs`,
+        {
+          body: { qualifiers: 4, startAt },
+          cookie: owner.cookie,
+          method: "POST",
+        },
+        hooked
+      ),
+      409
+    );
+    expect(lost.code).toBe("PLAYOFF_ALREADY_SEEDED");
+    expect(raced).toBe(true);
+    const league = await leagueRow(record.id);
+    expect(league?.playoffEventId).toBeNull();
+    expect(league?.playoffSeededAt?.getTime()).toBe(competingSeedAt.getTime());
+    expect(await db.select().from(eventTable)).toHaveLength(0);
+    expect(await db.select().from(eventMatch)).toHaveLength(0);
+    expect(await db.select().from(eventRegistration)).toHaveLength(0);
   });
 });

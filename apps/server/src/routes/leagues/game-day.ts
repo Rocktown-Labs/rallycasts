@@ -33,6 +33,7 @@ import { generateRound } from "../../lib/league/generators";
 import {
   asBatch,
   chunkedInsertStatements,
+  computeAndPersistStandings,
   parsePlanState,
 } from "../../lib/league/persist-standings";
 import { minimumEntrants, PRESETS } from "../../lib/league/presets";
@@ -1180,6 +1181,11 @@ export const gameDayRouter = new Hono<AppEnv>()
           HttpStatusCodes.CONFLICT
         );
       }
+      if (session.status === "completed") {
+        // Post-completion edits change source rows after the session closed;
+        // refresh the persisted snapshot so public standings don't stay stale.
+        await computeAndPersistStandings(db, record);
+      }
       if (record.operationMode === "autonomous") {
         queueLeagueSync(c, record.id);
       }
@@ -1293,6 +1299,11 @@ export const gameDayRouter = new Hono<AppEnv>()
           winnerSide: null,
         })
         .where(eq(leagueSessionMatchup.id, matchup.id));
+      if (session.status === "completed") {
+        // Force-voiding a completed matchup after its session closed must
+        // refresh the persisted standings snapshot used by public reads.
+        await computeAndPersistStandings(db, record);
+      }
       if (record.operationMode === "autonomous") {
         queueLeagueSync(c, record.id);
       }

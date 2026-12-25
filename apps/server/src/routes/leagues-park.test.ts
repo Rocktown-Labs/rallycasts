@@ -3,6 +3,7 @@ import {
   notification,
   organization,
   video,
+  webhookEvent,
 } from "@rallycaststv/db/schema/domain";
 import {
   leagueCheckIn,
@@ -27,6 +28,7 @@ import {
   addMembersInOrder,
   api,
   createLeague,
+  envWithDbHook,
   insertMatchup,
   json,
   leagueRow,
@@ -237,11 +239,14 @@ const signPayload = async (payload: string, timestamp: string) => {
   ).join("");
 };
 
-const postStripeWebhook = async (event: {
-  data: { object: Record<string, unknown> };
-  id: string;
-  type: string;
-}) => {
+const postStripeWebhook = async (
+  event: {
+    data: { object: Record<string, unknown> };
+    id: string;
+    type: string;
+  },
+  customEnv: typeof env = WEBHOOK_ENV
+) => {
   const payload = JSON.stringify(event);
   const timestamp = Math.floor(Date.now() / 1000).toString();
   const signature = await signPayload(payload, timestamp);
@@ -255,7 +260,7 @@ const postStripeWebhook = async (event: {
       },
       method: "POST",
     },
-    WEBHOOK_ENV
+    customEnv
   );
 };
 
@@ -338,32 +343,39 @@ const checkoutLeague = (
     STRIPE_ENV
   );
 
-const postPaidCheckout = (args: {
-  amountTotal?: number;
-  intentId: string;
-  leagueId: string;
-  memberId: string;
-  sessionId: string;
-}) =>
-  postStripeWebhook({
-    data: {
-      object: {
-        amount_total: args.amountTotal ?? 2500,
-        currency: "usd",
-        id: args.sessionId,
-        metadata: {
-          kind: "league",
-          league_id: args.leagueId,
-          roster_member_id: args.memberId,
+const postPaidCheckout = (
+  args: {
+    amountTotal?: number;
+    eventId?: string;
+    intentId: string;
+    leagueId: string;
+    memberId: string;
+    sessionId: string;
+  },
+  customEnv: typeof env = WEBHOOK_ENV
+) =>
+  postStripeWebhook(
+    {
+      data: {
+        object: {
+          amount_total: args.amountTotal ?? 2500,
+          currency: "usd",
+          id: args.sessionId,
+          metadata: {
+            kind: "league",
+            league_id: args.leagueId,
+            roster_member_id: args.memberId,
+          },
+          mode: "payment",
+          payment_intent: args.intentId,
+          payment_status: "paid",
         },
-        mode: "payment",
-        payment_intent: args.intentId,
-        payment_status: "paid",
       },
+      id: args.eventId ?? `evt_${crypto.randomUUID()}`,
+      type: "checkout.session.completed",
     },
-    id: `evt_${crypto.randomUUID()}`,
-    type: "checkout.session.completed",
-  });
+    customEnv
+  );
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -1206,6 +1218,81 @@ describe("Park player matchups", () => {
     expect(restored.find((row) => row.id === managerVoided)?.status).toBe(
       "void"
     );
+  });
+
+  it("preserves manager-withdrawn check-in provenance across skip and undo", async () => {
+    const { ana, matchup, owner } = await loadAnaMatchup(
+      await setupAutonomousPark()
+    );
+    const base = `/api/v1/leagues/${matchup.leagueId}`;
+    const db = testDb();
+    const withdrawnAt = new Date(Date.now() - 10 * 60_000);
+    await db.insert(leagueCheckIn).values({
+      availableFromRound: 0,
+      checkedInAt: withdrawnAt,
+      checkedInByUserId: owner.id,
+      createdAt: withdrawnAt,
+      divisionId: null,
+      id: createId(),
+      late: false,
+      leagueId: matchup.leagueId,
+      method: "tap",
+      sessionId: matchup.sessionId,
+      status: "withdrawn",
+      teamId: null,
+      updatedAt: withdrawnAt,
+      userId: ana.id,
+    });
+
+    await json(
+      await api(`${base}/weeks/1/skip`, {
+        body: {},
+        cookie: ana.cookie,
+        method: "POST",
+      }),
+      200
+    );
+    const [duringSkip] = await db
+      .select()
+      .from(leagueCheckIn)
+      .where(
+        and(
+          eq(leagueCheckIn.sessionId, matchup.sessionId),
+          eq(leagueCheckIn.userId, ana.id)
+        )
+      );
+    expect(duringSkip).toMatchObject({
+      checkedInByUserId: owner.id,
+      method: "tap",
+      status: "withdrawn",
+    });
+    expect(duringSkip?.checkedInAt?.getTime()).toBe(withdrawnAt.getTime());
+    expect(duringSkip?.skipJson).not.toBeNull();
+
+    await json(
+      await api(`${base}/weeks/1/skip`, {
+        body: { undo: true },
+        cookie: ana.cookie,
+        method: "POST",
+      }),
+      200
+    );
+    const [afterUndo] = await db
+      .select()
+      .from(leagueCheckIn)
+      .where(
+        and(
+          eq(leagueCheckIn.sessionId, matchup.sessionId),
+          eq(leagueCheckIn.userId, ana.id)
+        )
+      );
+    expect(afterUndo).toMatchObject({
+      checkedInByUserId: owner.id,
+      method: "tap",
+      skipJson: null,
+      status: "withdrawn",
+    });
+    expect(afterUndo?.checkedInAt?.getTime()).toBe(withdrawnAt.getTime());
   });
 
   it("blocks skip undo after the week closes and when no skip was recorded", async () => {
@@ -2118,6 +2205,129 @@ describe("Park paid checkout, webhooks, and refunds", () => {
     });
   });
 
+  it("does not overwrite a checkout session rotated while the new session was created", async () => {
+    const { club, league, players } = await setupPaidPark();
+    const [pia] = players as [TestUser, TestUser, TestUser, TestUser];
+    await makeOrgStripeReady(club.id);
+    installStripeMock();
+    await json(await joinLeague(pia, league.joinCode), 201);
+    await json(await checkoutLeague(pia, league.id), 201);
+    const member = await memberFor(league.id, pia.id);
+
+    vi.restoreAllMocks();
+    const calls: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url = String(input);
+      calls.push(url);
+      if (url === "https://api.stripe.com/v1/checkout/sessions") {
+        return Response.json({
+          id: "cs_test_rotation_race",
+          url: "https://checkout.stripe.test/rotation_race",
+        });
+      }
+      return Response.json({});
+    });
+    let mutated = false;
+    const hooked = envWithDbHook(STRIPE_ENV, async ({ params, sql }) => {
+      if (
+        !mutated &&
+        sql.includes('update "league_payment"') &&
+        sql.includes('"stripe_checkout_session_id" =')
+      ) {
+        mutated = true;
+        await testDb()
+          .update(leaguePayment)
+          .set({
+            stripeCheckoutSessionId: "cs_concurrent",
+            updatedAt: new Date(),
+          })
+          .where(eq(leaguePayment.rosterMemberId, member.id));
+        void params;
+      }
+    });
+    const raced = await json<ErrorBody>(
+      await api(
+        `/api/v1/leagues/${league.id}/checkout`,
+        { body: {}, cookie: pia.cookie, method: "POST" },
+        hooked
+      ),
+      502
+    );
+    expect(raced.code).toBe("CHECKOUT_FAILED");
+    expect(mutated).toBe(true);
+    expect(calls).toContain(
+      "https://api.stripe.com/v1/checkout/sessions/cs_test_rotation_race/expire"
+    );
+    expect(calls).not.toContain(
+      "https://api.stripe.com/v1/checkout/sessions/cs_test_league_1/expire"
+    );
+    expect(await paymentForMember(member.id)).toMatchObject({
+      status: "pending",
+      stripeCheckoutSessionId: "cs_concurrent",
+    });
+  });
+
+  it("refunds a capture superseded by a session rotation during the webhook claim", async () => {
+    const { club, league, players } = await setupPaidPark();
+    const [pia] = players as [TestUser, TestUser, TestUser, TestUser];
+    await makeOrgStripeReady(club.id);
+    installStripeMock();
+    await json(await joinLeague(pia, league.joinCode), 201);
+    await json(await checkoutLeague(pia, league.id), 201);
+    const member = await memberFor(league.id, pia.id);
+
+    vi.restoreAllMocks();
+    const refundBodies: URLSearchParams[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = String(input);
+      if (url === "https://api.stripe.com/v1/refunds") {
+        refundBodies.push(toStripeParams(init?.body));
+        return Response.json({ id: "re_rotation_race" });
+      }
+      return Response.json({}, { status: 404 });
+    });
+    let mutated = false;
+    const hooked = envWithDbHook(WEBHOOK_ENV, async ({ params, sql }) => {
+      if (
+        !mutated &&
+        sql.includes('update "league_payment"') &&
+        sql.includes('"status" in')
+      ) {
+        mutated = true;
+        await testDb()
+          .update(leaguePayment)
+          .set({
+            expiresAt: new Date(Date.now() + 10 * 60_000),
+            status: "pending",
+            stripeCheckoutSessionId: "cs_test_league_2",
+            stripePaymentIntentId: null,
+            updatedAt: new Date(),
+          })
+          .where(eq(leaguePayment.rosterMemberId, member.id));
+        void params;
+      }
+    });
+    const response = await postPaidCheckout(
+      {
+        intentId: "pi_superseded",
+        leagueId: league.id,
+        memberId: member.id,
+        sessionId: "cs_test_league_1",
+      },
+      hooked
+    );
+    expect(response.status).toBe(202);
+    expect(mutated).toBe(true);
+    expect(refundBodies).toHaveLength(1);
+    expect(refundBodies[0]?.get("payment_intent")).toBe("pi_superseded");
+    expect(await paymentForMember(member.id)).toMatchObject({
+      status: "pending",
+      stripeCheckoutSessionId: "cs_test_league_2",
+      stripePaymentIntentId: null,
+      stripeRefundId: null,
+    });
+  });
+
   it("refunds wrong-amount captures as orphans and ignores retries for a refunded capture", async () => {
     const { club, league, players } = await setupPaidPark();
     const [pia] = players as [TestUser, TestUser, TestUser, TestUser];
@@ -2174,6 +2384,71 @@ describe("Park paid checkout, webhooks, and refunds", () => {
       status: "refunded",
       stripePaymentIntentId: "pi_done",
       stripeRefundId: "re_done",
+    });
+  });
+
+  it("fails the webhook and keeps it retryable when an orphan refund fails", async () => {
+    const { club, league, players } = await setupPaidPark();
+    const [pia] = players as [TestUser, TestUser, TestUser, TestUser];
+    await makeOrgStripeReady(club.id);
+    installStripeMock();
+    await json(await joinLeague(pia, league.joinCode), 201);
+    await json(await checkoutLeague(pia, league.id), 201);
+    const member = await memberFor(league.id, pia.id);
+    const live = await paymentForMember(member.id);
+    const eventId = `evt_refund_fail_${crypto.randomUUID()}`;
+
+    vi.restoreAllMocks();
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      if (String(input) === "https://api.stripe.com/v1/refunds") {
+        return Response.json(
+          { error: { message: "Stripe unavailable" } },
+          { status: 500 }
+        );
+      }
+      return Response.json({}, { status: 404 });
+    });
+    const failed = await postPaidCheckout({
+      amountTotal: 1000,
+      eventId,
+      intentId: "pi_orphan_fail",
+      leagueId: league.id,
+      memberId: member.id,
+      sessionId: live.stripeCheckoutSessionId as string,
+    });
+    expect(failed.status).toBe(503);
+    const [failedEvent] = await testDb()
+      .select()
+      .from(webhookEvent)
+      .where(eq(webhookEvent.providerEventId, eventId));
+    expect(failedEvent?.status).toBe("failed");
+    expect(await paymentForMember(member.id)).toMatchObject({
+      status: "pending",
+      stripePaymentIntentId: null,
+      stripeRefundId: null,
+    });
+
+    // Stripe retries the same event; once the refund succeeds it is processed
+    // and the live pending payment row is left untouched.
+    installStripeMock();
+    const retried = await postPaidCheckout({
+      amountTotal: 1000,
+      eventId,
+      intentId: "pi_orphan_fail",
+      leagueId: league.id,
+      memberId: member.id,
+      sessionId: live.stripeCheckoutSessionId as string,
+    });
+    expect(retried.status).toBe(202);
+    const [processedEvent] = await testDb()
+      .select()
+      .from(webhookEvent)
+      .where(eq(webhookEvent.providerEventId, eventId));
+    expect(processedEvent?.status).toBe("processed");
+    expect(await paymentForMember(member.id)).toMatchObject({
+      status: "pending",
+      stripePaymentIntentId: null,
+      stripeRefundId: null,
     });
   });
 

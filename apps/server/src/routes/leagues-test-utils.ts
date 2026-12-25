@@ -60,6 +60,117 @@ export const api = (
   );
 };
 
+export interface DbHookContext {
+  batch?: { params: unknown[]; sql: string }[];
+  params: unknown[];
+  sql: string;
+}
+
+/**
+ * Wraps the test env's D1 binding so a test can interleave another database
+ * write (or request) right before a matching statement or batch executes,
+ * simulating a concurrent request inside a read→write window.
+ */
+export const envWithDbHook = (
+  baseEnv: typeof env,
+  hook: (context: DbHookContext) => Promise<void> | void
+): typeof env => {
+  const db = baseEnv.DB;
+  // Capture the native binding methods once. Sentry's test instrumentation
+  // proxies `prepare`/`batch`/statement methods, so calling methods dynamically
+  // through a proxy can recurse or overwrite the real D1 binding.
+  const rawPrepare = db.prepare.bind(db);
+  const rawBatch = db.batch.bind(db);
+  const rawStatements = new WeakMap<object, D1PreparedStatement>();
+  const statementMeta = new WeakMap<
+    object,
+    { params: unknown[]; sql: string }
+  >();
+  const wrapStatement = (
+    stmt: D1PreparedStatement,
+    sql: string,
+    params: unknown[]
+  ): D1PreparedStatement => {
+    type StatementCall = (...args: unknown[]) => Promise<unknown>;
+    const rawBind = stmt.bind.bind(stmt);
+    const rawRun = stmt.run.bind(stmt) as unknown as StatementCall;
+    const rawAll = stmt.all.bind(stmt) as unknown as StatementCall;
+    const rawRaw = stmt.raw.bind(stmt) as unknown as StatementCall;
+    const rawFirst = stmt.first.bind(stmt) as unknown as StatementCall;
+    const wrapped: D1PreparedStatement = new Proxy(stmt, {
+      get(_target, prop) {
+        if (prop === "bind") {
+          return (...bound: unknown[]) =>
+            wrapStatement(rawBind(...bound), sql, bound);
+        }
+        if (prop === "all") {
+          return async (...args: unknown[]) => {
+            await hook({ params, sql });
+            return rawAll(...args);
+          };
+        }
+        if (prop === "run") {
+          return async (...args: unknown[]) => {
+            await hook({ params, sql });
+            return rawRun(...args);
+          };
+        }
+        if (prop === "raw") {
+          return async (...args: unknown[]) => {
+            await hook({ params, sql });
+            return rawRaw(...args);
+          };
+        }
+        if (prop === "first") {
+          return async (...args: unknown[]) => {
+            await hook({ params, sql });
+            return rawFirst(...args);
+          };
+        }
+        const value: unknown = Reflect.get(stmt, prop, stmt);
+        return typeof value === "function"
+          ? (value as (...callArgs: unknown[]) => unknown).bind(stmt)
+          : value;
+      },
+      set() {
+        return true;
+      },
+    });
+    rawStatements.set(wrapped, stmt);
+    statementMeta.set(wrapped, { params, sql });
+    statementMeta.set(stmt, { params, sql });
+    return wrapped;
+  };
+  const wrappedDb: D1Database = new Proxy(db, {
+    get(_target, prop) {
+      if (prop === "prepare") {
+        return (sql: string) => wrapStatement(rawPrepare(sql), sql, []);
+      }
+      if (prop === "batch") {
+        return async (statements: D1PreparedStatement[]) => {
+          const raw = statements.map((stmt) => rawStatements.get(stmt) ?? stmt);
+          await hook({
+            batch: raw.map(
+              (stmt) => statementMeta.get(stmt) ?? { params: [], sql: "" }
+            ),
+            params: [],
+            sql: "batch",
+          });
+          return rawBatch(raw);
+        };
+      }
+      const value: unknown = Reflect.get(db, prop, db);
+      return typeof value === "function"
+        ? (value as (...callArgs: unknown[]) => unknown).bind(db)
+        : value;
+    },
+    set() {
+      return true;
+    },
+  });
+  return { ...baseEnv, DB: wrappedDb } as typeof env;
+};
+
 export const json = async <T>(
   response: Response,
   status: number

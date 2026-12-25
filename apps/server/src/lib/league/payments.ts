@@ -4,7 +4,7 @@ import {
   leaguePayment,
   leagueRosterMember,
 } from "@rallycaststv/db/schema/leagues";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 
 import { createNotification } from "../notifications";
@@ -258,49 +258,52 @@ const refundOrphanedLeagueCapture = async (
   const { payment } = args;
   const secret = env.STRIPE_SECRET_KEY;
   if (!secret) {
-    console.error(
-      "Orphaned league checkout capture could not be refunded: Stripe is not configured",
-      { paymentId: payment?.id ?? null, sessionId: args.sessionId }
+    throw new Error(
+      "Stripe is not configured; cannot refund orphaned league checkout capture"
     );
+  }
+  // Refund and payment-row failures must propagate so the Stripe webhook
+  // returns 5xx and Stripe retries the event instead of marking it processed.
+  const refund = await stripeForm<Record<string, unknown>>(
+    "/v1/refunds",
+    secret,
+    {
+      payment_intent: args.paymentIntentId,
+      refund_application_fee: "true",
+      reverse_transfer: "true",
+    },
+    payment
+      ? `league-refund/${payment.id}/${args.paymentIntentId}`
+      : `league-refund/orphan/${args.sessionId}/${args.paymentIntentId}`
+  );
+  const refundId = getString(refund, "id");
+  if (!refundId) {
+    throw new Error("Stripe returned an invalid refund");
+  }
+  const now = new Date();
+  if (payment?.stripePaymentIntentId === args.paymentIntentId) {
+    await db
+      .update(leaguePayment)
+      .set({
+        refundedAt: now,
+        status: "refunded",
+        stripeRefundId: refundId,
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(leaguePayment.id, payment.id),
+          eq(leaguePayment.stripePaymentIntentId, args.paymentIntentId),
+          inArray(leaguePayment.status, ["pending", "succeeded"])
+        )
+      );
+  }
+  if (!args.userId) {
     return;
   }
+  // The refund and payment state are already settled; a notification failure
+  // must not make Stripe retry (and possibly re-refund) the capture.
   try {
-    const refund = await stripeForm<Record<string, unknown>>(
-      "/v1/refunds",
-      secret,
-      {
-        payment_intent: args.paymentIntentId,
-        refund_application_fee: "true",
-        reverse_transfer: "true",
-      },
-      payment
-        ? `league-refund/${payment.id}/${args.paymentIntentId}`
-        : `league-refund/orphan/${args.sessionId}/${args.paymentIntentId}`
-    );
-    const refundId = getString(refund, "id");
-    if (!refundId) {
-      throw new Error("Stripe returned an invalid refund");
-    }
-    const now = new Date();
-    if (payment?.stripePaymentIntentId === args.paymentIntentId) {
-      await db
-        .update(leaguePayment)
-        .set({
-          refundedAt: now,
-          status: "refunded",
-          stripeRefundId: refundId,
-          updatedAt: now,
-        })
-        .where(
-          and(
-            eq(leaguePayment.id, payment.id),
-            inArray(leaguePayment.status, ["pending", "succeeded"])
-          )
-        );
-    }
-    if (!args.userId) {
-      return;
-    }
     const [record] = await db
       .select({ name: league.name })
       .from(league)
@@ -320,7 +323,10 @@ const refundOrphanedLeagueCapture = async (
       env
     );
   } catch (error) {
-    console.error("Orphaned league checkout refund failed:", error);
+    console.error(
+      "Orphaned league checkout refund notification failed:",
+      error
+    );
   }
 };
 
@@ -403,11 +409,14 @@ const completeLeagueCheckout = async (
     });
     return;
   }
-  const priorStatus = payment.status;
+  let priorStatus = payment.status;
   const now = new Date();
-  let updated: LeaguePaymentRecord | undefined = payment;
-  if (priorStatus !== "succeeded") {
-    [updated] = await db
+  let updated: LeaguePaymentRecord | undefined =
+    priorStatus === "succeeded" ? payment : undefined;
+  const claimSucceeded = async (
+    snapshot: LeaguePaymentRecord
+  ): Promise<LeaguePaymentRecord | undefined> => {
+    const [row] = await db
       .update(leaguePayment)
       .set({
         paidAt: now,
@@ -418,11 +427,81 @@ const completeLeagueCheckout = async (
       })
       .where(
         and(
-          eq(leaguePayment.id, payment.id),
-          inArray(leaguePayment.status, ["pending", "failed", "expired"])
+          eq(leaguePayment.id, snapshot.id),
+          inArray(leaguePayment.status, ["pending", "failed", "expired"]),
+          snapshot.stripeCheckoutSessionId
+            ? eq(
+                leaguePayment.stripeCheckoutSessionId,
+                snapshot.stripeCheckoutSessionId
+              )
+            : isNull(leaguePayment.stripeCheckoutSessionId)
         )
       )
       .returning();
+    return row;
+  };
+  if (!updated) {
+    updated = await claimSucceeded(payment);
+  }
+  if (!updated) {
+    // The row changed between our read and the conditional update. If it now
+    // points at this session and is still claimable or already succeeded with
+    // this intent, reconcile; otherwise this capture was superseded by a
+    // rotation or another payment and must be refunded.
+    const [latest] = await db
+      .select()
+      .from(leaguePayment)
+      .where(eq(leaguePayment.id, payment.id))
+      .limit(1);
+    if (
+      latest?.status === "refunded" &&
+      latest.stripePaymentIntentId === paymentIntentId
+    ) {
+      return;
+    }
+    const latestMatches =
+      latest !== undefined &&
+      latest.status !== "refunded" &&
+      latest.leagueId === leagueId &&
+      latest.amountCents === amountTotal &&
+      latest.currency === currency &&
+      latest.stripeCheckoutSessionId === sessionId;
+    if (
+      latestMatches &&
+      latest.status === "succeeded" &&
+      latest.stripePaymentIntentId === paymentIntentId
+    ) {
+      priorStatus = "succeeded";
+      updated = latest;
+    } else if (
+      latestMatches &&
+      (latest.status === "pending" ||
+        latest.status === "failed" ||
+        latest.status === "expired")
+    ) {
+      priorStatus = latest.status;
+      updated = await claimSucceeded(latest);
+    }
+    if (!updated) {
+      let memberUserId: string | null =
+        latest?.userId ?? payment?.userId ?? null;
+      if (!memberUserId) {
+        const [memberRow] = await db
+          .select({ userId: leagueRosterMember.userId })
+          .from(leagueRosterMember)
+          .where(eq(leagueRosterMember.id, rosterMemberId))
+          .limit(1);
+        memberUserId = memberRow?.userId ?? null;
+      }
+      await refundOrphanedLeagueCapture(db, env, {
+        leagueId,
+        payment: latest ?? payment ?? null,
+        paymentIntentId,
+        sessionId,
+        userId: memberUserId,
+      });
+      return;
+    }
   }
   if (!updated) {
     return;
