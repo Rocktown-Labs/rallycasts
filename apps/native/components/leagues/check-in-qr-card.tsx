@@ -6,7 +6,11 @@ import { encode } from "uqr";
 import { PrimaryButton, GhostButton } from "@/components/leagues/ops-ui";
 
 const QUIET_ZONE = 2;
-const CHECK_IN_ORIGIN = "https://rallycasts.com";
+// Match the web origin the QR points at. A staging build can set
+// EXPO_PUBLIC_SITE_URL so its codes point at the staging site, not production.
+const CHECK_IN_ORIGIN =
+  process.env.EXPO_PUBLIC_SITE_URL?.replace(/\/$/u, "") ||
+  "https://rallycasts.com";
 
 /** Full check-in URL for the server's relative `path`. */
 export const buildCheckInUrl = (path: string) =>

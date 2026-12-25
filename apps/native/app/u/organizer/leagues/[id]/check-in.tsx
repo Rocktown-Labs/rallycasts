@@ -72,6 +72,7 @@ export default function OrganizerCheckInDeskScreen() {
   const sessionId = session?.id ?? null;
   const live = session?.status === "active" || session?.status === "check_in";
   const actions = sessionActions(session?.status ?? "");
+  const closed = session?.status === "completed" || session?.status === "cancelled";
 
   useEffect(() => {
     if (!pickedId && session) {
@@ -135,6 +136,14 @@ export default function OrganizerCheckInDeskScreen() {
         onError: fail,
         onSuccess: () => ok(next === "checked_in" ? `${person.displayName} is playing.` : `${person.displayName} is sitting out.`),
       }
+    );
+  };
+
+  const playNow = (person: DeskParticipant) => {
+    if (!sessionId) return;
+    update.mutate(
+      { json: { playNow: true }, sessionId, userId: person.userId },
+      { onError: fail, onSuccess: () => ok(`${person.displayName} is in the next round.`) }
     );
   };
 
@@ -206,6 +215,11 @@ export default function OrganizerCheckInDeskScreen() {
               {live ? null : <Text className="mt-2 text-xs text-muted">Check-in is open once the session is in check-in or in progress.</Text>}
             </SectionCard>
 
+            {closed ? (
+              <Text className="mb-4 text-center text-xs text-muted">
+                This session is finished, so check-in is closed. The list below is read-only.
+              </Text>
+            ) : (
             <SectionCard title="Check-in QR" subtitle="Players scan this on their phones to check in.">
               {tokenActive && token.data ? (
                 <CheckInQrCard
@@ -224,6 +238,7 @@ export default function OrganizerCheckInDeskScreen() {
                 />
               )}
             </SectionCard>
+            )}
 
             <SectionCard title="Players" subtitle="Tap a player to check them in, sit them out or withdraw them.">
               <View className="mb-3 flex-row gap-2">
@@ -249,6 +264,7 @@ export default function OrganizerCheckInDeskScreen() {
                       </Text>
                     </View>
                   </View>
+                  {closed ? null : (
                   <View className="mt-2 flex-row flex-wrap gap-2">
                     {person.status === "not_checked_in" || person.status === "withdrawn" ? (
                       <View className="flex-1">
@@ -270,12 +286,18 @@ export default function OrganizerCheckInDeskScreen() {
                         <GhostButton label="Play" disabled={update.isPending} onPress={() => setStatusFor(person, "checked_in")} />
                       </View>
                     ) : null}
+                    {person.status === "checked_in" && person.availableFromRound !== null ? (
+                      <View className="flex-1">
+                        <GhostButton label="Play now" disabled={update.isPending} onPress={() => playNow(person)} />
+                      </View>
+                    ) : null}
                     {person.status === "checked_in" || person.status === "sitting_out" ? (
                       <View className="flex-1">
                         <GhostButton destructive label="Withdraw" disabled={withdraw.isPending} onPress={() => withdrawPerson(person)} />
                       </View>
                     ) : null}
                   </View>
+                  )}
                 </View>
               ))}
             </SectionCard>
