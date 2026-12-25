@@ -11,7 +11,7 @@ import {
 } from "../league-badges";
 
 const tabClass =
-  "border-b-2 px-3 py-2 text-sm font-semibold transition-colors hover:text-foreground";
+  "shrink-0 border-b-2 px-3 py-2 text-sm font-semibold whitespace-nowrap transition-colors hover:text-foreground";
 const inactiveTab = { className: "border-transparent text-muted-foreground" };
 const activeTab = { className: "border-primary text-primary" };
 
@@ -80,7 +80,7 @@ export const OrganizerLeagueShell = ({
         </div>
         <nav
           aria-label="League sections"
-          className="border-border flex border-b"
+          className="border-border -mx-1 flex overflow-x-auto border-b px-1"
         >
           <Link
             activeOptions={{ exact: true }}
@@ -91,6 +91,33 @@ export const OrganizerLeagueShell = ({
             to="/u/organizer/leagues/$id"
           >
             Overview
+          </Link>
+          <Link
+            activeProps={activeTab}
+            inactiveProps={inactiveTab}
+            className={tabClass}
+            params={{ id }}
+            to="/u/organizer/leagues/$id/roster"
+          >
+            Roster
+          </Link>
+          <Link
+            activeProps={activeTab}
+            inactiveProps={inactiveTab}
+            className={tabClass}
+            params={{ id }}
+            to="/u/organizer/leagues/$id/schedule"
+          >
+            Schedule
+          </Link>
+          <Link
+            activeProps={activeTab}
+            inactiveProps={inactiveTab}
+            className={tabClass}
+            params={{ id }}
+            to="/u/organizer/leagues/$id/check-in"
+          >
+            Check-in
           </Link>
           <Link
             activeProps={activeTab}

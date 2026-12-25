@@ -29,6 +29,7 @@ const walk = (dir: string): string[] =>
 const scannedFiles = () => [
   ...walk(leaguesDir),
   path.join(srcRoot, "routes", "leagues.$id.tsx"),
+  path.join(srcRoot, "routes", "leagues.check-in.$token.tsx"),
   ...readdirSync(organizerRoutesDir)
     .filter((entry) => entry.startsWith("leagues"))
     .map((entry) => path.join(organizerRoutesDir, entry)),
