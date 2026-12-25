@@ -990,7 +990,9 @@ describe("league sessions", () => {
 
 describe("league check-in", () => {
   it("issues, reuses, rotates and revokes tokens; invalid and expired tokens fail", async () => {
-    const { owner, players, record, session } = await setupCheckIn();
+    const { owner, players, record, session } = await setupCheckIn({
+      timeZone: "America/Chicago",
+    });
     const issued = await issueToken(owner, record.id, session.id);
     expect(issued.token).toMatch(/^[A-Za-z0-9_-]{32}$/u);
     expect(issued.path).toBe(`/leagues/check-in/${issued.token}`);
@@ -1006,7 +1008,11 @@ describe("league check-in", () => {
     expect(stale.code).toBe("CHECK_IN_TOKEN_INVALID");
 
     const preview = await json<{
-      league: { id: string; organizationSlug: string | null };
+      league: {
+        id: string;
+        organizationSlug: string | null;
+        timeZone: string | null;
+      };
       viewer: { authenticated: boolean; rosterStatus: string };
     }>(
       await api(`/api/v1/leagues/check-in/${rotated.token}`, {
@@ -1016,6 +1022,7 @@ describe("league check-in", () => {
     );
     expect(preview.league.id).toBe(record.id);
     expect(preview.league.organizationSlug).toBeTruthy();
+    expect(preview.league.timeZone).toBe("America/Chicago");
     expect(preview.viewer).toMatchObject({
       authenticated: true,
       rosterStatus: "active",

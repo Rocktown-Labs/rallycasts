@@ -6,6 +6,28 @@ export interface GameScore {
   b: number;
 }
 
+/** Parses a stored `games_json` column, dropping malformed entries. */
+export const parseGamesJson = (raw: string | null): GameScore[] => {
+  if (!raw) {
+    return [];
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    return parsed.filter(
+      (game): game is GameScore =>
+        typeof game === "object" &&
+        game !== null &&
+        typeof (game as GameScore).a === "number" &&
+        typeof (game as GameScore).b === "number"
+    );
+  } catch {
+    return [];
+  }
+};
+
 export interface ScoreInput {
   games?: GameScore[];
   forfeitWinner?: "a" | "b";

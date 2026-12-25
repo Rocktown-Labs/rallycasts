@@ -15,7 +15,7 @@ export const D1_SAFE_BIND_LIMIT = 90;
 // so Drizzle emits a fixed column count per statement.
 // 21 cols → 84
 export const LEAGUE_SESSION_INSERT_CHUNK = 4;
-// 14 cols → 70
+// 15 cols → 75
 export const LEAGUE_CHECK_IN_INSERT_CHUNK = 5;
 // 36 cols → 72 (3 × 36 = 108 would hit the hard limit)
 export const SESSION_MATCHUP_INSERT_CHUNK = 2;

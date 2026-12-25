@@ -18,6 +18,10 @@ import { z } from "zod";
 import { createId } from "../../lib/ids";
 import { assertOrgManager, getLeagueManager } from "../../lib/league/access";
 import {
+  leagueHasStarted,
+  refundSucceededLeaguePayments,
+} from "../../lib/league/payments";
+import {
   legacyFormatMirror,
   legacyFormatToModern,
   resolveLeagueDefaults,
@@ -920,11 +924,21 @@ export const lifecycleRouter = new Hono<AppEnv>()
     if (!updatedRow) {
       return c.json({ message: "League not found" }, HttpStatusCodes.NOT_FOUND);
     }
+    // Entry fees are only refundable before play starts, matching the leave
+    // and roster-removal rules. Surface Stripe failures so the manager knows
+    // some refunds still need attention.
+    const refundResult = leagueHasStarted(record)
+      ? { failed: 0, refunded: 0 }
+      : await refundSucceededLeaguePayments(db, c.env, updatedRow.id);
     if (updatedRow.operationMode === "autonomous") {
       queueLeagueSync(c, updatedRow.id);
     }
     return c.json(
-      await buildLeagueResponse(db, updatedRow),
+      {
+        ...(await buildLeagueResponse(db, updatedRow)),
+        refundFailed: refundResult.failed,
+        refunded: refundResult.refunded,
+      },
       HttpStatusCodes.OK
     );
   })

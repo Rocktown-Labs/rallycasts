@@ -19,6 +19,11 @@ import { z } from "zod";
 
 import { createId } from "../../lib/ids";
 import { getLeagueManager } from "../../lib/league/access";
+import {
+  expirePendingLeaguePaymentForMember,
+  leagueHasStarted,
+  refundLeaguePaymentForMember,
+} from "../../lib/league/payments";
 import { asBatch } from "../../lib/league/persist-standings";
 import { MAX_DOUBLES_STARTERS } from "../../lib/league/roster";
 import type { AppEnv } from "../../lib/types";
@@ -1174,6 +1179,12 @@ export const rosterRouter = new Hono<AppEnv>()
           .delete(leagueRosterMember)
           .where(eq(leagueRosterMember.id, member.id));
     await db.batch(asBatch(clearSubs ? [clearSubs, write] : [write]));
+    // An unpaid hold can always be closed. Only a started league keeps the
+    // entry fee (refunds are offered before play begins).
+    const refund = leagueHasStarted(record)
+      ? { failed: false, refunded: false }
+      : await refundLeaguePaymentForMember(db, c.env, member.id);
+    await expirePendingLeaguePaymentForMember(db, c.env, member.id);
     await recomputeCurrentUnits(db, record.id);
     return c.json(
       {
@@ -1190,6 +1201,8 @@ export const rosterRouter = new Hono<AppEnv>()
               teamName: null,
             }
           : row,
+        refundFailed: refund.failed,
+        refunded: refund.refunded,
       },
       HttpStatusCodes.OK
     );

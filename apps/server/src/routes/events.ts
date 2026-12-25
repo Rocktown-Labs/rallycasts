@@ -9,6 +9,7 @@ import {
   organizationMember,
   userProfile,
 } from "@rallycaststv/db/schema/domain";
+import { league } from "@rallycaststv/db/schema/leagues";
 import { and, asc, desc, eq, gte, inArray, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { Hono } from "hono";
@@ -22,15 +23,23 @@ import {
   buildSingleEliminationMatches,
 } from "../lib/bracket";
 import { enqueueEventActivity } from "../lib/event-activity";
-import type { EventActivityMessage } from "../lib/event-activity";
+import {
+  runInBackground,
+  scheduleEventLifecycle,
+  syncEventSearch,
+} from "../lib/event-lifecycle";
 import { insertEventMatches } from "../lib/event-matches";
 import { createId } from "../lib/ids";
+import {
+  createSideLabelResolver,
+  loadLeagueSideLabels,
+} from "../lib/league/labels";
+import type { SideUserSummary } from "../lib/league/labels";
 import { createNotification } from "../lib/notifications";
 import {
-  removeSearchDocument,
-  scheduleSearchDocumentIndex,
-  upsertSearchDocument,
-} from "../lib/search-index";
+  STRIPE_API_VERSION,
+  STRIPE_REQUEST_TIMEOUT_MS,
+} from "../lib/stripe-form";
 import { sendTournamentNotification } from "../lib/tournament-notifications";
 import type { AppEnv } from "../lib/types";
 import { findOrCreateVenueFromGooglePlace } from "../lib/venues";
@@ -170,8 +179,6 @@ const updateMatchSchema = z
     path: ["winnerUserId"],
   });
 
-const STRIPE_REQUEST_TIMEOUT_MS = 10_000;
-const STRIPE_API_VERSION = "2026-07-29.dahlia";
 /** Events stay in discovery lists this long past their start. */
 const EVENT_LIST_GRACE_MS = 6 * 60 * 60 * 1000;
 
@@ -255,47 +262,8 @@ const getManageableEvent = async (
   return membership && membership.role !== "editor" ? record : null;
 };
 
-const scheduleEventLifecycle = (
-  queue: Queue<EventActivityMessage> | undefined,
-  record: { id: string; startsAt: Date | string }
-) => {
-  const startsAt = new Date(record.startsAt);
-  if (Number.isNaN(startsAt.getTime())) {
-    return Promise.resolve([]);
-  }
-
-  const reminderAt = new Date(startsAt.getTime() - 30 * 60 * 1000);
-
-  return Promise.all([
-    enqueueEventActivity(queue, {
-      deliverAt: reminderAt.toISOString(),
-      eventId: record.id,
-      type: "event.reminder",
-    }),
-    enqueueEventActivity(queue, {
-      deliverAt: startsAt.toISOString(),
-      eventId: record.id,
-      type: "event.started",
-    }),
-  ]);
-};
-
-const waitUntil = (c: Context<AppEnv>, promise: Promise<unknown>) => {
-  const task = runBackgroundTask(promise);
-  try {
-    c.executionCtx.waitUntil(task);
-  } catch {
-    void task;
-  }
-};
-
-const runBackgroundTask = async (promise: Promise<unknown>) => {
-  try {
-    await promise;
-  } catch (error) {
-    console.error("Background event task failed:", error);
-  }
-};
+const waitUntil = (c: Context<AppEnv>, promise: Promise<unknown>) =>
+  runInBackground(c, promise);
 
 const refundCancelledEventPayments = async (
   db: ReturnType<typeof createDb>,
@@ -1268,7 +1236,11 @@ export const eventsRouter = new Hono<AppEnv>()
     const db = createDb(c.env.DB);
     const id = c.req.param("id");
     const [record] = await db
-      .select({ id: event.id, status: event.status })
+      .select({
+        eventType: event.eventType,
+        id: event.id,
+        status: event.status,
+      })
       .from(event)
       .where(eq(event.id, id))
       .limit(1);
@@ -1325,30 +1297,95 @@ export const eventsRouter = new Hono<AppEnv>()
         asc(eventMatch.scheduledAt),
         asc(eventMatch.id)
       );
-    const matches = rows.map((row) => ({
-      match: row.match,
-      playerOne: toPlayerSummary(
+    // League playoff events store team/captain labels on round-1 sides and
+    // fill later rounds when a winner advances. Resolve missing labels on
+    // read so round-2+ slots always show the team or player name.
+    const [playoffLeague] =
+      record.eventType === "league"
+        ? await db
+            .select({ id: league.id })
+            .from(league)
+            .where(eq(league.playoffEventId, id))
+            .limit(1)
+        : [];
+    const { teamNameById, teamNameByUser } = playoffLeague
+      ? await loadLeagueSideLabels(db, playoffLeague.id)
+      : {
+          teamNameById: new Map<string, string>(),
+          teamNameByUser: new Map<string, string>(),
+        };
+    const userSummaryById = new Map<string, SideUserSummary>();
+    for (const row of rows) {
+      if (row.playerOneId) {
+        userSummaryById.set(row.playerOneId, {
+          displayName: row.playerOneDisplayUsername ?? row.playerOneName,
+          name: row.playerOneName,
+          username: row.playerOneUsername,
+        });
+      }
+      if (row.playerTwoId) {
+        userSummaryById.set(row.playerTwoId, {
+          displayName: row.playerTwoDisplayUsername ?? row.playerTwoName,
+          name: row.playerTwoName,
+          username: row.playerTwoUsername,
+        });
+      }
+    }
+    const resolveLabel = playoffLeague
+      ? createSideLabelResolver({
+          teamNameById,
+          teamNameByUser,
+          userSummaryById,
+        })
+      : null;
+    const matches = rows.map((row) => {
+      const playerOne = toPlayerSummary(
         row.playerOneId,
         row.playerOneName,
         row.playerOneDisplayUsername,
         row.playerOneUsername,
         row.playerOneImage
-      ),
-      playerTwo: toPlayerSummary(
+      );
+      const playerTwo = toPlayerSummary(
         row.playerTwoId,
         row.playerTwoName,
         row.playerTwoDisplayUsername,
         row.playerTwoUsername,
         row.playerTwoImage
-      ),
-      winner: toPlayerSummary(
-        row.winnerId,
-        row.winnerName,
-        row.winnerDisplayUsername,
-        row.winnerUsername,
-        row.winnerImage
-      ),
-    }));
+      );
+      const sideOneLabel = resolveLabel
+        ? resolveLabel({
+            explicitLabel: row.match.sideOneLabel,
+            teamId: row.match.sideOneTeamId,
+            userId: row.match.playerOneUserId,
+          })
+        : null;
+      const sideTwoLabel = resolveLabel
+        ? resolveLabel({
+            explicitLabel: row.match.sideTwoLabel,
+            teamId: row.match.sideTwoTeamId,
+            userId: row.match.playerTwoUserId,
+          })
+        : null;
+      return {
+        match: {
+          ...row.match,
+          sideOneLabel: sideOneLabel ?? row.match.sideOneLabel,
+          sideTwoLabel: sideTwoLabel ?? row.match.sideTwoLabel,
+        },
+        playerOne,
+        playerTwo,
+        sideOneLabel,
+        sideTwoLabel,
+        winner: toPlayerSummary(
+          row.winnerId,
+          row.winnerName,
+          row.winnerDisplayUsername,
+          row.winnerUsername,
+          row.winnerImage
+        ),
+      };
+    });
 
     return c.json({ matches }, HttpStatusCodes.OK);
   })
@@ -1945,27 +1982,3 @@ export const eventsRouter = new Hono<AppEnv>()
       return c.json({ event: updated }, HttpStatusCodes.OK);
     }
   );
-
-const syncEventSearch = async (
-  c: Context<AppEnv>,
-  db: ReturnType<typeof createDb>,
-  record: typeof event.$inferSelect
-) => {
-  if (record.status !== "published") {
-    await removeSearchDocument(db, c.env, "event", record.id);
-    return;
-  }
-  const searchRecord = await upsertSearchDocument(db, {
-    content: [record.description, record.eventType, record.hostLabel]
-      .filter(Boolean)
-      .join(". "),
-    entityId: record.id,
-    entityType: "event",
-    metadata: {
-      organizationId: record.organizationId,
-      venueId: record.venueId,
-    },
-    title: record.name,
-  });
-  scheduleSearchDocumentIndex(() => c.executionCtx, db, c.env, searchRecord);
-};
