@@ -24,7 +24,17 @@ import { getAuthErrorCode, getAuthErrorMessage } from "@/lib/auth-errors";
 
 import Loader from "./loader";
 
-const SignInForm = ({ onSwitchToSignUp }: { onSwitchToSignUp: () => void }) => {
+/** Only same-site paths are allowed as a post-sign-in target. */
+export const safeRedirectPath = (value?: string) =>
+  value && /^\/(?![/\\])/u.test(value) ? value : null;
+
+const SignInForm = ({
+  onSwitchToSignUp,
+  redirectTo,
+}: {
+  onSwitchToSignUp: () => void;
+  redirectTo?: string;
+}) => {
   const navigate = useNavigate({
     from: "/",
   });
@@ -39,7 +49,12 @@ const SignInForm = ({ onSwitchToSignUp }: { onSwitchToSignUp: () => void }) => {
       toast.error(getAuthErrorMessage(error));
     },
     onSuccess: () => {
-      navigate({ to: "/u" });
+      const target = safeRedirectPath(redirectTo);
+      if (target) {
+        navigate({ href: target });
+      } else {
+        navigate({ to: "/u" });
+      }
       toast.success("Sign in successful");
     },
   });

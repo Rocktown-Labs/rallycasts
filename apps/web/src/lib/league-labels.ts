@@ -1,4 +1,7 @@
-import type { LeagueSessionFormat } from "@/lib/hooks/use-leagues";
+import type {
+  LeagueSessionFormat,
+  LeagueStatus,
+} from "@/lib/hooks/use-leagues";
 
 export const leagueFormatLabels: Record<LeagueSessionFormat, string> = {
   fixed_shuffle: "Fixed teams shuffle",
@@ -44,7 +47,7 @@ export const leagueCapacityCopy = ({
   };
 };
 
-export const leagueStatusLabels: Record<string, string> = {
+const LEAGUE_STATUS_LABELS: Record<LeagueStatus, string> = {
   active: "In season",
   cancelled: "Cancelled",
   completed: "Completed",
@@ -52,6 +55,9 @@ export const leagueStatusLabels: Record<string, string> = {
   playoffs: "Playoffs",
   recruiting: "Open to join",
 };
+
+/** Loose lookup for API strings; the record above stays exhaustive. */
+export const leagueStatusLabels: Record<string, string> = LEAGUE_STATUS_LABELS;
 
 export const leagueVisibilityCopy: Record<
   "hidden" | "private" | "public",
@@ -152,7 +158,7 @@ export const LEAGUE_PRESETS: LeaguePresetCopy[] = [
   {
     containerType: "ladder",
     defaultMaxUnits: 32,
-    defaultSeasonWeeks: 52,
+    defaultSeasonWeeks: 10,
     howItWorks: [
       "Every player sits on a Step. Step 1 is the top of the ladder.",
       "Each night you play on a court with 3 other players near your Step, with a new partner each game.",
@@ -190,7 +196,7 @@ export const formatLeagueTime = (startTime: string | null | undefined) => {
   }
   const { hh, mm: minutes } = match.groups;
   const hours = Number(hh);
-  if (hours > 23) {
+  if (hours > 23 || Number(minutes) > 59) {
     return null;
   }
   const suffix = hours >= 12 ? "PM" : "AM";
@@ -263,10 +269,23 @@ export const formatLeagueCapacity = (league: {
       }`;
 };
 
+/** Current site origin; falls back to production during SSR. */
+export const siteOrigin = () =>
+  typeof window === "undefined"
+    ? "https://rallycasts.com"
+    : window.location.origin;
+
+/**
+ * Shareable join link. Hidden leagues have no public page, so they get no
+ * link; invite-only leagues carry their `?code=`.
+ */
 export const leagueJoinUrl = (
   origin: string,
   league: { id: string; joinCode?: string | null; visibility: string }
 ) => {
+  if (league.visibility === "hidden") {
+    return null;
+  }
   const base = `${origin}/leagues/${league.id}`;
   return league.visibility !== "public" && league.joinCode
     ? `${base}?code=${encodeURIComponent(league.joinCode)}`

@@ -5,6 +5,7 @@ import { leagueVisibilityCopy } from "@/lib/league-labels";
 
 import { WizardField, WizardSection } from "./field";
 import type { LeagueWizardState, WizardPatch } from "./wizard-state";
+import { LEAGUE_COURTS_MAX, parseCourtCount } from "./wizard-state";
 
 const VISIBILITIES: LeagueVisibility[] = ["public", "private", "hidden"];
 
@@ -58,7 +59,12 @@ export const StepOperations = ({
     </WizardSection>
     <WizardSection title="Courts & details">
       <WizardField
-        hint="We'll label them Court 1, Court 2, and so on. You can rename them later."
+        error={
+          parseCourtCount(state.courtCount) === null
+            ? `Pick 1 to ${LEAGUE_COURTS_MAX} courts.`
+            : undefined
+        }
+        hint="We'll label them Court 1, Court 2, and so on."
         htmlFor="league-courts"
         label="Number of courts"
       >

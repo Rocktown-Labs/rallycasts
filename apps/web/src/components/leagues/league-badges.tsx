@@ -56,7 +56,9 @@ export const LeagueFormatBadge = ({
     (containerType === "ladder" ? "Ladder" : "League");
   return (
     <LeaguePill>
-      {containerType === "ladder" && label !== "Ladder" ? "Ladder · " : ""}
+      {containerType === "ladder" && !label.includes("Ladder")
+        ? "Ladder · "
+        : ""}
       {label}
     </LeaguePill>
   );

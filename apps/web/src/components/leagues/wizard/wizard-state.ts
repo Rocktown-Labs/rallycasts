@@ -4,7 +4,19 @@ import type {
   LeagueVisibility,
 } from "@/lib/hooks/use-leagues";
 import type { LeaguePresetCopy } from "@/lib/league-labels";
-import { dollarsToCents, parseLeagueCapacity } from "@/lib/league-labels";
+import {
+  LEAGUE_CAPACITY_MAX,
+  LEAGUE_CAPACITY_MIN,
+  dollarsToCents,
+  parseLeagueCapacity,
+} from "@/lib/league-labels";
+
+/** Mirrors the server create schema limits so errors show inline. */
+export const LEAGUE_NAME_MAX = 120;
+export const LEAGUE_LOCATION_MAX = 160;
+export const LEAGUE_ENTRY_FEE_MAX_CENTS = 1_000_000;
+export const LEAGUE_COURTS_MAX = 50;
+export const LEAGUE_WEEKS_MAX = 52;
 
 export interface LeagueWizardState {
   courtCount: string;
@@ -63,7 +75,7 @@ export const parseCourtCount = (value: string) => {
     return null;
   }
   const parsed = Number(value);
-  return parsed >= 1 && parsed <= 50 ? parsed : null;
+  return parsed >= 1 && parsed <= LEAGUE_COURTS_MAX ? parsed : null;
 };
 
 export const parseSeasonWeeks = (value: string) => {
@@ -71,7 +83,7 @@ export const parseSeasonWeeks = (value: string) => {
     return null;
   }
   const parsed = Number(value);
-  return parsed >= 1 && parsed <= 52 ? parsed : null;
+  return parsed >= 1 && parsed <= LEAGUE_WEEKS_MAX ? parsed : null;
 };
 
 export interface StepTwoErrors {
@@ -84,20 +96,29 @@ export interface StepTwoErrors {
 
 export const stepTwoErrors = (state: LeagueWizardState): StepTwoErrors => {
   const errors: StepTwoErrors = {};
-  if (state.name.trim().length < 2) {
+  const name = state.name.trim();
+  if (name.length < 2) {
     errors.name = "Give the league a name (at least 2 letters).";
+  } else if (name.length > LEAGUE_NAME_MAX) {
+    errors.name = `Keep the name under ${LEAGUE_NAME_MAX} characters.`;
   }
-  if (state.locationLabel.trim().length === 0) {
+  const location = state.locationLabel.trim();
+  if (location.length === 0) {
     errors.locationLabel = "Add where you play.";
+  } else if (location.length > LEAGUE_LOCATION_MAX) {
+    errors.locationLabel = `Keep the location under ${LEAGUE_LOCATION_MAX} characters.`;
   }
   if (parseLeagueCapacity(state.maxUnits) === null) {
-    errors.maxUnits = "Pick a number from 4 to 512.";
+    errors.maxUnits = `Pick a number from ${LEAGUE_CAPACITY_MIN} to ${LEAGUE_CAPACITY_MAX}.`;
   }
-  if (dollarsToCents(state.entryFee) === null) {
+  const cents = dollarsToCents(state.entryFee);
+  if (cents === null) {
     errors.entryFee = "Use a dollar amount like 20 or 20.50.";
+  } else if (cents > LEAGUE_ENTRY_FEE_MAX_CENTS) {
+    errors.entryFee = `Entry fee can be at most $${LEAGUE_ENTRY_FEE_MAX_CENTS / 100}.`;
   }
   if (parseSeasonWeeks(state.seasonWeeks) === null) {
-    errors.seasonWeeks = "Pick 1 to 52 weeks.";
+    errors.seasonWeeks = `Pick 1 to ${LEAGUE_WEEKS_MAX} weeks.`;
   }
   return errors;
 };
@@ -112,10 +133,12 @@ export const buildCreatePayload = (
   const maxUnits = parseLeagueCapacity(state.maxUnits);
   const entryFeeCents = dollarsToCents(state.entryFee);
   const seasonWeeks = parseSeasonWeeks(state.seasonWeeks);
-  const courts = parseCourtCount(state.courtCount) ?? 1;
+  const courts = parseCourtCount(state.courtCount);
   if (
     !preset ||
     !state.organizationId ||
+    courts === null ||
+    Object.keys(stepTwoErrors(state)).length > 0 ||
     maxUnits === null ||
     entryFeeCents === null ||
     seasonWeeks === null

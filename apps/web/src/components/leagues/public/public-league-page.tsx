@@ -9,6 +9,7 @@ import {
   formatLeagueCapacity,
   formatLeagueRhythm,
   leagueJoinUrl,
+  siteOrigin,
 } from "@/lib/league-labels";
 
 import {
@@ -123,11 +124,7 @@ export const PublicLeagueView = ({
 }) => {
   const { league, organization } = detail;
   const preset = findLeaguePreset(league.sessionFormat);
-  const origin =
-    typeof window === "undefined"
-      ? "https://rallycasts.com"
-      : window.location.origin;
-  const shareUrl = leagueJoinUrl(origin, {
+  const shareUrl = leagueJoinUrl(siteOrigin(), {
     id: league.id,
     joinCode: detail.joinCode,
     visibility: league.visibility,
@@ -160,11 +157,13 @@ export const PublicLeagueView = ({
               </Link>
             ) : null}
           </div>
-          <ShareLeagueButton
-            label={league.visibility === "public" ? "Share" : "Copy invite"}
-            title={league.name}
-            url={shareUrl}
-          />
+          {shareUrl ? (
+            <ShareLeagueButton
+              label={league.visibility === "public" ? "Share" : "Copy invite"}
+              title={league.name}
+              url={shareUrl}
+            />
+          ) : null}
         </div>
         <ul className="text-muted-foreground grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
           <li className="flex items-center gap-1.5">
@@ -210,7 +209,7 @@ export const PublicLeagueView = ({
           <UpcomingSessions detail={detail} />
         </div>
         <aside className="space-y-4 lg:sticky lg:top-(--header-height) lg:self-start">
-          <JoinLeaguePanel detail={detail} />
+          <JoinLeaguePanel detail={detail} key={league.id} />
         </aside>
       </div>
     </div>

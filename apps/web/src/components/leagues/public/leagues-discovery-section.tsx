@@ -13,7 +13,7 @@ export const LeaguesDiscoverySection = () => {
   const { data, isError, isPending } = usePublicLeagues();
   const leagues = data?.leagues ?? [];
 
-  if (isError || (!isPending && leagues.length === 0)) {
+  if (leagues.length === 0 && (isError || !isPending)) {
     return null;
   }
 

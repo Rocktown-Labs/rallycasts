@@ -122,7 +122,14 @@ export const useLeague = (id: string) =>
 export const usePublicLeagues = (filters: PublicLeagueFilters = {}) =>
   useQuery({
     queryFn: () =>
-      readLeagueJson(apiClient.api.v1.leagues.$get({ query: { ...filters } })),
+      readLeagueJson(
+        apiClient.api.v1.leagues.$get({
+          // The server rejects empty `q`/`state` (min length 1); drop blanks.
+          query: Object.fromEntries(
+            Object.entries(filters).filter(([, value]) => Boolean(value))
+          ) as PublicLeagueFilters,
+        })
+      ),
     queryKey: leagueKeys.list(filters),
   });
 

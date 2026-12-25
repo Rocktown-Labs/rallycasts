@@ -29,7 +29,8 @@ export const LeagueCapacityPicker = ({
   const copy = leagueCapacityCopy({ matchupType, sessionFormat });
   const parsed = parseLeagueCapacity(value);
   const step = (delta: number) => {
-    const base = parsed ?? LEAGUE_CAPACITY_MIN;
+    const base =
+      parsed ?? (delta > 0 ? LEAGUE_CAPACITY_MIN - 1 : LEAGUE_CAPACITY_MIN);
     onChange(
       String(
         Math.min(

@@ -25,10 +25,14 @@ export const joinErrorMessage = (error: unknown, partner?: string) => {
       return "This league just filled up.";
     }
     case "USER_NOT_FOUND": {
-      return `We couldn't find a player with the username @${partner ?? ""}.`;
+      return partner
+        ? `We couldn't find a player with the username @${partner}.`
+        : "We couldn't find that player.";
     }
     case "ALREADY_ON_ROSTER": {
-      return `@${partner ?? "Your partner"} is already on this roster.`;
+      return partner
+        ? `@${partner} is already on this roster.`
+        : "That player is already on this roster.";
     }
     case "LEAGUE_LOCKED": {
       return "This league isn't taking new players right now.";
@@ -82,6 +86,13 @@ const closedState = (detail: PublicLeagueDetail): ClosedState | null => {
       };
 };
 
+const returnPath = (detail: PublicLeagueDetail) => {
+  const base = `/leagues/${encodeURIComponent(detail.league.id)}`;
+  return detail.joinCode
+    ? `${base}?code=${encodeURIComponent(detail.joinCode)}`
+    : base;
+};
+
 export const JoinLeaguePanel = ({ detail }: { detail: PublicLeagueDetail }) => {
   const { league, viewer } = detail;
   const [joined, setJoined] = useState<null | { pendingFee: boolean }>(null);
@@ -130,7 +141,7 @@ export const JoinLeaguePanel = ({ detail }: { detail: PublicLeagueDetail }) => {
         </p>
         <Link
           className="bg-primary text-primary-foreground hover:bg-primary/90 inline-flex h-10 w-full items-center justify-center rounded-lg text-sm font-semibold"
-          search={{ mode: "signin" }}
+          search={{ mode: "signin", redirect: returnPath(detail) }}
           to="/login"
         >
           Sign in to join

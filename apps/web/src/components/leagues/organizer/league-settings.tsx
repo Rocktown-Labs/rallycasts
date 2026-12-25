@@ -17,6 +17,7 @@ import {
   dollarsToCents,
   leagueCapacityCopy,
   leagueJoinUrl,
+  siteOrigin,
   parseLeagueCapacity,
   WEEKDAY_NAMES,
 } from "@/lib/league-labels";
@@ -108,9 +109,10 @@ export const buildSettingsPatch = (
   if (day !== league.dayOfWeek) {
     patch.dayOfWeek = day;
   }
-  const startTime = /^\d{2}:\d{2}$/u.test(form.startTime)
-    ? form.startTime
-    : null;
+  const startTime = form.startTime === "" ? null : form.startTime;
+  if (startTime !== null && !/^\d{2}:\d{2}$/u.test(startTime)) {
+    return "Use a start time like 6:30 PM.";
+  }
   if (startTime !== league.startTime) {
     patch.startTime = startTime;
   }
@@ -122,7 +124,11 @@ export const buildSettingsPatch = (
     return "Courts must be 1 to 50.";
   }
   if (courts !== league.courtLabels.length) {
-    patch.courtLabels = courtLabelsFor(courts);
+    // Keep custom court names; only name the newly added courts.
+    patch.courtLabels = [
+      ...league.courtLabels.slice(0, courts),
+      ...courtLabelsFor(courts).slice(league.courtLabels.length),
+    ];
   }
   return patch;
 };
@@ -134,11 +140,7 @@ const SettingsFormView = ({ league }: { league: League }) => {
   const [confirmCancel, setConfirmCancel] = useState(false);
   const closed = league.status === "completed" || league.status === "cancelled";
   const capacity = leagueCapacityCopy(league);
-  const origin =
-    typeof window === "undefined"
-      ? "https://rallycasts.com"
-      : window.location.origin;
-  const joinUrl = leagueJoinUrl(origin, {
+  const joinUrl = leagueJoinUrl(siteOrigin(), {
     id: league.id,
     joinCode: league.joinCode,
     visibility: form.visibility,
@@ -290,14 +292,23 @@ const SettingsFormView = ({ league }: { league: League }) => {
       <div className="space-y-4">
         <section className="border-border bg-card space-y-3 rounded-lg border p-5">
           <h2 className="text-sm font-bold">Join link</h2>
-          <code className="border-border bg-muted block rounded-md border px-2 py-1 text-xs break-all">
-            {joinUrl}
-          </code>
-          <ShareLeagueButton
-            label="Copy link"
-            title={league.name}
-            url={joinUrl}
-          />
+          {joinUrl ? (
+            <>
+              <code className="border-border bg-muted block rounded-md border px-2 py-1 text-xs break-all">
+                {joinUrl}
+              </code>
+              <ShareLeagueButton
+                label="Copy link"
+                title={league.name}
+                url={joinUrl}
+              />
+            </>
+          ) : (
+            <p className="text-muted-foreground text-xs">
+              Hidden leagues have no join link. Switch to Public or Invite only
+              to share it.
+            </p>
+          )}
         </section>
         {closed ? null : (
           <section className="border-destructive/40 bg-card space-y-3 rounded-lg border p-5">

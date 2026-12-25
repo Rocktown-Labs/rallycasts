@@ -97,20 +97,23 @@ const LeagueWizardForm = ({
   const submit = () => {
     const payload = buildCreatePayload(state);
     if (!payload) {
-      setShowErrors(true);
-      setStep(state.preset ? 2 : 1);
+      if (!state.preset) {
+        setStep(1);
+      } else if (hasStepTwoErrors) {
+        setShowErrors(true);
+        setStep(2);
+      }
+      // Otherwise the courts field on step 3 shows its own error.
       return;
     }
     createLeague.mutate(payload, {
       onError: (error) => toast.error(error.message),
       onSuccess: (result) => {
         toast.success("League created");
-        const id = (result as { league?: { id?: string } }).league?.id;
-        if (id) {
-          navigate({ params: { id }, to: "/u/organizer/leagues/$id" });
-        } else {
-          navigate({ to: "/u/organizer/leagues" });
-        }
+        navigate({
+          params: { id: result.league.id },
+          to: "/u/organizer/leagues/$id",
+        });
       },
     });
   };

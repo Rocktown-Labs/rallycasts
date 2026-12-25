@@ -60,8 +60,8 @@ export const StepClubFormat = ({
           return (
             <button
               aria-pressed={active}
-              className={`border-border bg-card hover:border-primary flex flex-col gap-2 rounded-lg border p-4 text-left transition-colors ${
-                active ? "border-primary" : ""
+              className={`bg-card hover:border-primary flex flex-col gap-2 rounded-lg border p-4 text-left transition-colors ${
+                active ? "border-primary" : "border-border"
               }`}
               key={preset.sessionFormat}
               onClick={() => onPickPreset(preset)}

@@ -7,6 +7,7 @@ import {
   formatLeagueCapacity,
   formatLeagueRhythm,
   leagueJoinUrl,
+  siteOrigin,
 } from "@/lib/league-labels";
 
 import { ShareLeagueButton } from "../share-league-button";
@@ -18,21 +19,69 @@ const Stat = ({ label, value }: { label: string; value: string }) => (
   </div>
 );
 
+const inviteCopy = (visibility: string) => {
+  if (visibility === "public") {
+    return "Anyone can find this league on Events and your club page. Share the link to fill it faster.";
+  }
+  if (visibility === "hidden") {
+    return "This league is hidden, so players can't open or join it yet. Switch it to Public or Invite only in Settings to share a link.";
+  }
+  return "This league isn't listed. Players can only join with this invite link.";
+};
+
+/** The public standings route 404s for hidden leagues, so skip it there. */
+const StandingsPanel = ({
+  id,
+  isLadder,
+}: {
+  id: string;
+  isLadder: boolean;
+}) => {
+  const standings = useLeagueStandings(id);
+  const rows = (standings.data?.standings ?? []).slice(0, 10);
+  let emptyText = "Standings fill in after the first night of play.";
+  if (standings.isPending) {
+    emptyText = "Loading standings…";
+  } else if (standings.isError) {
+    emptyText = "We couldn't load standings right now.";
+  }
+  return (
+    <section className="border-border bg-card rounded-lg border p-5">
+      <h2 className="text-base font-bold">
+        {isLadder ? "Ladder" : "Standings"}
+      </h2>
+      {rows.length === 0 ? (
+        <p className="text-muted-foreground mt-2 text-sm">{emptyText}</p>
+      ) : (
+        <ol className="mt-3 space-y-1.5 text-sm">
+          {rows.map((row) => (
+            <li className="flex justify-between gap-3" key={row.id}>
+              <span>
+                <span className="text-muted-foreground mr-2 tabular-nums">
+                  {isLadder ? `Step ${row.ladderStep ?? "–"}` : row.rank}
+                </span>
+                {row.displayName}
+              </span>
+              <span className="tabular-nums">
+                {row.matchesWon}–{row.matchesLost}
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+};
+
 export const OrganizerLeagueOverview = ({ id }: { id: string }) => {
   const { data } = useLeague(id);
-  const standings = useLeagueStandings(id);
   if (!data) {
     return null;
   }
   const { counts, league } = data;
   const preset = findLeaguePreset(league.sessionFormat);
-  const origin =
-    typeof window === "undefined"
-      ? "https://rallycasts.com"
-      : window.location.origin;
-  const joinUrl = leagueJoinUrl(origin, league);
+  const joinUrl = leagueJoinUrl(siteOrigin(), league);
   const next = counts.nextSession;
-  const rows = (standings.data?.standings ?? []).slice(0, 10);
   const isLadder = league.containerType === "ladder";
 
   return (
@@ -63,32 +112,32 @@ export const OrganizerLeagueOverview = ({ id }: { id: string }) => {
       <section className="border-border bg-card space-y-3 rounded-lg border p-5">
         <h2 className="text-base font-bold">Invite players</h2>
         <p className="text-muted-foreground text-sm">
-          {league.visibility === "public"
-            ? "Anyone can find this league on Events and your club page. Share the link to fill it faster."
-            : "This league isn't listed. Players can only join with this invite link."}
+          {inviteCopy(league.visibility)}
         </p>
-        <div className="flex flex-wrap items-center gap-2">
-          <code className="border-border bg-muted rounded-md border px-2 py-1 text-xs break-all">
-            {joinUrl}
-          </code>
-          <ShareLeagueButton
-            label="Copy link"
-            title={league.name}
-            url={joinUrl}
-          />
-          <Link
-            className="text-primary text-sm font-semibold"
-            params={{ id: league.id }}
-            search={
-              league.visibility !== "public" && league.joinCode
-                ? { code: league.joinCode }
-                : {}
-            }
-            to="/leagues/$id"
-          >
-            View public page
-          </Link>
-        </div>
+        {joinUrl ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <code className="border-border bg-muted rounded-md border px-2 py-1 text-xs break-all">
+              {joinUrl}
+            </code>
+            <ShareLeagueButton
+              label="Copy link"
+              title={league.name}
+              url={joinUrl}
+            />
+            <Link
+              className="text-primary text-sm font-semibold"
+              params={{ id: league.id }}
+              search={
+                league.visibility !== "public" && league.joinCode
+                  ? { code: league.joinCode }
+                  : {}
+              }
+              to="/leagues/$id"
+            >
+              View public page
+            </Link>
+          </div>
+        ) : null}
       </section>
 
       <div className="grid gap-6 lg:grid-cols-2">
@@ -116,32 +165,18 @@ export const OrganizerLeagueOverview = ({ id }: { id: string }) => {
             </p>
           ) : null}
         </section>
-        <section className="border-border bg-card rounded-lg border p-5">
-          <h2 className="text-base font-bold">
-            {isLadder ? "Ladder" : "Standings"}
-          </h2>
-          {rows.length === 0 ? (
+        {league.visibility === "hidden" ? (
+          <section className="border-border bg-card rounded-lg border p-5">
+            <h2 className="text-base font-bold">
+              {isLadder ? "Ladder" : "Standings"}
+            </h2>
             <p className="text-muted-foreground mt-2 text-sm">
-              Standings fill in after the first night of play.
+              Standings show here once the league is Public or Invite only.
             </p>
-          ) : (
-            <ol className="mt-3 space-y-1.5 text-sm">
-              {rows.map((row) => (
-                <li className="flex justify-between gap-3" key={row.id}>
-                  <span>
-                    <span className="text-muted-foreground mr-2 tabular-nums">
-                      {isLadder ? `Step ${row.ladderStep ?? "–"}` : row.rank}
-                    </span>
-                    {row.displayName}
-                  </span>
-                  <span className="tabular-nums">
-                    {row.matchesWon}–{row.matchesLost}
-                  </span>
-                </li>
-              ))}
-            </ol>
-          )}
-        </section>
+          </section>
+        ) : (
+          <StandingsPanel id={league.id} isLadder={isLadder} />
+        )}
       </div>
     </div>
   );

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { safeRedirectPath } from "@/components/sign-in-form";
 import {
   dollarsToCents,
   formatEntryFee,
@@ -17,6 +18,7 @@ import {
   applyPreset,
   buildCreatePayload,
   initialWizardState,
+  stepTwoErrors,
 } from "../wizard/wizard-state";
 import { makeLeague } from "./fixtures";
 
@@ -140,5 +142,61 @@ describe("settings patch", () => {
     expect(buildSettingsPatch(league, { ...form, maxUnits: "2" })).toBe(
       "Size must be a number from 4 to 512."
     );
+  });
+});
+
+describe("review fixes", () => {
+  it("gives hidden leagues no join link", () => {
+    expect(
+      leagueJoinUrl("https://x.test", {
+        id: "a",
+        joinCode: "C",
+        visibility: "hidden",
+      })
+    ).toBeNull();
+  });
+
+  it("rejects off-site sign-in redirects", () => {
+    expect(safeRedirectPath("/leagues/a?code=C")).toBe("/leagues/a?code=C");
+    expect(safeRedirectPath("//evil.test")).toBeNull();
+    expect(safeRedirectPath("/\\evil.test")).toBeNull();
+    expect(safeRedirectPath("https://evil.test")).toBeNull();
+    expect(safeRedirectPath()).toBeNull();
+  });
+
+  it("caps the entry fee and needs valid courts", () => {
+    const [preset] = LEAGUE_PRESETS;
+    if (!preset) {
+      throw new Error("presets missing");
+    }
+    const ready = applyPreset(
+      { ...initialWizardState("org-1"), locationLabel: "Park", name: "Night" },
+      preset
+    );
+    expect(stepTwoErrors({ ...ready, entryFee: "20000" }).entryFee).toBe(
+      "Entry fee can be at most $10000."
+    );
+    expect(buildCreatePayload({ ...ready, courtCount: "0" })).toBeNull();
+    expect(buildCreatePayload({ ...ready, name: "" })).toBeNull();
+  });
+
+  it("keeps custom court names when adding courts", () => {
+    const league = makeLeague({
+      courtLabels: ["Center", "Back"],
+    }) as unknown as Parameters<typeof buildSettingsPatch>[0];
+    const patch = buildSettingsPatch(league, {
+      courtCount: "3",
+      dayOfWeek: league.dayOfWeek === null ? "" : String(league.dayOfWeek),
+      description: league.description ?? "",
+      entryFee:
+        league.entryFeeCents > 0 ? String(league.entryFeeCents / 100) : "",
+      locationLabel: league.locationLabel,
+      maxUnits: String(league.maxUnits),
+      name: league.name,
+      seasonWeeks: String(league.seasonWeeks),
+      startTime: league.startTime ?? "",
+      visibility: "public",
+    });
+    expect(patch).toEqual({ courtLabels: ["Center", "Back", "Court 3"] });
   });
 });
