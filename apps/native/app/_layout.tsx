@@ -104,6 +104,30 @@ function StackLayout() {
         }}
       />
       <Stack.Screen
+        name="u/organizer/leagues/index"
+        options={{
+          title: "Leagues & Ladders",
+        }}
+      />
+      <Stack.Screen
+        name="u/organizer/leagues/new"
+        options={{
+          title: "New League",
+        }}
+      />
+      <Stack.Screen
+        name="u/organizer/leagues/[id]"
+        options={{
+          title: "Manage League",
+        }}
+      />
+      <Stack.Screen
+        name="leagues/[id]"
+        options={{
+          title: "League Details",
+        }}
+      />
+      <Stack.Screen
         name="videos/[id]"
         options={{
           title: "Match Highlights",

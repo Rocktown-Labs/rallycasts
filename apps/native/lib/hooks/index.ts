@@ -3,6 +3,7 @@ export * from "./use-videos";
 export * from "./use-trending";
 export * from "./use-players";
 export * from "./use-events";
+export * from "./use-leagues";
 export * from "./use-live";
 export * from "./use-casters";
 export * from "./use-profile";

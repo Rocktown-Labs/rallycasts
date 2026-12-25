@@ -5,6 +5,7 @@ import { useRouter } from "expo-router";
 import { useEffect } from "react";
 
 import { authClient } from "@/lib/auth-client";
+import { isNativeNotificationHref } from "@/lib/notification-routes";
 import {
   registerForPushNotifications,
   unregisterPushNotifications,
@@ -12,33 +13,11 @@ import {
 
 const WEB_ORIGIN = "https://rallycasts.com";
 
-const exactNativeRoutes = new Set([
-  "/account",
-  "/casters",
-  "/notifications",
-  "/u/me",
-  "/u/organizer",
-  "/you",
-]);
-
-const nativeDetailPatterns = [
-  /^\/comments\/[^/]+$/u,
-  /^\/events\/[^/]+$/u,
-  /^\/live\/[^/]+$/u,
-  /^\/messages\/[^/]+$/u,
-  /^\/players\/[^/]+$/u,
-  /^\/venues\/[^/]+$/u,
-  /^\/videos\/[^/]+$/u,
-];
-
 const openNotificationHref = (
   href: string,
   push: ReturnType<typeof useRouter>["push"]
 ) => {
-  const isNativeRoute =
-    exactNativeRoutes.has(href) ||
-    nativeDetailPatterns.some((pattern) => pattern.test(href));
-  if (isNativeRoute) {
+  if (isNativeNotificationHref(href)) {
     push(href as never);
     return;
   }

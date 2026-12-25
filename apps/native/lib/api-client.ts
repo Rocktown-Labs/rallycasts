@@ -10,7 +10,7 @@ import { authClient } from "@/lib/auth-client";
  * Send the stored session cookies explicitly and keep the native jar out of
  * it, per the better-auth Expo integration guide.
  */
-const fetchWithSessionCookies: typeof fetch = async (input, init) => {
+export const fetchWithSessionCookies: typeof fetch = async (input, init) => {
   const headers = new Headers(init?.headers);
   const cookies = authClient.getCookie();
   if (cookies) {
