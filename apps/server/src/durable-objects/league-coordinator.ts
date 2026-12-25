@@ -8,6 +8,7 @@ import {
   computeNextLeagueAlarmAt,
   expireLeagueCheckoutHoldsForLeague,
   loadAutonomousLeagueState,
+  MAX_AUTONOMOUS_STEPS,
   processAutonomousLeagueReminders,
 } from "../lib/league/autonomous";
 import type { AutonomousStep } from "../lib/league/autonomous";
@@ -27,6 +28,8 @@ export interface LeagueCoordinatorPassResult {
 
 const LEAGUE_ID_KEY = "leagueId";
 const RETRY_COUNT_KEY = "retryCount";
+const REMINDER_ENQUEUE_BATCH = 20;
+const TRUNCATED_FOLLOW_UP_MS = 1000;
 /** Capped retry backoff for transient downstream failures. */
 export const LEAGUE_COORDINATOR_RETRY_DELAYS_MS = [
   5 * 60 * 1000,
@@ -90,31 +93,55 @@ export class LeagueCoordinator extends DurableObject<LeagueCoordinatorEnv> {
     );
 
     let { enqueued } = advance;
-    for (const event of reminderEvents) {
-      try {
-        // oxlint-disable-next-line eslint/no-await-in-loop -- lightweight queue enqueue, sequential per matchup
-        await enqueueEventActivity(this.env.EVENT_ACTIVITY_QUEUE, {
-          leagueId,
-          matchupId: event.matchupId,
-          stage: event.stage,
-          type: "league.matchup.reminder",
-        });
-        if (this.env.EVENT_ACTIVITY_QUEUE) {
-          enqueued += 1;
+    for (
+      let index = 0;
+      index < reminderEvents.length;
+      index += REMINDER_ENQUEUE_BATCH
+    ) {
+      const batch = reminderEvents.slice(index, index + REMINDER_ENQUEUE_BATCH);
+      // oxlint-disable-next-line eslint/no-await-in-loop -- bounded batches keep DO work short while avoiding serial round-trips
+      const results = await Promise.allSettled(
+        batch.map((event) =>
+          enqueueEventActivity(this.env.EVENT_ACTIVITY_QUEUE, {
+            leagueId,
+            matchupId: event.matchupId,
+            stage: event.stage,
+            type: "league.matchup.reminder",
+          })
+        )
+      );
+      for (const result of results) {
+        if (result.status === "fulfilled") {
+          if (this.env.EVENT_ACTIVITY_QUEUE) {
+            enqueued += 1;
+          }
+        } else {
+          console.error(
+            "Failed to enqueue league matchup reminder:",
+            result.reason
+          );
         }
-      } catch (error) {
-        console.error("Failed to enqueue league matchup reminder:", error);
       }
     }
 
     const state = await loadAutonomousLeagueState(db, leagueId);
     const nextAlarmAt = state ? computeNextLeagueAlarmAt(state, nowMs) : null;
-    await this.armAlarm(nextAlarmAt);
+    // If the pass used every catch-up step, more overdue work may remain whose
+    // deadlines are already in the past. Arm a short follow-up so catch-up
+    // keeps driving without waiting for the hourly maintenance sweep.
+    const truncated = advance.steps.length >= MAX_AUTONOMOUS_STEPS;
+    const armedAt = truncated
+      ? Math.min(
+          nextAlarmAt ?? Number.POSITIVE_INFINITY,
+          nowMs + TRUNCATED_FOLLOW_UP_MS
+        )
+      : nextAlarmAt;
+    await this.armAlarm(armedAt);
 
     return {
       enqueued,
       expiredHolds,
-      nextAlarmAt,
+      nextAlarmAt: armedAt,
       reminders: reminderEvents.length,
       steps: advance.steps,
     };

@@ -369,7 +369,7 @@ describe("rallycasts-event-activity league fan-out", () => {
       { side: "b" as const, slot: 0, userId: bob.id },
     ];
     const first = await seedMatchup({
-      dueAt: new Date("2026-06-21T12:00:00.000Z"),
+      dueAt: new Date(Date.now() + 48 * 60 * 60 * 1000 + 30_000),
       leagueId,
       players,
     });
@@ -392,16 +392,16 @@ describe("rallycasts-event-activity league fan-out", () => {
     expect(stage2).toHaveLength(2);
     for (const row of stage2) {
       expect(row).toMatchObject({
-        body: "Play and post your score by Sun, Jun 21.",
         href: `/leagues/${leagueId}`,
         title: "Match due in 2 days",
         type: "league",
       });
+      expect(row.body).toMatch(/^Play and post your score by .+\.$/u);
     }
     expect(firstEnv.sent).toEqual([]);
 
     const second = await seedMatchup({
-      dueAt: new Date("2026-06-21T12:00:00.000Z"),
+      dueAt: new Date(Date.now() + 2 * 60 * 60 * 1000 + 30_000),
       leagueId,
       players,
     });
@@ -437,6 +437,71 @@ describe("rallycasts-event-activity league fan-out", () => {
       expect(email.subject).toBe("Last call for your match");
       expect(email.html).toContain("#005c23");
       expect(email.headers).toEqual({ ...LEAGUE_UNSUBSCRIBE_HEADERS });
+    }
+  });
+
+  it("dedupes notifications when a week-ready message is redelivered", async () => {
+    const leagueId = await seedLeague();
+    const alice = await seedUser();
+    const bob = await seedUser();
+    const { matchupId, sessionId } = await seedMatchup({
+      dueAt: new Date("2026-06-21T12:00:00.000Z"),
+      leagueId,
+      players: [
+        { side: "a", slot: 0, userId: alice.id },
+        { side: "b", slot: 0, userId: bob.id },
+      ],
+    });
+    const { sent, workerEnv } = makeEnv();
+    const message: EventActivityMessage = {
+      leagueId,
+      matchupIds: [matchupId],
+      sessionId,
+      sessionNumber: 1,
+      type: "league.week.ready",
+      weekNumber: 1,
+    };
+    await runQueue([message], workerEnv);
+    await runQueue([message], workerEnv);
+    const rows = await db()
+      .select()
+      .from(notification)
+      .where(eq(notification.entityId, leagueId));
+    expect(rows).toHaveLength(2);
+    expect(sent).toHaveLength(2);
+  });
+
+  it("reminder copy reflects the actual time remaining when delivered late", async () => {
+    const leagueId = await seedLeague();
+    const alice = await seedUser();
+    const bob = await seedUser();
+    const { matchupId } = await seedMatchup({
+      dueAt: new Date(Date.now() + 5 * 60 * 60 * 1000),
+      leagueId,
+      players: [
+        { side: "a", slot: 0, userId: alice.id },
+        { side: "b", slot: 0, userId: bob.id },
+      ],
+    });
+    const { workerEnv } = makeEnv();
+    await runQueue(
+      [
+        {
+          leagueId,
+          matchupId,
+          stage: 2,
+          type: "league.matchup.reminder",
+        },
+      ],
+      workerEnv
+    );
+    const rows = await db()
+      .select()
+      .from(notification)
+      .where(eq(notification.entityId, leagueId));
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(row.title).toBe("Match due in 5 hours");
     }
   });
 
@@ -526,6 +591,49 @@ describe("rallycasts-event-activity league fan-out", () => {
       .from(notification)
       .where(eq(notification.entityId, leagueId));
     expect(after).toHaveLength(2);
+  });
+
+  it("start blocked falls back to the host when the league has no organization", async () => {
+    const host = await seedUser();
+    const leagueId = await seedLeague({
+      hostUserId: host.id,
+      name: "No Org Flex",
+      organizationId: null,
+    });
+    const { workerEnv } = makeEnv();
+    await runQueue([{ leagueId, type: "league.start.blocked" }], workerEnv);
+    const rows = await db()
+      .select()
+      .from(notification)
+      .where(eq(notification.entityId, leagueId));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      title: LEAGUE_START_BLOCKED_TITLE,
+      userId: host.id,
+    });
+  });
+
+  it("season completed dedupes on redelivery", async () => {
+    const leagueId = await seedLeague({ name: "Spring Flex" });
+    const active = await seedUser();
+    await db()
+      .insert(leagueRosterMember)
+      .values({
+        active: true,
+        displayName: active.name,
+        id: id("roster"),
+        leagueId,
+        paymentStatus: "free",
+        userId: active.id,
+      });
+    const { workerEnv } = makeEnv();
+    await runQueue([{ leagueId, type: "league.season.completed" }], workerEnv);
+    await runQueue([{ leagueId, type: "league.season.completed" }], workerEnv);
+    const rows = await db()
+      .select()
+      .from(notification)
+      .where(eq(notification.entityId, leagueId));
+    expect(rows).toHaveLength(1);
   });
 
   it("season completed notifies active free and paid roster members only", async () => {

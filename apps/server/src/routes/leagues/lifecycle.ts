@@ -12,13 +12,11 @@ import {
 import { and, desc, eq, gt, inArray, or, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { Hono } from "hono";
-import type { Context } from "hono";
 import * as HttpStatusCodes from "stoker/http-status-codes";
 import { z } from "zod";
 
 import { createId } from "../../lib/ids";
 import { assertOrgManager, getLeagueManager } from "../../lib/league/access";
-import { syncLeagueCoordinator } from "../../lib/league/coordinator-client";
 import {
   legacyFormatMirror,
   legacyFormatToModern,
@@ -31,6 +29,7 @@ import { LEAGUE_CONTAINERS, MATCHUP_TYPES } from "../../lib/league/types";
 import type { SessionFormat, StandingSortKey } from "../../lib/league/types";
 import type { AppEnv } from "../../lib/types";
 import { requireAuth } from "../../middleware/auth";
+import { queueLeagueSync, withLeagueMode } from "./response";
 import {
   DEFAULT_COURT_LABELS,
   generateUniqueJoinCode,
@@ -288,12 +287,18 @@ const validateCreateRules = (data: CreateLeagueInput) => {
 };
 
 const resolveCreateSessionFormat = (
-  data: Pick<CreateLeagueInput, "containerType" | "sessionFormat">
+  data: Pick<
+    CreateLeagueInput,
+    "containerType" | "matchupType" | "sessionFormat"
+  >
 ): SessionFormat => {
   if (data.sessionFormat) {
     return data.sessionFormat;
   }
-  return data.containerType === "ladder" ? "up_down_ladder" : "social_rotate";
+  if (data.containerType === "ladder") {
+    return "up_down_ladder";
+  }
+  return data.matchupType === "team" ? "pool_play" : "social_rotate";
 };
 
 const validatePatchRules = (record: LeagueRecord, data: UpdateLeagueInput) => {
@@ -558,27 +563,6 @@ const buildCreateValues = (args: {
   };
 };
 
-const withLeagueMode = <T extends ReturnType<typeof toLeagueSummary>>(
-  summary: T,
-  record: LeagueRecord
-) => ({
-  ...summary,
-  matchWindowDays: record.matchWindowDays,
-  operationMode: record.operationMode,
-  startTrigger: record.startTrigger,
-});
-
-const queueLeagueSync = (c: Context<AppEnv>, leagueId: string) => {
-  try {
-    const pending = syncLeagueCoordinator(c.env, leagueId);
-    if (pending) {
-      c.executionCtx.waitUntil(pending);
-    }
-  } catch (error) {
-    console.error("League coordinator sync dispatch failed:", error);
-  }
-};
-
 export const lifecycleRouter = new Hono<AppEnv>()
   .get("/mine", requireAuth, async (c) => {
     const db = createDb(c.env.DB);
@@ -666,7 +650,7 @@ export const lifecycleRouter = new Hono<AppEnv>()
         .values(
           buildCreateValues({
             authUserId: authUser.id,
-            data: { ...data, sessionFormat: effectiveSessionFormat },
+            data,
             defaults,
             joinCode,
             now,
@@ -851,6 +835,13 @@ export const lifecycleRouter = new Hono<AppEnv>()
         if (nextCaster !== "none") {
           updates.casterMode = "optional";
         }
+      } else if (
+        record.operationMode === "autonomous" &&
+        data.checkInMode === undefined
+      ) {
+        // Autonomous constraints turned check-in off; restore the staffed
+        // default when switching back unless the caller chose explicitly.
+        updates.checkInMode = true;
       }
       if (data.standingsSort !== undefined) {
         updates.standingsSort = data.standingsSort.join(",");

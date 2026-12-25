@@ -392,8 +392,12 @@ export const planAutonomousStep = (
     return "close_week";
   }
 
+  const hasUnfinishedSession = state.sessions.some(
+    (session) => session.status === "active" || session.status === "check_in"
+  );
   const nextWeek = state.currentWeek + 1;
   if (
+    !hasUnfinishedSession &&
     nextWeek <= finalWeek &&
     !state.sessions.some((session) => session.sessionNumber === nextWeek)
   ) {
@@ -789,14 +793,13 @@ const generateWeekMatchups = async (
   // withdrawals cannot exist here; skips happen once the week is open and are
   // recorded as `withdrawn` check-ins by the skip endpoint (and excluded from
   // standings participation).
-  const activeRosterRows = rosterRows;
 
   let participants: Participant[] = [];
   const resolvedTeams: ResolvedTeam[] = [];
 
   if (isTeamFormat) {
     const groups = groupRosterByTeam(
-      activeRosterRows.map((row) => ({
+      rosterRows.map((row) => ({
         active: row.active,
         displayName: row.displayName,
         rating: row.rating ?? null,
@@ -852,7 +855,7 @@ const generateWeekMatchups = async (
       checkIns: [],
       matchupType: state.matchupType,
       minimum: minimumEntrants(state.matchupType),
-      roster: activeRosterRows.map((row) => ({
+      roster: rosterRows.map((row) => ({
         active: row.active,
         displayName: row.displayName,
         divisionId: row.divisionId ?? null,
@@ -1497,10 +1500,64 @@ const parsePlanState = (raw: string | null): SessionPlanState | null => {
   }
 };
 
+interface MatchupPlayerGroup {
+  side: "a" | "b";
+  slot: number;
+  userId: string;
+}
+
+const groupMatchupPlayers = (
+  rows: {
+    matchupId: string;
+    side: "a" | "b";
+    slot: number;
+    userId: string;
+  }[]
+): Map<string, MatchupPlayerGroup[]> => {
+  const grouped = new Map<string, MatchupPlayerGroup[]>();
+  for (const player of rows) {
+    const list = grouped.get(player.matchupId) ?? [];
+    list.push({
+      side: player.side,
+      slot: player.slot,
+      userId: player.userId,
+    });
+    grouped.set(player.matchupId, list);
+  }
+  return grouped;
+};
+
+const loadPlayersForMatchupIds = async (
+  db: Db,
+  matchupIds: string[]
+): Promise<Map<string, MatchupPlayerGroup[]>> => {
+  if (matchupIds.length === 0) {
+    return new Map();
+  }
+  const chunks = await Promise.all(
+    chunkRows(matchupIds, REMINDER_UPDATE_CHUNK).map((ids) =>
+      db
+        .select({
+          matchupId: leagueSessionMatchupPlayer.matchupId,
+          side: leagueSessionMatchupPlayer.side,
+          slot: leagueSessionMatchupPlayer.slot,
+          userId: leagueSessionMatchupPlayer.userId,
+        })
+        .from(leagueSessionMatchupPlayer)
+        .where(inArray(leagueSessionMatchupPlayer.matchupId, ids))
+    )
+  );
+  return groupMatchupPlayers(chunks.flat());
+};
+
 const loadStandingsSource = async (
   db: Db,
   leagueId: string
-): Promise<{ computed: ComputedStanding[] }> => {
+): Promise<{
+  computed: ComputedStanding[];
+  matchupRows: (typeof leagueSessionMatchup.$inferSelect)[];
+  playersByMatchup: Map<string, MatchupPlayerGroup[]>;
+}> => {
   const [record] = await db
     .select()
     .from(league)
@@ -1546,25 +1603,7 @@ const loadStandingsSource = async (
   ]);
 
   const matchupIds = matchupRows.map((row) => row.id);
-  const playerRows = matchupIds.length
-    ? await db
-        .select()
-        .from(leagueSessionMatchupPlayer)
-        .where(inArray(leagueSessionMatchupPlayer.matchupId, matchupIds))
-    : [];
-  const playersByMatchup = new Map<
-    string,
-    { side: "a" | "b"; slot: number; userId: string }[]
-  >();
-  for (const player of playerRows) {
-    const list = playersByMatchup.get(player.matchupId) ?? [];
-    list.push({
-      side: player.side,
-      slot: player.slot,
-      userId: player.userId,
-    });
-    playersByMatchup.set(player.matchupId, list);
-  }
+  const playersByMatchup = await loadPlayersForMatchupIds(db, matchupIds);
   const sessionById = new Map(
     sessionRows.map((session) => [session.id, session])
   );
@@ -1680,7 +1719,11 @@ const loadStandingsSource = async (
     subjects,
   };
 
-  return { computed: computeSeasonStandings(source) };
+  return {
+    computed: computeSeasonStandings(source),
+    matchupRows,
+    playersByMatchup,
+  };
 };
 
 const parseGamesWon = (raw: string | null): { a: number; b: number } | null => {
@@ -1715,65 +1758,44 @@ const parseGamesWon = (raw: string | null): { a: number; b: number } | null => {
  * standings are recomputed and persisted, ladder moves/history are recorded,
  * and the session transitions active -> completed under a CAS guard.
  */
-const applyLadderSteps = async (args: {
-  db: Db;
+const applyLadderSteps = (args: {
   leagueId: string;
+  matchupRows: (typeof leagueSessionMatchup.$inferSelect)[];
   nowDate: Date;
   planState: ReturnType<typeof parsePlanState>;
+  playersByMatchup: Map<string, MatchupPlayerGroup[]>;
   record: typeof league.$inferSelect;
   rows: ComputedStanding[];
   sessionId: string;
-}): Promise<{
+}): {
   historyRows: (typeof leagueLadderStepHistory.$inferInsert)[];
   rows: ComputedStanding[];
-}> => {
-  const { db, leagueId, nowDate, planState, record, sessionId } = args;
+} => {
+  const { leagueId, nowDate, planState, record, sessionId } = args;
   const historyRows: (typeof leagueLadderStepHistory.$inferInsert)[] = [];
   if (record.containerType !== "ladder" || !planState?.lockedPods) {
     return { historyRows, rows: args.rows };
   }
 
-  const matchupRows = await db
-    .select()
-    .from(leagueSessionMatchup)
-    .where(eq(leagueSessionMatchup.sessionId, sessionId));
-  const matchupIds = matchupRows.map((row) => row.id);
-  const playerRows = matchupIds.length
-    ? await db
-        .select()
-        .from(leagueSessionMatchupPlayer)
-        .where(inArray(leagueSessionMatchupPlayer.matchupId, matchupIds))
-    : [];
-  const playersByMatchup = new Map<
-    string,
-    { side: "a" | "b"; slot: number; userId: string }[]
-  >();
-  for (const player of playerRows) {
-    const list = playersByMatchup.get(player.matchupId) ?? [];
-    list.push({
-      side: player.side,
-      slot: player.slot,
-      userId: player.userId,
+  const sessionMatchups: LadderSessionMatchup[] = args.matchupRows
+    .filter((matchup) => matchup.sessionId === sessionId)
+    .map((matchup) => {
+      const players = args.playersByMatchup.get(matchup.id) ?? [];
+      return {
+        sideAPlayers: players
+          .filter((player) => player.side === "a")
+          .toSorted((left, right) => left.slot - right.slot)
+          .map((player) => player.userId),
+        sideAPoints: matchup.sideAScore ?? 0,
+        sideBPlayers: players
+          .filter((player) => player.side === "b")
+          .toSorted((left, right) => left.slot - right.slot)
+          .map((player) => player.userId),
+        sideBPoints: matchup.sideBScore ?? 0,
+        status: matchup.status as MatchupStatus,
+        winnerSide: matchup.winnerSide ?? null,
+      };
     });
-    playersByMatchup.set(player.matchupId, list);
-  }
-  const sessionMatchups: LadderSessionMatchup[] = matchupRows.map((matchup) => {
-    const players = playersByMatchup.get(matchup.id) ?? [];
-    return {
-      sideAPlayers: players
-        .filter((player) => player.side === "a")
-        .toSorted((left, right) => left.slot - right.slot)
-        .map((player) => player.userId),
-      sideAPoints: matchup.sideAScore ?? 0,
-      sideBPlayers: players
-        .filter((player) => player.side === "b")
-        .toSorted((left, right) => left.slot - right.slot)
-        .map((player) => player.userId),
-      sideBPoints: matchup.sideBScore ?? 0,
-      status: matchup.status as MatchupStatus,
-      winnerSide: matchup.winnerSide ?? null,
-    };
-  });
   const currentSteps: Record<string, number> = {};
   for (const row of args.rows) {
     if (row.ladderStep !== null) {
@@ -1922,13 +1944,17 @@ const persistCompletedSession = async (args: {
   sessionId: string;
 }): Promise<boolean> => {
   const { db, leagueId, nowDate, record, session, sessionId } = args;
-  const { computed } = await loadStandingsSource(db, leagueId);
-  const planState = parsePlanState(session.planJson);
-  const ladder = await applyLadderSteps({
+  const { computed, matchupRows, playersByMatchup } = await loadStandingsSource(
     db,
+    leagueId
+  );
+  const planState = parsePlanState(session.planJson);
+  const ladder = applyLadderSteps({
     leagueId,
+    matchupRows,
     nowDate,
     planState,
+    playersByMatchup,
     record,
     rows: computed.map((row) => ({ ...row })),
     sessionId,

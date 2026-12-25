@@ -384,6 +384,27 @@ describe("planAutonomousStep", () => {
     ).toBe("none");
   });
 
+  it("does not open next week while the current session is still active", () => {
+    const startedAt = NOW - DAY;
+    const state = makeState({
+      currentWeek: 1,
+      seasonWeeks: 3,
+      sessions: [
+        {
+          dueAt: startedAt + 8 * DAY,
+          id: "s1",
+          scheduledAt: startedAt,
+          sessionNumber: 1,
+          status: "active",
+          weekNumber: 1,
+        },
+      ],
+      startedAt,
+      status: "active",
+    });
+    expect(planAutonomousStep(state, startedAt + 7 * DAY)).toBe("none");
+  });
+
   it("closes an active week at due_at, voiding unresolved matchups", () => {
     const session = {
       dueAt: NOW,
@@ -1162,6 +1183,65 @@ describe("advanceAutonomousLeague (D1)", () => {
     expect(
       await completeAutonomousSession(db(), leagueId, sessionId, NOW)
     ).toBe(false);
+  });
+
+  it("completes a session with more than 100 matchups without exceeding D1 bind limits", async () => {
+    const owner = await seedUser();
+    const orgId = await seedOrg(owner);
+    const startedAt = new Date(NOW - 8 * DAY);
+    const leagueId = await seedLeague({
+      currentWeek: 1,
+      maxUnits: 4,
+      organizationId: orgId,
+      seasonWeeks: 2,
+      startedAt,
+      status: "active",
+    });
+    const userIds = await Promise.all([
+      seedUser(),
+      seedUser(),
+      seedUser(),
+      seedUser(),
+    ]);
+    for (const userId of userIds) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- sequential seed keeps D1 writes deterministic
+      await seedRoster({ leagueId, paymentStatus: "free", userId });
+    }
+    const sessionId = await seedSession({
+      leagueId,
+      scheduledAt: new Date(NOW - 7 * DAY),
+      sessionNumber: 1,
+      status: "active",
+    });
+    const total = 105;
+    for (let start = 0; start < total; start += 5) {
+      const rows = Array.from(
+        { length: Math.min(5, total - start) },
+        (_, offset) => {
+          const index = start + offset;
+          return {
+            dueAt: new Date(NOW - 1),
+            id: `many-matchup-${index}`,
+            leagueId,
+            reminderStage: 0,
+            roundNumber: 1,
+            sessionId,
+            status: "void" as const,
+          };
+        }
+      );
+      // oxlint-disable-next-line eslint/no-await-in-loop -- chunked seed keeps D1 binds under 100
+      await db().insert(leagueSessionMatchup).values(rows);
+    }
+
+    expect(
+      await completeAutonomousSession(db(), leagueId, sessionId, NOW)
+    ).toBe(true);
+    const [session] = await db()
+      .select()
+      .from(leagueSession)
+      .where(eq(leagueSession.id, sessionId));
+    expect(session?.status).toBe("completed");
   });
 
   it("closes early when all matchups resolve and opens the next week once due", async () => {

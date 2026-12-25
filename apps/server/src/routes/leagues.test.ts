@@ -2955,6 +2955,30 @@ describe("autonomous league routes", () => {
       sessionFormat: "up_down_ladder",
     });
 
+    const teamLeague = await createLeagueRequest(owner.cookie, {
+      containerType: "league",
+      locationLabel: "Kanis Park",
+      matchupType: "team",
+      name: "Auto Team Pool",
+      operationMode: "autonomous",
+      organizationId: club.id,
+      sessionFormat: undefined,
+    });
+    expect(teamLeague.status).toBe(201);
+    const [teamLeagueRow] = await testDb()
+      .select()
+      .from(leagueTable)
+      .where(
+        eq(
+          leagueTable.id,
+          ((await teamLeague.json()) as CreatedLeagueResponse).league.id
+        )
+      );
+    expect(teamLeagueRow).toMatchObject({
+      matchupType: "team",
+      sessionFormat: "pool_play",
+    });
+
     const staffedManual = await createLeagueRequest(owner.cookie, {
       ...baseLeague,
       name: "Staffed Manual",
@@ -3051,6 +3075,23 @@ describe("autonomous league routes", () => {
       matchWindowDays: 9,
       operationMode: "autonomous",
     });
+
+    const backToStaffed = await patchLeague(recruitLeague.id, owner.cookie, {
+      operationMode: "staffed",
+    });
+    expect(backToStaffed.status).toBe(200);
+    const [staffedRow] = await testDb()
+      .select()
+      .from(leagueTable)
+      .where(eq(leagueTable.id, recruitLeague.id));
+    expect(staffedRow).toMatchObject({
+      checkInMode: true,
+      operationMode: "staffed",
+    });
+    const switchedAgain = await patchLeague(recruitLeague.id, owner.cookie, {
+      operationMode: "autonomous",
+    });
+    expect(switchedAgain.status).toBe(200);
 
     const manualPatch = await patchLeague(recruitLeague.id, owner.cookie, {
       startTrigger: "manual",

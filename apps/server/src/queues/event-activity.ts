@@ -23,27 +23,25 @@ import {
 import type { EventActivityMessage } from "../lib/event-activity";
 import { LEAGUE_START_BLOCKED_TITLE } from "../lib/event-activity";
 import {
-  LEAGUE_UNSUBSCRIBE_HEADERS,
-  RALLYCASTS_WEB_ORIGIN,
+  buildLeagueUnsubscribeHeaders,
   renderLeagueEmailHtml,
   renderLeagueEmailText,
+  resolveLeagueWebOrigin,
 } from "../lib/league-email";
 import {
   REMINDER_DUE_SOON_MS,
   REMINDER_OVERDUE_MS,
 } from "../lib/league/autonomous";
-import {
-  legacyFormatToModern,
-  minimumEntrants,
-  PRESETS,
-} from "../lib/league/presets";
+import { minimumEntrants } from "../lib/league/presets";
 import { resolveTimeZone } from "../lib/league/time-zone";
 import { createNotification } from "../lib/notifications";
+import type { CreateNotificationInput } from "../lib/notifications";
 import { sendTournamentNotification } from "../lib/tournament-notifications";
 
 export { EventCoordinator } from "../durable-objects/event-coordinator";
 
 export interface Env {
+  CORS_ORIGIN?: string;
   DB: D1Database;
   EMAIL?: SendEmail;
   EVENT_ACTIVITY_QUEUE?: Queue<EventActivityMessage>;
@@ -57,12 +55,7 @@ type LeagueRecord = typeof league.$inferSelect;
 type MatchupRecord = typeof leagueSessionMatchup.$inferSelect;
 
 const ID_CHUNK = 80;
-const REMINDER_DUE_SOON_DAYS = Math.round(
-  REMINDER_DUE_SOON_MS / (24 * 60 * 60 * 1000)
-);
-const REMINDER_OVERDUE_HOURS = Math.round(
-  REMINDER_OVERDUE_MS / (60 * 60 * 1000)
-);
+const HOUR_MS = 60 * 60 * 1000;
 
 const chunk = <T>(rows: readonly T[], size: number): T[][] => {
   const chunks: T[][] = [];
@@ -234,6 +227,7 @@ const sendLeagueEmail = async (
   if (!hasEmailTransport(env)) {
     return;
   }
+  const webOrigin = resolveLeagueWebOrigin(env);
   try {
     const html = renderLeagueEmailHtml({
       body: args.body,
@@ -241,9 +235,10 @@ const sendLeagueEmail = async (
       ctaUrl: args.ctaUrl,
       recipientName: args.name,
       title: args.title,
+      webOrigin,
     });
     await sendTransactionalEmail(env, {
-      headers: { ...LEAGUE_UNSUBSCRIBE_HEADERS },
+      headers: buildLeagueUnsubscribeHeaders(webOrigin),
       html,
       idempotencyKey: args.idempotencyKey,
       subject: args.title,
@@ -253,6 +248,7 @@ const sendLeagueEmail = async (
         ctaUrl: args.ctaUrl,
         recipientName: args.name,
         title: args.title,
+        webOrigin,
       }),
       to: [args.to],
     });
@@ -305,8 +301,38 @@ const loadLeagueForActivity = async (
   return record ?? null;
 };
 
-const getLeagueSessionFormat = (record: LeagueRecord) =>
-  record.sessionFormat ?? legacyFormatToModern(record.format).sessionFormat;
+const loadExistingNotificationIds = async (
+  db: Db,
+  ids: string[]
+): Promise<Set<string>> => {
+  const existing = new Set<string>();
+  const chunks = await Promise.all(
+    chunk(ids, ID_CHUNK).map((batch) =>
+      db
+        .select({ id: notification.id })
+        .from(notification)
+        .where(inArray(notification.id, batch))
+    )
+  );
+  for (const row of chunks.flat()) {
+    existing.add(row.id);
+  }
+  return existing;
+};
+
+const createLeagueNotificationOnce = async (
+  db: Db,
+  env: Env,
+  existingIds: Set<string>,
+  input: CreateNotificationInput & { id: string }
+): Promise<boolean> => {
+  if (existingIds.has(input.id)) {
+    return false;
+  }
+  await createNotification(db, input, env);
+  existingIds.add(input.id);
+  return true;
+};
 
 const handleLeagueWeekReady = async (
   db: Db,
@@ -321,21 +347,25 @@ const handleLeagueWeekReady = async (
 
   if (message.reason === "not_enough_players") {
     const userIds = await loadActiveRosterUserIds(db, record.id, false);
+    const existingIds = await loadExistingNotificationIds(
+      db,
+      userIds.map(
+        (userId) =>
+          `league-week-skipped:${record.id}:${message.weekNumber}:${userId}`
+      )
+    );
     for (const userId of userIds) {
       // oxlint-disable-next-line eslint/no-await-in-loop -- notification fan-out; sequential by design
-      await createNotification(
-        db,
-        {
-          body: `Week ${message.weekNumber} was skipped because not enough players signed up. The season moves on to the next week.`,
-          entityId: record.id,
-          entityType: "league",
-          href: leagueHref,
-          title: "Not enough players this week",
-          type: "league",
-          userId,
-        },
-        env
-      );
+      await createLeagueNotificationOnce(db, env, existingIds, {
+        body: `Week ${message.weekNumber} was skipped because not enough players signed up. The season moves on to the next week.`,
+        entityId: record.id,
+        entityType: "league",
+        href: leagueHref,
+        id: `league-week-skipped:${record.id}:${message.weekNumber}:${userId}`,
+        title: "Not enough players this week",
+        type: "league",
+        userId,
+      });
     }
     return;
   }
@@ -368,6 +398,13 @@ const handleLeagueWeekReady = async (
     allUserIds.push(...players.map((player) => player.userId));
   }
   const contacts = await loadLeagueContacts(db, allUserIds);
+  const webOrigin = resolveLeagueWebOrigin(env);
+  const existingIds = await loadExistingNotificationIds(
+    db,
+    [...playersByMatchup].flatMap(([matchupId, players]) =>
+      players.map((player) => `league-week-ready:${matchupId}:${player.userId}`)
+    )
+  );
 
   for (const matchup of matchups) {
     const players = playersByMatchup.get(matchup.id) ?? [];
@@ -386,26 +423,24 @@ const handleLeagueWeekReady = async (
       notified.add(player.userId);
       const body = `${opponentForSide[player.side]}. Pick a time and play by ${dueDay}.`;
       const contact = contacts.get(player.userId);
+      const notificationId = `league-week-ready:${matchup.id}:${player.userId}`;
       // oxlint-disable-next-line eslint/no-await-in-loop -- notification fan-out; sequential by design
-      await createNotification(
-        db,
-        {
-          body,
-          entityId: record.id,
-          entityType: "league",
-          href,
-          title,
-          type: "league",
-          userId: player.userId,
-        },
-        env
-      );
-      if (canEmailContact(env, contact)) {
+      const created = await createLeagueNotificationOnce(db, env, existingIds, {
+        body,
+        entityId: record.id,
+        entityType: "league",
+        href,
+        id: notificationId,
+        title,
+        type: "league",
+        userId: player.userId,
+      });
+      if (created && canEmailContact(env, contact)) {
         // oxlint-disable-next-line eslint/no-await-in-loop -- email fan-out; sequential by design
         await sendLeagueEmail(env, {
           body,
           ctaLabel: "View match",
-          ctaUrl: `${RALLYCASTS_WEB_ORIGIN}${href}`,
+          ctaUrl: `${webOrigin}${href}`,
           idempotencyKey: `league-week-ready/${matchup.id}/${player.userId}`,
           name: contact?.name ?? "Player",
           title,
@@ -414,6 +449,42 @@ const handleLeagueWeekReady = async (
       }
     }
   }
+};
+
+const formatHours = (hours: number): string => {
+  const rounded = Math.max(1, Math.round(hours));
+  return `${rounded} ${rounded === 1 ? "hour" : "hours"}`;
+};
+
+const formatDueSoonTitle = (hours: number): string => {
+  if (hours >= 24) {
+    const days = Math.max(1, Math.round(hours / 24));
+    return `Match due in ${days} ${days === 1 ? "day" : "days"}`;
+  }
+  return `Match due in ${formatHours(hours)}`;
+};
+
+const buildReminderCopy = (
+  matchup: MatchupRecord,
+  stage: 2 | 3,
+  timeZone: string | null
+): { body: string; title: string } => {
+  const dueDay = formatDueDay(matchup.dueAt, timeZone);
+  const hoursLeft = matchup.dueAt
+    ? (matchup.dueAt.getTime() - Date.now()) / HOUR_MS
+    : null;
+  if (stage === 3) {
+    return {
+      body: `Post a score in the next ${formatHours(
+        hoursLeft ?? REMINDER_OVERDUE_MS / HOUR_MS
+      )} or the match won't count.`,
+      title: "Last call for your match",
+    };
+  }
+  return {
+    body: `Play and post your score by ${dueDay}.`,
+    title: formatDueSoonTitle(hoursLeft ?? REMINDER_DUE_SOON_MS / HOUR_MS),
+  };
 };
 
 const handleLeagueMatchupReminder = async (
@@ -450,15 +521,21 @@ const handleLeagueMatchupReminder = async (
     db,
     players.map((player) => player.userId)
   );
-  const dueDay = formatDueDay(matchup.dueAt, record.timeZone);
   const href = `/leagues/${record.id}`;
   const isLastCall = message.stage === 3;
-  const title = isLastCall
-    ? "Last call for your match"
-    : `Match due in ${REMINDER_DUE_SOON_DAYS} days`;
-  const body = isLastCall
-    ? `Post a score in the next ${REMINDER_OVERDUE_HOURS} hours or the match won't count.`
-    : `Play and post your score by ${dueDay}.`;
+  const { body, title } = buildReminderCopy(
+    matchup,
+    message.stage,
+    record.timeZone
+  );
+  const webOrigin = resolveLeagueWebOrigin(env);
+  const existingIds = await loadExistingNotificationIds(
+    db,
+    players.map(
+      (player) =>
+        `league-reminder:${matchup.id}:${message.stage}:${player.userId}`
+    )
+  );
   const notified = new Set<string>();
   for (const player of players) {
     if (notified.has(player.userId)) {
@@ -466,26 +543,24 @@ const handleLeagueMatchupReminder = async (
     }
     notified.add(player.userId);
     const contact = contacts.get(player.userId);
+    const notificationId = `league-reminder:${matchup.id}:${message.stage}:${player.userId}`;
     // oxlint-disable-next-line eslint/no-await-in-loop -- notification fan-out; sequential by design
-    await createNotification(
-      db,
-      {
-        body,
-        entityId: record.id,
-        entityType: "league",
-        href,
-        title,
-        type: "league",
-        userId: player.userId,
-      },
-      env
-    );
-    if (isLastCall && canEmailContact(env, contact)) {
+    const created = await createLeagueNotificationOnce(db, env, existingIds, {
+      body,
+      entityId: record.id,
+      entityType: "league",
+      href,
+      id: notificationId,
+      title,
+      type: "league",
+      userId: player.userId,
+    });
+    if (created && isLastCall && canEmailContact(env, contact)) {
       // oxlint-disable-next-line eslint/no-await-in-loop -- email fan-out; sequential by design
       await sendLeagueEmail(env, {
         body,
         ctaLabel: "Post your score",
-        ctaUrl: `https://rallycasts.com${href}`,
+        ctaUrl: `${webOrigin}${href}`,
         idempotencyKey: `league-reminder-stage-3/${matchup.id}/${player.userId}`,
         name: contact?.name ?? "Player",
         title,
@@ -501,53 +576,47 @@ const handleLeagueStartBlocked = async (
   message: Extract<EventActivityMessage, { type: "league.start.blocked" }>
 ) => {
   const record = await loadLeagueForActivity(db, message.leagueId);
-  if (!record || !record.organizationId) {
+  if (!record) {
     return;
   }
-  const admins = await db
-    .select({ userId: organizationMember.userId })
-    .from(organizationMember)
-    .where(
-      and(
-        eq(organizationMember.organizationId, record.organizationId),
-        ne(organizationMember.role, "editor")
-      )
-    );
-  const format = getLeagueSessionFormat(record);
-  const noun = PRESETS[format].requiresTeams ? "teams" : "players";
-  const minimum = minimumEntrants(record.matchupType);
-  const body = `${record.name} is ready to start but still needs at least ${minimum} ${noun}. Share the join link to fill the roster.`;
-  for (const admin of admins) {
-    // oxlint-disable-next-line eslint/no-await-in-loop -- notification fan-out; sequential by design
-    const [existing] = await db
-      .select({ id: notification.id })
-      .from(notification)
-      .where(
-        and(
-          eq(notification.userId, admin.userId),
-          eq(notification.entityType, "league"),
-          eq(notification.entityId, record.id),
-          eq(notification.title, LEAGUE_START_BLOCKED_TITLE)
+  const admins = record.organizationId
+    ? await db
+        .select({ userId: organizationMember.userId })
+        .from(organizationMember)
+        .where(
+          and(
+            eq(organizationMember.organizationId, record.organizationId),
+            ne(organizationMember.role, "editor")
+          )
         )
-      )
-      .limit(1);
-    if (existing) {
-      continue;
-    }
+    : [];
+  const recipients = new Set(admins.map((admin) => admin.userId));
+  if (record.hostUserId) {
+    recipients.add(record.hostUserId);
+  }
+  if (recipients.size === 0) {
+    return;
+  }
+  const minimum = minimumEntrants(record.matchupType);
+  const body = `${record.name} is ready to start but still needs at least ${minimum} players. Share the join link to fill the roster.`;
+  const existingIds = await loadExistingNotificationIds(
+    db,
+    [...recipients].map(
+      (userId) => `league-start-blocked:${record.id}:${userId}`
+    )
+  );
+  for (const userId of recipients) {
     // oxlint-disable-next-line eslint/no-await-in-loop -- notification fan-out; sequential by design
-    await createNotification(
-      db,
-      {
-        body,
-        entityId: record.id,
-        entityType: "league",
-        href: `/leagues/${record.id}`,
-        title: LEAGUE_START_BLOCKED_TITLE,
-        type: "league",
-        userId: admin.userId,
-      },
-      env
-    );
+    await createLeagueNotificationOnce(db, env, existingIds, {
+      body,
+      entityId: record.id,
+      entityType: "league",
+      href: `/leagues/${record.id}`,
+      id: `league-start-blocked:${record.id}:${userId}`,
+      title: LEAGUE_START_BLOCKED_TITLE,
+      type: "league",
+      userId,
+    });
   }
 };
 
@@ -561,21 +630,22 @@ const handleLeagueSeasonCompleted = async (
     return;
   }
   const userIds = await loadActiveRosterUserIds(db, record.id, true);
+  const existingIds = await loadExistingNotificationIds(
+    db,
+    userIds.map((userId) => `league-season-completed:${record.id}:${userId}`)
+  );
   for (const userId of userIds) {
     // oxlint-disable-next-line eslint/no-await-in-loop -- notification fan-out; sequential by design
-    await createNotification(
-      db,
-      {
-        body: `${record.name} wrapped up. Check the final standings and celebrate the winners.`,
-        entityId: record.id,
-        entityType: "league",
-        href: `/leagues/${record.id}`,
-        title: "Season complete",
-        type: "league",
-        userId,
-      },
-      env
-    );
+    await createLeagueNotificationOnce(db, env, existingIds, {
+      body: `${record.name} wrapped up. Check the final standings and celebrate the winners.`,
+      entityId: record.id,
+      entityType: "league",
+      href: `/leagues/${record.id}`,
+      id: `league-season-completed:${record.id}:${userId}`,
+      title: "Season complete",
+      type: "league",
+      userId,
+    });
   }
 };
 

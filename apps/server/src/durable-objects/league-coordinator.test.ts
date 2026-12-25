@@ -217,6 +217,28 @@ describe("LeagueCoordinator Durable Object", () => {
     expect(rearmed.retryCount).toBeUndefined();
   });
 
+  it("arms a short follow-up alarm when catch-up truncates at the step cap", async () => {
+    const startedAt = new Date(Date.now() - 30 * DAY);
+    const leagueId = await seedLeague({
+      currentWeek: 0,
+      matchWindowDays: 7,
+      maxUnits: 4,
+      seasonWeeks: 6,
+      startedAt,
+      status: "active",
+    });
+    const stub = env.LEAGUE_COORDINATOR.getByName(leagueId);
+    const before = Date.now();
+    const result = await stub.sync(leagueId);
+    const after = Date.now();
+    expect(result.steps).toHaveLength(3);
+    expect(result.nextAlarmAt).not.toBeNull();
+    expect(result.nextAlarmAt as number).toBeGreaterThanOrEqual(before + 1000);
+    expect(result.nextAlarmAt as number).toBeLessThanOrEqual(after + 1000);
+    const state = await readDoState(stub);
+    expect(state.alarm).toBe(result.nextAlarmAt);
+  });
+
   it("expires stale checkout holds on sync and recomputes currentUnits", async () => {
     const owner = await seedUser();
     const orgId = id("org");

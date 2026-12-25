@@ -1,13 +1,32 @@
-/** Canonical web origin used for league notification deep links. */
+/** Production web origin, used when no environment origin is configured. */
 export const RALLYCASTS_WEB_ORIGIN = "https://rallycasts.com";
 
 /** Web settings page where players can turn league reminder emails off. */
-export const LEAGUE_EMAIL_SETTINGS_URL = `${RALLYCASTS_WEB_ORIGIN}/settings/notifications`;
+export const LEAGUE_EMAIL_SETTINGS_URL = `${RALLYCASTS_WEB_ORIGIN}/u/settings`;
 
-export const LEAGUE_UNSUBSCRIBE_HEADERS = {
-  "List-Unsubscribe": `<${LEAGUE_EMAIL_SETTINGS_URL}>`,
+/** Resolves the public web origin for links in outgoing league emails. */
+export const resolveLeagueWebOrigin = (env: {
+  CORS_ORIGIN?: string;
+}): string => {
+  const candidate = env.CORS_ORIGIN?.split(",")[0]?.trim();
+  if (!candidate) {
+    return RALLYCASTS_WEB_ORIGIN;
+  }
+  try {
+    return new URL(candidate).origin;
+  } catch {
+    return RALLYCASTS_WEB_ORIGIN;
+  }
+};
+
+export const buildLeagueUnsubscribeHeaders = (
+  webOrigin: string = RALLYCASTS_WEB_ORIGIN
+): Record<string, string> => ({
+  "List-Unsubscribe": `<${webOrigin}/u/settings>`,
   "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
-} as const;
+});
+
+export const LEAGUE_UNSUBSCRIBE_HEADERS = buildLeagueUnsubscribeHeaders();
 
 export interface LeagueEmailInput {
   body: string;
@@ -15,6 +34,8 @@ export interface LeagueEmailInput {
   ctaUrl: string;
   recipientName: string;
   title: string;
+  /** Public web origin; defaults to production for direct render calls. */
+  webOrigin?: string;
 }
 
 const escapeHtml = (value: string): string =>
@@ -35,7 +56,8 @@ export const renderLeagueEmailHtml = (input: LeagueEmailInput): string => {
   const safeName = escapeHtml(input.recipientName);
   const safeCta = escapeHtml(input.ctaLabel);
   const safeUrl = escapeHtml(input.ctaUrl);
-  const safeSettings = escapeHtml(LEAGUE_EMAIL_SETTINGS_URL);
+  const settingsUrl = `${input.webOrigin ?? RALLYCASTS_WEB_ORIGIN}/u/settings`;
+  const safeSettings = escapeHtml(settingsUrl);
 
   return `<!doctype html>
 <html lang="en">
@@ -90,5 +112,5 @@ export const renderLeagueEmailText = (input: LeagueEmailInput): string =>
     "",
     `${input.ctaLabel}: ${input.ctaUrl}`,
     "",
-    `Manage email notifications: ${LEAGUE_EMAIL_SETTINGS_URL}`,
+    `Manage email notifications: ${input.webOrigin ?? RALLYCASTS_WEB_ORIGIN}/u/settings`,
   ].join("\n");

@@ -483,6 +483,7 @@ describe("reconcileAutonomousLeagues", () => {
   it("flags resolved active sessions and un-notified blocked starts once", async () => {
     const now = Date.now();
     const past = new Date(now - DAY);
+    await insertUser("blocked-admin", "blocked-admin@example.com");
     await seedAutonomousLeague("resolved-session", {
       currentWeek: 1,
       seasonStartAt: past,
@@ -507,6 +508,12 @@ describe("reconcileAutonomousLeagues", () => {
       status: "completed",
     });
     await seedAutonomousLeague("blocked-start-below-minimum", {
+      hostUserId: "blocked-admin",
+      seasonStartAt: past,
+      startTrigger: "scheduled",
+    });
+    await seedAutonomousLeague("blocked-start-no-recipient", {
+      organizationId: null,
       seasonStartAt: past,
       startTrigger: "scheduled",
     });
@@ -518,7 +525,6 @@ describe("reconcileAutonomousLeagues", () => {
       "resolved-session",
     ]);
 
-    await insertUser("blocked-admin", "blocked-admin@example.com");
     await db.insert(notification).values({
       entityId: "blocked-start-below-minimum",
       entityType: "league",
@@ -531,6 +537,64 @@ describe("reconcileAutonomousLeagues", () => {
     synced.length = 0;
     expect(await reconcileAutonomousLeagues(db, maintenanceEnv, now)).toBe(1);
     expect(synced).toEqual(["resolved-session"]);
+  });
+
+  it("reconciles unarmed reminder deadlines and ignores stale completed-session matchups", async () => {
+    const now = Date.now();
+    await seedAutonomousLeague("due-soon", {
+      currentWeek: 1,
+      startedAt: new Date(now),
+      status: "active",
+    });
+    await seedAutonomousLeague("stale-completed-session", {
+      currentWeek: 1,
+      startedAt: new Date(now),
+      status: "active",
+    });
+    await db.insert(leagueSession).values([
+      {
+        id: "session-due-soon",
+        leagueId: "due-soon",
+        scheduledAt: new Date(now),
+        sessionFormat: "social_rotate",
+        sessionNumber: 1,
+        status: "active",
+        weekNumber: 1,
+      },
+      {
+        id: "session-stale",
+        leagueId: "stale-completed-session",
+        scheduledAt: new Date(now - 8 * DAY),
+        sessionFormat: "social_rotate",
+        sessionNumber: 1,
+        status: "completed",
+        weekNumber: 1,
+      },
+    ]);
+    await db.insert(leagueSessionMatchup).values([
+      {
+        dueAt: new Date(now + 24 * MINUTE * 60),
+        id: "matchup-due-soon",
+        leagueId: "due-soon",
+        reminderStage: 1,
+        roundNumber: 1,
+        sessionId: "session-due-soon",
+        status: "scheduled",
+      },
+      {
+        dueAt: new Date(now - DAY),
+        id: "matchup-stale",
+        leagueId: "stale-completed-session",
+        reminderStage: 2,
+        roundNumber: 1,
+        sessionId: "session-stale",
+        status: "scheduled",
+      },
+    ]);
+
+    const { maintenanceEnv, synced } = makeCoordinatorEnv();
+    expect(await reconcileAutonomousLeagues(db, maintenanceEnv, now)).toBe(1);
+    expect(synced).toEqual(["due-soon"]);
   });
 
   it("uses the DST-aware snapped week start instead of linear window math", async () => {

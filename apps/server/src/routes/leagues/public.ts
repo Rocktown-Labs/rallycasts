@@ -12,15 +12,14 @@ import {
 import { and, asc, eq, inArray } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { Hono } from "hono";
-import type { Context } from "hono";
 import * as HttpStatusCodes from "stoker/http-status-codes";
 import { z } from "zod";
 
 import { createId } from "../../lib/ids";
 import { getLeagueManager } from "../../lib/league/access";
-import { syncLeagueCoordinator } from "../../lib/league/coordinator-client";
 import type { AppEnv } from "../../lib/types";
 import { optionalAuth, requireAuth } from "../../middleware/auth";
+import { queueLeagueSync, withLeagueMode } from "./response";
 import {
   countActiveRoster,
   findUserByUsername,
@@ -537,30 +536,9 @@ const joinSolo = async (db: Db, context: JoinContext): Promise<JoinResult> => {
   };
 };
 
-const queueLeagueSync = (c: Context<AppEnv>, leagueId: string) => {
-  try {
-    const pending = syncLeagueCoordinator(c.env, leagueId);
-    if (pending) {
-      c.executionCtx.waitUntil(pending);
-    }
-  } catch (error) {
-    console.error("League coordinator sync dispatch failed:", error);
-  }
-};
-
 const toPublicOrganization = (org: OrganizationRecord) => ({
   ...toOrganizationSummary(org),
   isOfficial: org.isOfficial,
-});
-
-const withLeagueMode = <T extends ReturnType<typeof toLeagueSummary>>(
-  summary: T,
-  record: LeagueRecord
-) => ({
-  ...summary,
-  matchWindowDays: record.matchWindowDays,
-  operationMode: record.operationMode,
-  startTrigger: record.startTrigger,
 });
 
 export const publicRouter = new Hono<AppEnv>()

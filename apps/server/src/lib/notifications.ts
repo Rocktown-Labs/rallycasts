@@ -39,6 +39,8 @@ export interface CreateNotificationInput {
   entityId?: string;
   entityType: EntityType;
   href: string;
+  /** Optional deterministic id so at-least-once queue retries can dedupe. */
+  id?: string;
   title: string;
   type: NotificationType;
   userId: string;
@@ -98,8 +100,8 @@ export const createNotification = async (
   env?: NotificationDispatchEnv
 ) => {
   const record = {
-    id: createId(),
     ...input,
+    id: input.id ?? createId(),
   };
 
   await db.insert(notification).values(record);

@@ -18,7 +18,7 @@ const runSync = async (
   try {
     await stub.sync(leagueId);
   } catch (error) {
-    console.error("League coordinator sync failed:", error);
+    console.error("League coordinator sync RPC failed:", error);
   }
 };
 
@@ -36,7 +36,7 @@ export const syncLeagueCoordinator = (
     const stub = getLeagueCoordinatorStub(env.LEAGUE_COORDINATOR, leagueId);
     return runSync(stub, leagueId);
   } catch (error) {
-    console.error("League coordinator sync failed:", error);
+    console.error("League coordinator sync RPC failed:", error);
     return null;
   }
 };
