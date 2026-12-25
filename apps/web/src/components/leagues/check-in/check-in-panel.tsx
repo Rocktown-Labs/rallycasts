@@ -209,6 +209,7 @@ const DeskBody = ({
         ) : null}
       </OpsCard>
       <QrCodeCard
+        key={session.id}
         leagueId={league.id}
         session={session}
         timeZone={league.timeZone}
