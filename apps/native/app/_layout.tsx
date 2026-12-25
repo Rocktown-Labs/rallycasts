@@ -122,6 +122,36 @@ function StackLayout() {
         }}
       />
       <Stack.Screen
+        name="u/organizer/tournaments/index"
+        options={{
+          title: "Your Events & Brackets",
+        }}
+      />
+      <Stack.Screen
+        name="u/organizer/tournaments/new"
+        options={{
+          title: "Host an Event",
+        }}
+      />
+      <Stack.Screen
+        name="u/organizer/tournaments/[id]"
+        options={{
+          title: "Match Desk",
+        }}
+      />
+      <Stack.Screen
+        name="u/organizer/organizations"
+        options={{
+          title: "Organizations",
+        }}
+      />
+      <Stack.Screen
+        name="u/organizer/payments"
+        options={{
+          title: "Stripe Payouts",
+        }}
+      />
+      <Stack.Screen
         name="leagues/[id]"
         options={{
           title: "League Details",
@@ -182,6 +212,12 @@ function StackLayout() {
         name="events/[id]"
         options={{
           title: "Tournament Details",
+        }}
+      />
+      <Stack.Screen
+        name="events/[id]/bracket"
+        options={{
+          title: "Live Bracket",
         }}
       />
       <Stack.Screen

@@ -35,7 +35,7 @@ function RankedPlayerCard({
   return (
     <View className="relative" style={{ width }}>
       <View className="absolute -top-1.5 -left-1.5 z-10 size-8 items-center justify-center rounded-full border-2 border-background bg-[#005c23]">
-        <Text className="text-xs font-black text-[#bcdf21]">{rank}</Text>
+        <Text className="text-xs font-black text-emerald-400">{rank}</Text>
       </View>
       <PlayerCard player={player} />
     </View>
@@ -114,14 +114,14 @@ export default function TrendingScreen() {
                   onPress={() => handleRadiusSelect(opt.value)}
                   className={`rounded-full px-4 py-1.5 active:opacity-80 ${
                     isSelected
-                      ? "bg-[#005c23] dark:bg-[#bcdf21]"
+                      ? "bg-[#005c23]"
                       : "border border-border/60 bg-surface"
                   }`}
                 >
                   <Text
                     className={`text-xs font-semibold ${
                       isSelected
-                        ? "text-white dark:text-black"
+                        ? "text-white"
                         : "text-foreground"
                     }`}
                   >
@@ -138,7 +138,7 @@ export default function TrendingScreen() {
           <View className="mt-5">
             <View className="mb-3 flex-row items-center justify-between px-4">
               <View className="flex-row items-center gap-1.5">
-                <Ionicons name="flame" size={18} color="#bcdf21" />
+                <Ionicons name="flame" size={18} color="#10b981" />
                 <Text className="text-lg font-bold tracking-tight text-foreground">
                   Courts With Heat
                 </Text>
@@ -149,7 +149,7 @@ export default function TrendingScreen() {
                 onPress={handleViewAllParks}
                 className="active:opacity-70"
               >
-                <Text className="text-xs font-semibold text-[#005c23] dark:text-[#bcdf21]">
+                <Text className="text-xs font-semibold text-[#005c23] dark:text-emerald-400">
                   View All
                 </Text>
               </Pressable>
@@ -181,7 +181,7 @@ export default function TrendingScreen() {
           <View className="mt-5">
             <View className="mb-3 flex-row items-center justify-between px-4">
               <View className="flex-row items-center gap-1.5">
-                <Ionicons name="play-circle" size={18} color="#bcdf21" />
+                <Ionicons name="play-circle" size={18} color="#10b981" />
                 <Text className="text-lg font-bold tracking-tight text-foreground">
                   Trending Matches
                 </Text>
@@ -192,7 +192,7 @@ export default function TrendingScreen() {
                 onPress={() => handleViewAll("/videos")}
                 className="active:opacity-70"
               >
-                <Text className="text-xs font-semibold text-[#005c23] dark:text-[#bcdf21]">
+                <Text className="text-xs font-semibold text-[#005c23] dark:text-emerald-400">
                   View All
                 </Text>
               </Pressable>
@@ -224,7 +224,7 @@ export default function TrendingScreen() {
           <View className="mt-5">
             <View className="mb-3 flex-row items-center justify-between px-4">
               <View className="flex-row items-center gap-1.5">
-                <Ionicons name="trophy" size={18} color="#bcdf21" />
+                <Ionicons name="trophy" size={18} color="#10b981" />
                 <Text className="text-lg font-bold tracking-tight text-foreground">
                   Top Players Nearby
                 </Text>
@@ -235,7 +235,7 @@ export default function TrendingScreen() {
                 onPress={() => handleViewAll("/players")}
                 className="active:opacity-70"
               >
-                <Text className="text-xs font-semibold text-[#005c23] dark:text-[#bcdf21]">
+                <Text className="text-xs font-semibold text-[#005c23] dark:text-emerald-400">
                   View All
                 </Text>
               </Pressable>

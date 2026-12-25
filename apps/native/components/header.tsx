@@ -67,7 +67,7 @@ export function ScreenHeader({ showBack = false, subtitle, title }: ScreenHeader
             ) : (
               <>
                 <View className="size-5 items-center justify-center rounded-full bg-[#005c23]">
-                  <Ionicons name="tennisball-outline" size={13} color="#bcdf21" />
+                  <Ionicons name="tennisball-outline" size={13} color="#10b981" />
                 </View>
                 <Text className="text-lg font-bold tracking-tight text-foreground">
                   {title}
@@ -96,7 +96,7 @@ export function ScreenHeader({ showBack = false, subtitle, title }: ScreenHeader
             onPress={handleAvatarPress}
             accessibilityLabel="My Account"
             accessibilityRole="button"
-            className="size-8 items-center justify-center overflow-hidden rounded-full border border-[#bcdf21]/40 bg-[#005c23]"
+            className="size-8 items-center justify-center overflow-hidden rounded-full border border-[#005c23]/40 bg-[#005c23]"
           >
             {session?.user?.image ? (
               <Image
@@ -105,11 +105,11 @@ export function ScreenHeader({ showBack = false, subtitle, title }: ScreenHeader
                 style={{ height: "100%", width: "100%" }}
               />
             ) : session?.user ? (
-              <Text className="text-xs font-bold text-[#bcdf21]">
+              <Text className="text-xs font-bold text-emerald-400">
                 {userInitial}
               </Text>
             ) : (
-              <Ionicons name="person-outline" size={16} color="#bcdf21" />
+              <Ionicons name="person-outline" size={16} color="#10b981" />
             )}
           </Pressable>
         </Animated.View>

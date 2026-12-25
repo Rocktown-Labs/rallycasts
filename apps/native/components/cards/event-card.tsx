@@ -50,7 +50,7 @@ export function EventCard({ event }: EventCardProps) {
               transition={200}
             />
             <View className="absolute top-2.5 left-2.5 rounded-md bg-black/80 px-2 py-0.5">
-              <Text className="text-[10px] font-bold text-[#bcdf21]">
+              <Text className="text-[10px] font-bold text-emerald-400">
                 {event.category || "Tournament"}
               </Text>
             </View>
@@ -66,8 +66,8 @@ export function EventCard({ event }: EventCardProps) {
 
         <View className="p-4">
           <View className="flex-row items-center gap-1.5">
-            <Ionicons name="calendar-outline" size={13} color="#bcdf21" />
-            <Text className="text-xs font-semibold text-[#005c23] dark:text-[#bcdf21]">
+            <Ionicons name="calendar-outline" size={13} color="#10b981" />
+            <Text className="text-xs font-semibold text-[#005c23] dark:text-emerald-400">
               {event.dateLabel || "Upcoming"}
             </Text>
           </View>

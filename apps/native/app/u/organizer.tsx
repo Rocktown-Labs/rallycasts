@@ -4,7 +4,6 @@ import { useRouter } from "expo-router";
 import React from "react";
 import { Platform, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import * as WebBrowser from "expo-web-browser";
 
 import { EventCard } from "@/components/cards";
 import { useOrganizerData } from "@/lib/hooks";
@@ -23,11 +22,11 @@ export default function OrganizerDashboardScreen() {
   const organizations = organizerData?.organizations || [];
   const events = organizerData?.events || [];
 
-  const openOrganizerTool = (path: string) => {
+  const openOrganizerRoute = (path: string) => {
     if (Platform.OS === "ios") {
-      Haptics.selectionAsync();
+      void Haptics.selectionAsync();
     }
-    void WebBrowser.openBrowserAsync(`https://rallycasts.com${path}`);
+    router.push(path as never);
   };
 
   return (
@@ -121,29 +120,29 @@ export default function OrganizerDashboardScreen() {
           </Pressable>
 
           <Pressable
-            onPress={() => openOrganizerTool("/u/organizer/tournaments/new")}
+            onPress={() => openOrganizerRoute("/u/organizer/tournaments/new")}
             className="flex-1 min-w-[140px] flex-row items-center gap-2.5 rounded-2xl border border-border/60 bg-surface p-3.5 active:opacity-80"
           >
             <Ionicons name="add-circle" size={20} color="#10b981" />
             <View>
               <Text className="text-xs font-bold text-foreground">Host Tournament</Text>
-              <Text className="text-[10px] text-muted">Create new bracket</Text>
+              <Text className="text-[10px] text-muted">3-step event setup</Text>
             </View>
           </Pressable>
 
           <Pressable
-            onPress={() => openOrganizerTool("/u/organizer/tournaments")}
+            onPress={() => openOrganizerRoute("/u/organizer/tournaments")}
             className="flex-1 min-w-[140px] flex-row items-center gap-2.5 rounded-2xl border border-border/60 bg-surface p-3.5 active:opacity-80"
           >
             <Ionicons name="git-network-outline" size={20} color="#10b981" />
             <View>
               <Text className="text-xs font-bold text-foreground">Manage Brackets</Text>
-              <Text className="text-[10px] text-muted">Seed & scores</Text>
+              <Text className="text-[10px] text-muted">Seed & match desk</Text>
             </View>
           </Pressable>
 
           <Pressable
-            onPress={() => openOrganizerTool("/u/organizer/payments")}
+            onPress={() => openOrganizerRoute("/u/organizer/payments")}
             className="flex-1 min-w-[140px] flex-row items-center gap-2.5 rounded-2xl border border-border/60 bg-surface p-3.5 active:opacity-80"
           >
             <Ionicons name="card-outline" size={20} color="#10b981" />
@@ -154,13 +153,13 @@ export default function OrganizerDashboardScreen() {
           </Pressable>
 
           <Pressable
-            onPress={() => openOrganizerTool("/u/organizer/organizations")}
+            onPress={() => openOrganizerRoute("/u/organizer/organizations")}
             className="flex-1 min-w-[140px] flex-row items-center gap-2.5 rounded-2xl border border-border/60 bg-surface p-3.5 active:opacity-80"
           >
-            <Ionicons name="person-add-outline" size={20} color="#10b981" />
+            <Ionicons name="business-outline" size={20} color="#10b981" />
             <View>
-              <Text className="text-xs font-bold text-foreground">Invite Teammate</Text>
-              <Text className="text-[10px] text-muted">Add co-director</Text>
+              <Text className="text-xs font-bold text-foreground">Organizations</Text>
+              <Text className="text-[10px] text-muted">Clubs & roles</Text>
             </View>
           </Pressable>
         </View>

@@ -40,7 +40,7 @@ export function CasterCard({ caster, onBook }: CasterCardProps) {
             />
           ) : (
             <View className="size-12 items-center justify-center rounded-full bg-[#005c23]/20">
-              <Text className="text-base font-bold text-[#005c23] dark:text-[#bcdf21]">
+              <Text className="text-base font-bold text-[#005c23] dark:text-emerald-400">
                 {initial}
               </Text>
             </View>
@@ -64,7 +64,7 @@ export function CasterCard({ caster, onBook }: CasterCardProps) {
               {caster.hourlyRateCents ? (
                 <>
                   <Text className="text-xs text-muted">•</Text>
-                  <Text className="text-xs font-semibold text-[#005c23] dark:text-[#bcdf21]">
+                  <Text className="text-xs font-semibold text-[#005c23] dark:text-emerald-400">
                     ${(caster.hourlyRateCents / 100).toFixed(0)}/hr
                   </Text>
                 </>
@@ -91,7 +91,7 @@ export function CasterCard({ caster, onBook }: CasterCardProps) {
 
         <View className="mt-3.5 flex-row items-center justify-between border-t border-border/40 pt-2.5">
           <View className="flex-row items-center gap-1">
-            <Ionicons name="star" size={13} color="#bcdf21" />
+            <Ionicons name="star" size={13} color="#10b981" />
             <Text className="text-xs font-semibold text-foreground">
               {caster.rating ? caster.rating.toFixed(1) : "New"}
             </Text>

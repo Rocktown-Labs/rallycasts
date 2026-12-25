@@ -39,8 +39,8 @@ export function NotificationButton() {
         className="text-foreground"
       />
       {unread > 0 ? (
-        <View className="absolute -top-0.5 -right-0.5 size-4 items-center justify-center rounded-full bg-[#bcdf21]">
-          <Text className="text-[9px] font-bold text-black">
+        <View className="absolute -top-0.5 -right-0.5 size-4 items-center justify-center rounded-full bg-[#005c23]">
+          <Text className="text-[9px] font-bold text-white">
             {unread > 9 ? "9+" : unread}
           </Text>
         </View>

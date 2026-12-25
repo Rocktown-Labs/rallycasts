@@ -85,7 +85,7 @@ function ResultSection({
             onPress={onAction}
             className="active:opacity-70"
           >
-            <Text className="text-xs font-semibold text-[#005c23] dark:text-[#bcdf21]">
+            <Text className="text-xs font-semibold text-[#005c23] dark:text-emerald-400">
               {actionLabel}
             </Text>
           </Pressable>
@@ -119,7 +119,7 @@ function VideoResult({ video }: { video: VideoData }) {
           />
         ) : (
           <View className="size-full items-center justify-center">
-            <Ionicons name="play" size={18} color="#bcdf21" />
+            <Ionicons name="play" size={18} color="#10b981" />
           </View>
         )}
       </View>
@@ -164,7 +164,7 @@ function PlayerResult({ player }: { player: SearchPlayer }) {
         />
       ) : (
         <View className="size-10 items-center justify-center rounded-full bg-[#005c23]/20">
-          <Text className="text-sm font-bold text-[#005c23] dark:text-[#bcdf21]">
+          <Text className="text-sm font-bold text-[#005c23] dark:text-emerald-400">
             {initial}
           </Text>
         </View>
@@ -199,7 +199,7 @@ function EventResult({ event }: { event: EventData }) {
       className="mb-2 flex-row items-center gap-3 rounded-2xl border border-border/50 bg-surface p-3 active:opacity-80"
     >
       <View className="size-10 items-center justify-center rounded-xl bg-[#005c23]/15">
-        <Ionicons name="calendar-outline" size={18} color="#bcdf21" />
+        <Ionicons name="calendar-outline" size={18} color="#10b981" />
       </View>
 
       <View className="flex-1">
@@ -230,8 +230,8 @@ function VenueResult({ venue }: { venue: VenueData }) {
       }}
       className="mb-2 flex-row items-center gap-3 rounded-2xl border border-border/50 bg-surface p-3 active:opacity-80"
     >
-      <View className="size-10 items-center justify-center rounded-xl bg-[#bcdf21]/15">
-        <Ionicons name="location-outline" size={18} color="#bcdf21" />
+      <View className="size-10 items-center justify-center rounded-xl bg-[#005c23]/15">
+        <Ionicons name="location-outline" size={18} color="#10b981" />
       </View>
 
       <View className="flex-1">
@@ -253,7 +253,7 @@ function PostResult({ item }: { item: { author: PostData["author"]; post: PostDa
   return (
     <View className="mb-2 flex-row items-start gap-3 rounded-2xl border border-border/50 bg-surface p-3">
       <View className="size-10 items-center justify-center rounded-xl bg-[#005c23]/15">
-        <Ionicons name="chatbubble-outline" size={18} color="#bcdf21" />
+        <Ionicons name="chatbubble-outline" size={18} color="#10b981" />
       </View>
 
       <View className="flex-1">
@@ -412,13 +412,13 @@ export default function SearchScreen() {
                 }}
                 className={`rounded-full px-3.5 py-1.5 active:opacity-80 ${
                   isActive
-                    ? "bg-[#005c23] dark:bg-[#bcdf21]"
+                    ? "bg-[#005c23]"
                     : "border border-border/60 bg-surface"
                 }`}
               >
                 <Text
                   className={`text-xs font-semibold ${
-                    isActive ? "text-white dark:text-black" : "text-foreground"
+                    isActive ? "text-white" : "text-foreground"
                   }`}
                 >
                   {filter.label}
@@ -437,7 +437,7 @@ export default function SearchScreen() {
       >
         {isFetching && isSearching ? (
           <View className="items-center py-6">
-            <ActivityIndicator color="#bcdf21" />
+            <ActivityIndicator color="#10b981" />
           </View>
         ) : null}
 
@@ -454,7 +454,7 @@ export default function SearchScreen() {
                   onPress={() => router.push("/search-history")}
                   className="active:opacity-70"
                 >
-                  <Text className="text-xs font-semibold text-[#005c23] dark:text-[#bcdf21]">
+                  <Text className="text-xs font-semibold text-[#005c23] dark:text-emerald-400">
                     View all
                   </Text>
                 </Pressable>

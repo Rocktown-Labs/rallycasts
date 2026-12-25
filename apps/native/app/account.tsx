@@ -48,7 +48,7 @@ export default function AccountScreen() {
             <View className="mb-5 rounded-3xl border border-border/60 bg-surface p-5 shadow-xs">
               <View className="flex-row items-center gap-4">
                 <View className="size-16 items-center justify-center rounded-full bg-[#005c23]">
-                  <Text className="text-2xl font-black text-[#bcdf21]">
+                  <Text className="text-2xl font-black text-emerald-400">
                     {userInitial}
                   </Text>
                 </View>
@@ -60,8 +60,8 @@ export default function AccountScreen() {
                   <Text className="text-xs text-muted">{userEmail}</Text>
 
                   <View className="mt-2 flex-row flex-wrap gap-1.5">
-                    <View className="rounded-md border border-[#bcdf21]/30 bg-[#bcdf21]/15 px-2 py-0.5">
-                      <Text className="text-[10px] font-bold text-[#005c23] dark:text-[#bcdf21]">
+                    <View className="rounded-md border border-[#005c23]/30 bg-[#005c23]/15 px-2 py-0.5">
+                      <Text className="text-[10px] font-bold text-[#005c23] dark:text-emerald-400">
                         {profile?.skillLevel || "4.0 Player"}
                       </Text>
                     </View>
@@ -87,7 +87,7 @@ export default function AccountScreen() {
               >
                 <View className="flex-row items-center gap-3">
                   <View className="size-9 items-center justify-center rounded-xl bg-[#005c23]/15">
-                    <Ionicons name="person" size={18} color="#bcdf21" />
+                    <Ionicons name="person" size={18} color="#10b981" />
                   </View>
                   <View>
                     <Text className="text-sm font-bold text-foreground">
@@ -153,7 +153,7 @@ export default function AccountScreen() {
             {/* Logged Out View */}
             <View className="mb-6 items-center">
               <View className="size-16 items-center justify-center rounded-full bg-[#005c23] shadow-md">
-                <Ionicons name="tennisball" size={32} color="#bcdf21" />
+                <Ionicons name="tennisball" size={32} color="#10b981" />
               </View>
               <Text className="mt-3 text-2xl font-black text-foreground">
                 Join RallyCasts

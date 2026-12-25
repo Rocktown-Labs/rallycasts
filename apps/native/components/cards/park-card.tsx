@@ -52,16 +52,16 @@ export function ParkCard({ venue }: ParkCardProps) {
               transition={200}
             />
           ) : (
-            <View className="size-full items-center justify-center bg-gradient-to-r from-emerald-950 via-slate-900 to-teal-950">
-              <Ionicons name="tennisball" size={28} color="#bcdf21" />
+            <View className="size-full items-center justify-center bg-surface-secondary">
+              <Ionicons name="tennisball" size={28} color="#10b981" />
             </View>
           )}
 
           {/* Home court badge */}
           {venue.isHomeCourt ? (
-            <View className="absolute top-2.5 left-2.5 flex-row items-center gap-1 rounded-full border border-[#bcdf21]/40 bg-black/80 px-2 py-0.5">
-              <Ionicons name="star" size={11} color="#bcdf21" />
-              <Text className="text-[10px] font-bold text-[#bcdf21]">Home Court</Text>
+            <View className="absolute top-2.5 left-2.5 flex-row items-center gap-1 rounded-full border border-[#005c23]/40 bg-black/80 px-2 py-0.5">
+              <Ionicons name="star" size={11} color="#10b981" />
+              <Text className="text-[10px] font-bold text-emerald-400">Home Court</Text>
             </View>
           ) : null}
 
@@ -79,13 +79,13 @@ export function ParkCard({ venue }: ParkCardProps) {
             <View className="h-1.5 w-full overflow-hidden rounded-full bg-white/20">
               <View
                 style={{ width: heatWidthPercent as `${number}%` }}
-                className="h-full rounded-full bg-[#bcdf21]"
+                className="h-full rounded-full bg-emerald-500"
               />
             </View>
             <View className="mt-1 flex-row items-center justify-between">
               <View className="flex-row items-center gap-1">
-                <Ionicons name="flame" size={12} color="#bcdf21" />
-                <Text className="text-[11px] font-bold text-[#bcdf21]">
+                <Ionicons name="flame" size={12} color="#10b981" />
+                <Text className="text-[11px] font-bold text-emerald-400">
                   {heatScore}% heat
                 </Text>
               </View>

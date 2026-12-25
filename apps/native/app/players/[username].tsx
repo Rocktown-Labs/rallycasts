@@ -50,7 +50,7 @@ export default function PlayerProfileScreen() {
             />
           ) : (
             <View className="size-20 items-center justify-center rounded-full bg-[#005c23]">
-              <Text className="text-3xl font-black text-[#bcdf21]">
+              <Text className="text-3xl font-black text-emerald-400">
                 {initial}
               </Text>
             </View>
@@ -64,8 +64,8 @@ export default function PlayerProfileScreen() {
           </Text>
 
           {player.skillLevel ? (
-            <View className="mt-2.5 rounded-full border border-[#bcdf21]/30 bg-[#bcdf21]/15 px-3 py-1">
-              <Text className="text-xs font-bold text-[#005c23] dark:text-[#bcdf21]">
+            <View className="mt-2.5 rounded-full border border-[#005c23]/30 bg-[#005c23]/15 px-3 py-1">
+              <Text className="text-xs font-bold text-[#005c23] dark:text-emerald-400">
                 {player.skillLevel}
               </Text>
             </View>
@@ -107,7 +107,7 @@ export default function PlayerProfileScreen() {
 
           <View className="flex-1 items-center rounded-2xl border border-border/50 bg-surface p-3.5">
             <Text className="text-xs text-muted">Win Rate</Text>
-            <Text className="mt-1 text-2xl font-black text-[#005c23] dark:text-[#bcdf21]">
+            <Text className="mt-1 text-2xl font-black text-[#005c23] dark:text-emerald-400">
               {player.winRate ?? 72}%
             </Text>
           </View>

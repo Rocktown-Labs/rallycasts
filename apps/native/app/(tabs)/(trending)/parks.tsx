@@ -85,13 +85,13 @@ export default function ParksScreen() {
                 onPress={() => handleFilterSelect(opt.value)}
                 className={`rounded-full px-4 py-1.5 active:opacity-80 ${
                   isSelected
-                    ? "bg-[#005c23] dark:bg-[#bcdf21]"
+                    ? "bg-[#005c23]"
                     : "border border-border/60 bg-surface"
                 }`}
               >
                 <Text
                   className={`text-xs font-semibold ${
-                    isSelected ? "text-white dark:text-black" : "text-foreground"
+                    isSelected ? "text-white" : "text-foreground"
                   }`}
                 >
                   {opt.label}
@@ -119,19 +119,19 @@ export default function ParksScreen() {
                 onPress={() => handleSortSelect(opt.id)}
                 className={`flex-row items-center gap-1.5 rounded-full px-3.5 py-1.5 active:opacity-80 ${
                   isSelected
-                    ? "border border-[#bcdf21]/60 bg-[#bcdf21]/15"
+                    ? "border border-[#005c23]/60 bg-[#005c23]/15"
                     : "border border-border/60 bg-surface"
                 }`}
               >
                 <Ionicons
                   name="swap-vertical-outline"
                   size={12}
-                  className={isSelected ? "text-[#005c23] dark:text-[#bcdf21]" : "text-muted"}
+                  className={isSelected ? "text-[#005c23] dark:text-emerald-400" : "text-muted"}
                 />
                 <Text
                   className={`text-xs font-semibold ${
                     isSelected
-                      ? "text-[#005c23] dark:text-[#bcdf21]"
+                      ? "text-[#005c23] dark:text-emerald-400"
                       : "text-foreground"
                   }`}
                 >
@@ -149,7 +149,7 @@ export default function ParksScreen() {
       >
         {isLoading ? (
           <View className="items-center py-10">
-            <ActivityIndicator color="#bcdf21" />
+            <ActivityIndicator color="#10b981" />
           </View>
         ) : venues.length > 0 ? (
           venues.map((venue) => (

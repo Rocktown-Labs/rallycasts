@@ -193,12 +193,12 @@ function SignUp() {
             accessibilityRole="button"
             disabled={!canContinue}
             onPress={() => void handleSendOtp()}
-            className="items-center justify-center rounded-xl bg-[#005c23] py-3.5 active:opacity-80 disabled:opacity-40 dark:bg-[#bcdf21]"
+            className="items-center justify-center rounded-xl bg-[#005c23] py-3.5 active:opacity-80 disabled:opacity-40"
           >
             {pending === "otp-send" ? (
-              <ActivityIndicator color="#bcdf21" />
+              <ActivityIndicator color="#10b981" />
             ) : (
-              <Text className="text-sm font-bold text-white dark:text-black">
+              <Text className="text-sm font-bold text-white">
                 Create account with a code
               </Text>
             )}
@@ -237,12 +237,12 @@ function SignUp() {
             accessibilityRole="button"
             disabled={otp.trim().length !== 6 || pending !== null}
             onPress={() => void handleVerifyOtp()}
-            className="items-center justify-center rounded-xl bg-[#005c23] py-3.5 active:opacity-80 disabled:opacity-40 dark:bg-[#bcdf21]"
+            className="items-center justify-center rounded-xl bg-[#005c23] py-3.5 active:opacity-80 disabled:opacity-40"
           >
             {pending === "otp-verify" ? (
-              <ActivityIndicator color="#bcdf21" />
+              <ActivityIndicator color="#10b981" />
             ) : (
-              <Text className="text-sm font-bold text-white dark:text-black">
+              <Text className="text-sm font-bold text-white">
                 Verify & create account
               </Text>
             )}

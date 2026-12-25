@@ -82,14 +82,14 @@ export default function PlayersScreen() {
                   onPress={() => handleFilterSelect(filter)}
                   className={`rounded-full px-3.5 py-1.5 active:opacity-80 ${
                     isSelected
-                      ? "bg-[#005c23] dark:bg-[#bcdf21]"
+                      ? "bg-[#005c23]"
                       : "border border-border/60 bg-surface"
                   }`}
                 >
                   <Text
                     className={`text-xs font-semibold ${
                       isSelected
-                        ? "text-white dark:text-black"
+                        ? "text-white"
                         : "text-foreground"
                     }`}
                   >

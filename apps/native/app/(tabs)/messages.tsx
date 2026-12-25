@@ -65,7 +65,7 @@ function ConversationRow({
         />
       ) : (
         <View className="size-12 items-center justify-center rounded-full bg-[#005c23]/20">
-          <Text className="text-base font-bold text-[#005c23] dark:text-[#bcdf21]">
+          <Text className="text-base font-bold text-[#005c23] dark:text-emerald-400">
             {initial}
           </Text>
         </View>
@@ -86,7 +86,7 @@ function ConversationRow({
       </View>
 
       {unreadCount > 0 ? (
-        <View className="min-w-5 items-center justify-center rounded-full bg-[#bcdf21] px-1.5 py-0.5">
+        <View className="min-w-5 items-center justify-center rounded-full bg-[#005c23] px-1.5 py-0.5">
           <Text className="text-[10px] font-bold text-black">
             {unreadCount > 9 ? "9+" : unreadCount}
           </Text>
@@ -114,7 +114,7 @@ export default function MessagesScreen() {
 
       {isPending || (isSignedIn && isLoading) ? (
         <View className="flex-1 items-center justify-center">
-          <ActivityIndicator color="#bcdf21" />
+          <ActivityIndicator color="#10b981" />
         </View>
       ) : null}
 
@@ -136,9 +136,9 @@ export default function MessagesScreen() {
           <Pressable
             accessibilityRole="button"
             onPress={() => router.push("/you")}
-            className="mt-4 rounded-lg bg-[#005c23] px-4 py-2 active:opacity-80 dark:bg-[#bcdf21]"
+            className="mt-4 rounded-lg bg-[#005c23] px-4 py-2 active:opacity-80 "
           >
-            <Text className="text-xs font-bold text-white dark:text-black">
+            <Text className="text-xs font-bold text-white">
               Sign in
             </Text>
           </Pressable>

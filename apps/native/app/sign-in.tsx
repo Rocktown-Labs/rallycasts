@@ -61,7 +61,7 @@ export default function SignInScreen() {
               onPress={() => router.push("/sign-up")}
               className="active:opacity-70"
             >
-              <Text className="text-xs font-bold text-[#005c23] dark:text-[#bcdf21]">
+              <Text className="text-xs font-bold text-[#005c23] dark:text-emerald-400">
                 Create an account
               </Text>
             </Pressable>

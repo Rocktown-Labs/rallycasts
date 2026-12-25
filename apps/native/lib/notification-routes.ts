@@ -6,17 +6,23 @@ const exactNativeRoutes = new Set([
   "/u/organizer",
   "/u/organizer/leagues",
   "/u/organizer/leagues/new",
+  "/u/organizer/organizations",
+  "/u/organizer/payments",
+  "/u/organizer/tournaments",
+  "/u/organizer/tournaments/new",
   "/you",
 ]);
 
 const nativeDetailPatterns = [
   /^\/comments\/[^/]+$/u,
   /^\/events\/[^/]+$/u,
+  /^\/events\/[^/]+\/bracket$/u,
   /^\/leagues\/[^/]+$/u,
   /^\/live\/[^/]+$/u,
   /^\/messages\/[^/]+$/u,
   /^\/players\/[^/]+$/u,
   /^\/u\/organizer\/leagues\/[^/]+$/u,
+  /^\/u\/organizer\/tournaments\/[^/]+$/u,
   /^\/venues\/[^/]+$/u,
   /^\/videos\/[^/]+$/u,
 ];

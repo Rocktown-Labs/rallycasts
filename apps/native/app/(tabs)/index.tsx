@@ -232,9 +232,9 @@ export default function HomeScreen() {
         {/* Hero Section */}
         <View className={isPersonalized ? "hidden" : "p-4"}>
           <View className="overflow-hidden rounded-3xl bg-[#005c23] p-5 shadow-md">
-            <View className="flex-row items-center gap-1.5 self-start rounded-full bg-[#bcdf21]/20 px-2.5 py-1">
-              <Ionicons name="tennisball" size={12} color="#bcdf21" />
-              <Text className="text-[11px] font-bold text-[#bcdf21]">
+            <View className="flex-row items-center gap-1.5 self-start rounded-full bg-black/25 px-2.5 py-1">
+              <Ionicons name="tennisball" size={12} color="#ffffff" />
+              <Text className="text-[11px] font-bold text-white">
                 Pickleball around your courts
               </Text>
             </View>
@@ -251,10 +251,10 @@ export default function HomeScreen() {
             <View className="mt-4 flex-row flex-wrap gap-2.5">
               <Pressable
                 onPress={handleTrendingPress}
-                className="flex-row items-center gap-1.5 rounded-xl bg-[#bcdf21] px-4 py-2.5 active:opacity-90"
+                className="flex-row items-center gap-1.5 rounded-xl bg-white px-4 py-2.5 active:opacity-90"
               >
-                <Ionicons name="flame" size={16} color="#000000" />
-                <Text className="text-xs font-bold text-black">
+                <Ionicons name="flame" size={16} color="#005c23" />
+                <Text className="text-xs font-bold text-[#005c23]">
                   Trending Courts
                 </Text>
               </Pressable>
@@ -359,7 +359,7 @@ function SectionHeading({
           onPress={onAction}
           className="pt-1 active:opacity-70"
         >
-          <Text className="text-xs font-semibold text-[#005c23] dark:text-[#bcdf21]">
+          <Text className="text-xs font-semibold text-[#005c23] dark:text-emerald-400">
             {actionLabel}
           </Text>
         </Pressable>
@@ -430,7 +430,7 @@ function ParksSection({
     <View className="mt-6">
       <SectionHeading
         actionLabel="View All"
-        icon={<Ionicons name="location" size={18} color="#bcdf21" />}
+        icon={<Ionicons name="location" size={18} color="#10b981" />}
         onAction={onViewAll}
         subtitle="Courts with active heat, open play, and checked-in players."
         title="Parks Near You"
@@ -490,7 +490,7 @@ function TournamentsSection({
     <View className="mt-6">
       <SectionHeading
         actionLabel="View all"
-        icon={<Ionicons name="calendar" size={18} color="#bcdf21" />}
+        icon={<Ionicons name="calendar" size={18} color="#10b981" />}
         onAction={onViewAll}
         subtitle="Upcoming tournaments, brackets, and open play sessions."
         title="Tournaments & Court Activity"
@@ -539,7 +539,7 @@ function ParksListSection({ venues }: { venues: VenueData[] }) {
   return (
     <View className="mt-6">
       <SectionHeading
-        icon={<Ionicons name="location" size={18} color="#bcdf21" />}
+        icon={<Ionicons name="location" size={18} color="#10b981" />}
         subtitle="Courts with active heat, open play, and checked-in players."
         title="Parks Near You"
       />
@@ -564,7 +564,7 @@ function EventsListSection({
     <View className="mt-6">
       <SectionHeading
         actionLabel="View all"
-        icon={<Ionicons name="calendar" size={18} color="#bcdf21" />}
+        icon={<Ionicons name="calendar" size={18} color="#10b981" />}
         onAction={onViewAll}
         subtitle="Upcoming tournaments, brackets, and open play sessions."
         title="Tournaments & Court Activity"
@@ -583,7 +583,7 @@ function CommunitySection({ posts }: { posts: PostData[] }) {
   return (
     <View className="mt-6">
       <SectionHeading
-        icon={<Ionicons name="chatbubbles" size={18} color="#bcdf21" />}
+        icon={<Ionicons name="chatbubbles" size={18} color="#10b981" />}
         subtitle="Live updates from active pickleball parks"
         title="Court Chatter"
       />

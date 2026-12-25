@@ -46,13 +46,13 @@ export function HomeTabsBar({ activeTab, onSelectTab }: HomeTabsBarProps) {
               onPress={() => handleSelect(tab.id)}
               className={`rounded-lg px-3.5 py-1.5 active:opacity-80 ${
                 isActive
-                  ? "bg-[#005c23] dark:bg-[#bcdf21]"
+                  ? "bg-[#005c23]"
                   : "border border-border/60 bg-surface"
               }`}
             >
               <Text
                 className={`text-xs font-semibold ${
-                  isActive ? "text-white dark:text-black" : "text-foreground"
+                  isActive ? "text-white" : "text-foreground"
                 }`}
               >
                 {tab.label}

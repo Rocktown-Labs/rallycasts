@@ -86,15 +86,15 @@ function ReelItem({
           transition={200}
         />
       ) : (
-        <View className="absolute inset-0 items-center justify-center bg-gradient-to-b from-[#005c23] to-black">
-          <Ionicons name="flame" size={40} color="#bcdf21" />
+        <View className="absolute inset-0 items-center justify-center bg-black">
+          <Ionicons name="flame" size={40} color="#10b981" />
         </View>
       )}
 
       <ReelVideo active={active} muxPlaybackId={clip.muxPlaybackId} />
 
-      <View className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black via-black/60 to-transparent px-4 pb-20 pt-10">
-        <Text className="text-xs font-semibold text-[#bcdf21]">
+      <View className="absolute inset-x-0 bottom-0 bg-black/75 px-4 pb-20 pt-10">
+        <Text className="text-xs font-semibold text-emerald-400">
           {clip.owner?.name ?? "RallyCasts"}
         </Text>
         <Text className="mt-1 text-sm font-bold leading-tight text-white" numberOfLines={2}>

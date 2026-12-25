@@ -74,7 +74,7 @@ function NotificationRow({ item }: { item: NotificationRecord }) {
         <Ionicons
           name={iconForType(notification.type)}
           size={18}
-          color="#bcdf21"
+          color="#10b981"
         />
       </View>
 
@@ -84,7 +84,7 @@ function NotificationRow({ item }: { item: NotificationRecord }) {
             {notification.title}
           </Text>
           {notification.readAt ? null : (
-            <View className="mt-1 size-2 rounded-full bg-[#bcdf21]" />
+            <View className="mt-1 size-2 rounded-full bg-emerald-500" />
           )}
         </View>
 
@@ -139,7 +139,7 @@ export default function NotificationsScreen() {
 
       {isPending || (isSignedIn && isLoading) ? (
         <View className="flex-1 items-center justify-center">
-          <ActivityIndicator color="#bcdf21" />
+          <ActivityIndicator color="#10b981" />
         </View>
       ) : null}
 
@@ -162,9 +162,9 @@ export default function NotificationsScreen() {
           <Pressable
             accessibilityRole="button"
             onPress={() => router.push("/you")}
-            className="mt-4 rounded-lg bg-[#005c23] px-4 py-2 active:opacity-80 dark:bg-[#bcdf21]"
+            className="mt-4 rounded-lg bg-[#005c23] px-4 py-2 active:opacity-80 "
           >
-            <Text className="text-xs font-bold text-white dark:text-black">
+            <Text className="text-xs font-bold text-white">
               Sign in
             </Text>
           </Pressable>
@@ -190,7 +190,7 @@ export default function NotificationsScreen() {
               <Text
                 className={`text-xs font-semibold ${
                   unreadCount > 0
-                    ? "text-[#005c23] dark:text-[#bcdf21]"
+                    ? "text-[#005c23] dark:text-emerald-400"
                     : "text-muted"
                 }`}
               >

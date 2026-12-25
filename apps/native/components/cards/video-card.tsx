@@ -71,8 +71,8 @@ export function VideoCard({ video }: VideoCardProps) {
               transition={200}
             />
           ) : (
-            <View className="size-full items-center justify-center bg-gradient-to-br from-[#005c23]/30 to-[#bcdf21]/15">
-              <Ionicons name="videocam" size={32} color="#bcdf21" />
+            <View className="size-full items-center justify-center bg-surface-secondary">
+              <Ionicons name="videocam" size={32} color="#10b981" />
             </View>
           )}
 
@@ -103,7 +103,7 @@ export function VideoCard({ video }: VideoCardProps) {
             />
           ) : (
             <View className="size-9 items-center justify-center rounded-full bg-[#005c23]/20">
-              <Text className="text-xs font-bold text-[#005c23] dark:text-[#bcdf21]">
+              <Text className="text-xs font-bold text-[#005c23] dark:text-emerald-400">
                 {authorInitial}
               </Text>
             </View>

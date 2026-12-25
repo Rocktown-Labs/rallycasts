@@ -127,8 +127,8 @@ export default function VideoDetailScreen() {
                 contentFit="cover"
               />
             ) : (
-              <View className="size-full items-center justify-center bg-gradient-to-br from-[#005c23] to-black">
-                <Ionicons name="videocam" size={48} color="#bcdf21" />
+              <View className="size-full items-center justify-center bg-surface-secondary">
+                <Ionicons name="videocam" size={48} color="#10b981" />
               </View>
             )}
 
@@ -137,7 +137,7 @@ export default function VideoDetailScreen() {
                 <Ionicons
                   name="play"
                   size={30}
-                  color="#bcdf21"
+                  color="#10b981"
                   style={{ marginLeft: 3 }}
                 />
               </View>
@@ -217,7 +217,7 @@ export default function VideoDetailScreen() {
               />
             ) : (
               <View className="size-11 items-center justify-center rounded-full bg-[#005c23]">
-                <Text className="text-base font-bold text-[#bcdf21]">
+                <Text className="text-base font-bold text-emerald-400">
                   {authorInitial}
                 </Text>
               </View>
@@ -232,8 +232,8 @@ export default function VideoDetailScreen() {
               </Text>
             </View>
 
-            <View className="rounded-lg border border-[#bcdf21]/30 bg-[#bcdf21]/15 px-3 py-1.5">
-              <Text className="text-xs font-bold text-[#005c23] dark:text-[#bcdf21]">
+            <View className="rounded-lg border border-[#005c23]/30 bg-[#005c23]/15 px-3 py-1.5">
+              <Text className="text-xs font-bold text-[#005c23] dark:text-emerald-400">
                 View Profile
               </Text>
             </View>
