@@ -1,6 +1,14 @@
 import { Stack, useLocalSearchParams } from "expo-router";
 import React, { useMemo, useState } from "react";
-import { ActivityIndicator, Alert, ScrollView, Switch, Text, View } from "react-native";
+import {
+  ActivityIndicator,
+  Alert,
+  ScrollView,
+  Share,
+  Switch,
+  Text,
+  View,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import {
@@ -13,6 +21,7 @@ import {
   StatusLine,
 } from "@/components/leagues/ops-ui";
 import { useLeague } from "@/lib/hooks/use-leagues";
+import { fetchRosterCsv } from "@/lib/league-wave5-api";
 import {
   type AddRosterInput,
   type CreateDivisionInput,
@@ -283,6 +292,26 @@ export default function OrganizerRosterScreen() {
         </View>
 
         <StatusLine message={status?.message ?? null} tone={status?.tone} />
+        <View className="mb-4">
+          <GhostButton
+            label="Export roster (CSV)"
+            onPress={() =>
+              fetchRosterCsv(leagueId)
+                .then((csv) =>
+                  Share.share({
+                    message: csv,
+                    title: `${leagueData?.name ?? "League"} roster`,
+                  })
+                )
+                .catch((err: unknown) =>
+                  Alert.alert(
+                    "Could not export",
+                    err instanceof Error ? err.message : "Please try again."
+                  )
+                )
+            }
+          />
+        </View>
 
         <SectionCard title="Add to roster" subtitle={isSingles ? "Add one player by username." : "Add a single player or a pair."}>
           {isSingles ? null : (

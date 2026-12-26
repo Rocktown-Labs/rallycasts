@@ -26,6 +26,17 @@ import {
 } from "@/lib/hooks/use-league-operations";
 import { useJoinLeague, usePublicLeague } from "@/lib/hooks/use-leagues";
 import {
+  type Wave5MatchupFields,
+  type Wave5ViewerFields,
+  type Wave5WeekFields,
+  buildCheckoutReturnTo,
+  buildMatchDetailPath,
+  isStaffedLeague,
+  paymentStatusLabel,
+  showPayAndJoin,
+} from "@/lib/league-wave5";
+import { buildCalendarUrl } from "@/lib/league-wave5-api";
+import {
   buildLeagueShareUrl,
   formatEntryFee,
   formatLeagueRhythm,
@@ -49,6 +60,10 @@ export default function PublicLeagueDetailScreen() {
   const { data: session } = authClient.useSession();
   const { data, error, isLoading, refetch } = usePublicLeague(leagueId, inviteCode);
   const effectiveJoinCode = data?.joinCode ?? inviteCode ?? "";
+  const matchCode = effectiveJoinCode || null;
+  const viewerPaymentStatus =
+    (data?.viewer as Partial<Wave5ViewerFields> | undefined)?.paymentStatus ??
+    null;
   const joinLeague = useJoinLeague(leagueId, effectiveJoinCode);
   const leagueCheckout = useLeagueCheckout(leagueId);
   const leaveLeague = useLeaveLeague(leagueId);
@@ -163,12 +178,11 @@ export default function PublicLeagueDetailScreen() {
         onSuccess: async (res) => {
           if (res.checkoutRequired) {
             try {
-              const checkout = await leagueCheckout.mutateAsync(
-                `rallycaststv://leagues/${leagueId}`
-              );
+              const returnTo = buildCheckoutReturnTo(leagueId, matchCode);
+              const checkout = await leagueCheckout.mutateAsync(returnTo);
               await WebBrowser.openAuthSessionAsync(
                 checkout.checkoutUrl,
-                `rallycaststv://leagues/${leagueId}`
+                returnTo
               );
               await refetch();
             } catch (err) {
@@ -232,13 +246,19 @@ export default function PublicLeagueDetailScreen() {
     );
   };
 
+  const handleAddToCalendar = () => {
+    Linking.openURL(buildCalendarUrl(leagueId, matchCode)).catch(() =>
+      Alert.alert("Could not open calendar", "Please try again.")
+    );
+  };
+
   let joinLabel = "Sign in to Join";
   if (session?.user) {
-    joinLabel =
-      league.entryFeeCents > 0
-        ? `Pay ${formatEntryFee(league.entryFeeCents)} & Join`
-        : "Join Now";
+    joinLabel = showPayAndJoin(viewerPaymentStatus, league.entryFeeCents)
+      ? `Pay ${formatEntryFee(league.entryFeeCents)} & Join`
+      : "Join Now";
   }
+  const paidLabel = paymentStatusLabel(viewerPaymentStatus);
 
   return (
     <SafeAreaView edges={["bottom"]} className="flex-1 bg-background">
@@ -311,6 +331,24 @@ export default function PublicLeagueDetailScreen() {
               {league.locationLabel} · Open map
             </Text>
           </Pressable>
+          <Pressable
+            accessibilityRole="link"
+            onPress={handleAddToCalendar}
+            className="flex-row items-center gap-2"
+          >
+            <Ionicons name="download-outline" size={15} color="#10b981" />
+            <Text className="text-xs font-semibold text-emerald-400">
+              Add to calendar (.ics)
+            </Text>
+          </Pressable>
+          {isStaffedLeague(league.operationMode) ? (
+            <View className="flex-row items-center gap-2">
+              <Ionicons name="people-outline" size={15} color="#10b981" />
+              <Text className="text-xs font-semibold text-foreground">
+                Plays on Game Day
+              </Text>
+            </View>
+          ) : null}
         </View>
 
         {/* Stats strip */}
@@ -363,6 +401,11 @@ export default function PublicLeagueDetailScreen() {
               <Text className="text-sm font-bold text-foreground">
                 Join this {league.containerType}
               </Text>
+              {paidLabel ? (
+                <Text className="text-xs font-semibold text-emerald-400">
+                  {paidLabel} for your spot
+                </Text>
+              ) : null}
               {league.entryFeeCents > 0 ? (
                 <Text className="text-xs text-muted">
                   Entry fee: {formatEntryFee(league.entryFeeCents)}. Refundable
@@ -482,7 +525,9 @@ export default function PublicLeagueDetailScreen() {
             </Text>
             <View className="gap-3">
               {(autonomousMatchups.data?.weeks ?? []).map((wk) => {
-                const isSkipped = Boolean(skippedWeeks[wk.weekNumber]);
+                const isSkipped =
+                  Boolean(skippedWeeks[wk.weekNumber]) ||
+                  (wk as Partial<Wave5WeekFields>).viewerSkipped === true;
                 return (
                   <View
                     key={`week-${wk.weekNumber}`}
@@ -531,7 +576,12 @@ export default function PublicLeagueDetailScreen() {
                           key={m.id}
                           onPress={() =>
                             router.push(
-                              `/leagues/${leagueId}/matches/${m.id}` as never
+                              buildMatchDetailPath(
+                                leagueId,
+                                m.id,
+                                (m as Partial<Wave5MatchupFields>).joinCode ??
+                                  matchCode
+                              ) as never
                             )
                           }
                           className="mt-1.5 flex-row items-center justify-between rounded-lg border border-border/40 bg-surface px-2.5 py-2"

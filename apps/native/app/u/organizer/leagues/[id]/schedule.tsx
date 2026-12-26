@@ -1,6 +1,13 @@
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import React, { useMemo, useState } from "react";
-import { ActivityIndicator, Alert, ScrollView, Text, View } from "react-native";
+import {
+  ActivityIndicator,
+  Alert,
+  Linking,
+  ScrollView,
+  Text,
+  View,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import {
@@ -13,6 +20,7 @@ import {
   StatusLine,
 } from "@/components/leagues/ops-ui";
 import { useLeague } from "@/lib/hooks/use-leagues";
+import { buildCalendarUrl } from "@/lib/league-wave5-api";
 import {
   type CreateSessionInput,
   type GenerateSessionsInput,
@@ -164,6 +172,18 @@ export default function OrganizerScheduleScreen() {
       <Stack.Screen options={{ title: "Schedule" }} />
       <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }} showsVerticalScrollIndicator={false}>
         <StatusLine message={status?.message ?? null} tone={status?.tone} />
+        <View className="mb-4">
+          <GhostButton
+            label="Open calendar file (.ics)"
+            onPress={() =>
+              Linking.openURL(
+                buildCalendarUrl(leagueId, league.data?.league.joinCode)
+              ).catch(() =>
+                Alert.alert("Could not open calendar", "Please try again.")
+              )
+            }
+          />
+        </View>
 
         <SectionCard title="Generate sessions" subtitle={`Builds a weekly series in league time (${zone}).`}>
           <Text className="mb-1 text-xs font-semibold text-muted">Weekday</Text>

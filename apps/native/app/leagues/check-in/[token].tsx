@@ -22,6 +22,10 @@ import {
 } from "@/lib/hooks/use-league-operations";
 import { usePublicLeague } from "@/lib/hooks/use-leagues";
 import {
+  type Wave5CheckInLeagueFields,
+  type Wave5MatchupFields,
+} from "@/lib/league-wave5";
+import {
   formatSessionWhen,
   leagueOpsErrorMessage,
   sideDisplay,
@@ -105,9 +109,19 @@ export default function PlayerCheckInScreen() {
   }
 
   const when = formatSessionWhen(session.scheduledAt, timeZone);
-  const leagueMatchups = (myMatchups.data?.matchups ?? []).filter(
-    (m) => m.leagueId === leagueId && m.weekNumber === session.sessionNumber
-  );
+  // Match by session id so two sessions in the same week never mix games.
+  // Payloads from before the API PR have no sessionId, so keep the week match
+  // for those rows only.
+  const leagueMatchups = (myMatchups.data?.matchups ?? []).filter((m) => {
+    if (m.leagueId !== leagueId) {
+      return false;
+    }
+    const sessionId = (m as Partial<Wave5MatchupFields>).sessionId;
+    return sessionId
+      ? sessionId === session.id
+      : m.weekNumber === session.sessionNumber;
+  });
+  const checkInScoring = (data?.league ?? {}) as Partial<Wave5CheckInLeagueFields>;
   const standings = publicLeague.data?.standings ?? [];
   const top5 = standings.slice(0, 5);
   const viewerStanding = standings.find(
@@ -215,14 +229,22 @@ export default function PlayerCheckInScreen() {
                             setScoreError(null);
                             setScoreSaved(null);
                             setScoringTarget({
-                              bestOf: publicLeague.data?.league.bestOf ?? 1,
+                              bestOf:
+                                checkInScoring.bestOf ??
+                                publicLeague.data?.league.bestOf ??
+                                1,
                               games: match.games,
                               id: match.id,
                               pointTarget:
-                                publicLeague.data?.league.pointTarget ?? 11,
+                                checkInScoring.pointTarget ??
+                                publicLeague.data?.league.pointTarget ??
+                                11,
                               sideALabel,
                               sideBLabel,
-                              winBy: publicLeague.data?.league.winBy ?? 2,
+                              winBy:
+                                checkInScoring.winBy ??
+                                publicLeague.data?.league.winBy ??
+                                2,
                             });
                           }}
                         />

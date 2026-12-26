@@ -13,6 +13,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { AnnouncementsCard } from "@/components/leagues/announcements-card";
 import {
   useCancelLeague,
   useLeague,
@@ -232,6 +233,8 @@ export default function OrganizerLeagueDetailScreen() {
             </Pressable>
           ))}
         </View>
+
+        <AnnouncementsCard leagueId={leagueId} />
 
         {/* Quick actions */}
         <View className="my-4 flex-row gap-2.5">
