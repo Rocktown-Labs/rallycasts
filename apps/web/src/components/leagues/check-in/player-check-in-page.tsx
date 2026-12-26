@@ -2,19 +2,21 @@ import { Button } from "@rallycaststv/ui/components/button";
 import { Link } from "@tanstack/react-router";
 import { CheckCircle2, Clock, QrCode, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
-import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef } from "react";
 
 import type { PlayerCheckInDetail } from "@/lib/hooks/use-league-operations";
 import {
   usePlayerCheckIn,
   useSubmitPlayerCheckIn,
 } from "@/lib/hooks/use-league-operations";
-import { LeagueApiError } from "@/lib/hooks/use-leagues";
+import { LeagueApiError, usePublicLeague } from "@/lib/hooks/use-leagues";
 import {
   formatSessionWhen,
   isLeagueApiCode,
   leagueOpsErrorMessage,
 } from "@/lib/league-ops";
+
+import { MiniStandings, YourMatchCard } from "../game-day/your-match-card";
 
 export const INVALID_LINK_COPY =
   "This check-in link is invalid or has expired. Ask your organizer for the current QR code.";
@@ -22,21 +24,6 @@ export const NOT_ON_ROSTER_COPY =
   "Your account isn't on this league's roster yet — talk to the organizer or use the join link.";
 
 const OPEN_STATUSES = new Set(["active", "check_in", "scheduled"]);
-
-const subscribeToZone = () => () => {
-  // The device zone doesn't change during a page's life.
-};
-
-/**
- * The player is standing at the venue, so their device zone is right. SSR
- * and hydration use UTC, then the client switches, so markup never mismatches.
- */
-const useViewerTimeZone = () =>
-  useSyncExternalStore(
-    subscribeToZone,
-    () => Intl.DateTimeFormat().resolvedOptions().timeZone,
-    () => "UTC"
-  );
 
 const Frame = ({
   children,
@@ -58,8 +45,19 @@ const Frame = ({
 
 const iconClass = "size-10";
 
+const PlayerMiniStandings = ({ leagueId }: { leagueId: string }) => {
+  const league = usePublicLeague(leagueId);
+  return (
+    <MiniStandings
+      isLadder={league.data?.league.containerType === "ladder"}
+      leagueId={leagueId}
+    />
+  );
+};
+
+/** Session times always read in the league's zone, wherever the phone is. */
 const SessionLine = ({ detail }: { detail: PlayerCheckInDetail }) => {
-  const timeZone = useViewerTimeZone();
+  const { timeZone } = detail.league;
   return (
     <p className="text-muted-foreground text-sm">
       <span className="text-foreground font-semibold">
@@ -107,6 +105,15 @@ const CheckedIn = ({
       <p className="text-muted-foreground text-sm">
         {detail.session.checkedInCount} checked in so far.
       </p>
+      {detail.session.status === "active" ? (
+        <>
+          <YourMatchCard
+            leagueId={detail.league.id}
+            sessionId={detail.session.id}
+          />
+          <PlayerMiniStandings leagueId={detail.league.id} />
+        </>
+      ) : null}
     </Frame>
   );
 };
@@ -209,7 +216,7 @@ export const PlayerCheckInPage = ({
   const { data } = detail;
   const checkInNow = useCallback(() => mutate(source), [mutate, source]);
   useAutoCheckIn(token, data, checkInNow);
-  const timeZone = useViewerTimeZone();
+  const timeZone = data?.league.timeZone;
 
   if (detail.isPending) {
     return (
