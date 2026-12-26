@@ -98,6 +98,12 @@ function StackLayout() {
         }}
       />
       <Stack.Screen
+        name="u/matches"
+        options={{
+          title: "My Matches",
+        }}
+      />
+      <Stack.Screen
         name="u/organizer"
         options={{
           title: "Organizer Dashboard",
@@ -119,6 +125,24 @@ function StackLayout() {
         name="u/organizer/leagues/[id]"
         options={{
           title: "Manage League",
+        }}
+      />
+      <Stack.Screen
+        name="u/organizer/leagues/[id]/matchups"
+        options={{
+          title: "Game Day Matchups",
+        }}
+      />
+      <Stack.Screen
+        name="u/organizer/leagues/[id]/standings"
+        options={{
+          title: "Standings",
+        }}
+      />
+      <Stack.Screen
+        name="u/organizer/leagues/[id]/playoffs"
+        options={{
+          title: "1-Click Playoffs",
         }}
       />
       <Stack.Screen
@@ -152,9 +176,21 @@ function StackLayout() {
         }}
       />
       <Stack.Screen
+        name="leagues/index"
+        options={{
+          title: "Leagues & Ladders",
+        }}
+      />
+      <Stack.Screen
         name="leagues/[id]"
         options={{
           title: "League Details",
+        }}
+      />
+      <Stack.Screen
+        name="leagues/[id]/matches/[matchupId]"
+        options={{
+          title: "Match Details",
         }}
       />
       <Stack.Screen

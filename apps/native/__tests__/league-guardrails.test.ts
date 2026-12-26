@@ -10,14 +10,24 @@ import {
   leagueCapacityCopy,
   leagueStatusLabel,
 } from "../lib/league-labels";
+import {
+  formatDueCountdown,
+  formatStepDelta,
+  validateGameScore,
+  validateMatchGames,
+} from "../lib/league-ops";
 import { isNativeNotificationHref } from "../lib/notification-routes";
 
 const NATIVE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 const GUARDED_FILES = [
   "app/(tabs)/events.tsx",
+  "app/leagues/index.tsx",
   "app/leagues/[id].tsx",
+  "app/leagues/[id]/matches/[matchupId].tsx",
   "app/leagues/check-in/[token].tsx",
+  "app/u/matches.tsx",
+  "app/u/me.tsx",
   "app/u/organizer.tsx",
   "app/u/organizer/leagues/index.tsx",
   "app/u/organizer/leagues/new.tsx",
@@ -25,10 +35,15 @@ const GUARDED_FILES = [
   "app/u/organizer/leagues/[id]/roster.tsx",
   "app/u/organizer/leagues/[id]/schedule.tsx",
   "app/u/organizer/leagues/[id]/check-in.tsx",
+  "app/u/organizer/leagues/[id]/matchups.tsx",
+  "app/u/organizer/leagues/[id]/standings.tsx",
+  "app/u/organizer/leagues/[id]/playoffs.tsx",
   "components/leagues/check-in-qr-card.tsx",
   "components/leagues/league-card.tsx",
   "components/leagues/league-wizard.tsx",
   "components/leagues/ops-ui.tsx",
+  "components/leagues/score-entry-sheet.tsx",
+  "components/leagues/step-delta.tsx",
   "lib/hooks/use-league-operations.ts",
   "lib/league-labels.ts",
   "lib/league-ops.ts",
@@ -90,16 +105,71 @@ describe("leagueCapacityCopy & labels", () => {
 });
 
 describe("isNativeNotificationHref", () => {
-  it("routes league and organizer league links natively", () => {
+  it("routes league, park match, and organizer league links natively", () => {
+    expect(isNativeNotificationHref("/leagues")).toBe(true);
     expect(isNativeNotificationHref("/leagues/lg-123")).toBe(true);
     expect(isNativeNotificationHref("/leagues/lg-123?code=ABC123")).toBe(true);
+    expect(isNativeNotificationHref("/leagues/lg-123/matches/m-1")).toBe(true);
     expect(isNativeNotificationHref("/leagues/check-in/tok-99")).toBe(true);
+    expect(isNativeNotificationHref("/u/matches")).toBe(true);
     expect(isNativeNotificationHref("/u/organizer/leagues")).toBe(true);
     expect(isNativeNotificationHref("/u/organizer/leagues/new")).toBe(true);
     expect(isNativeNotificationHref("/u/organizer/leagues/lg-123")).toBe(true);
     expect(isNativeNotificationHref("/u/organizer/leagues/lg-123/roster")).toBe(true);
     expect(isNativeNotificationHref("/u/organizer/leagues/lg-123/schedule")).toBe(true);
     expect(isNativeNotificationHref("/u/organizer/leagues/lg-123/check-in")).toBe(true);
+    expect(isNativeNotificationHref("/u/organizer/leagues/lg-123/matchups")).toBe(true);
+    expect(isNativeNotificationHref("/u/organizer/leagues/lg-123/standings")).toBe(true);
+    expect(isNativeNotificationHref("/u/organizer/leagues/lg-123/playoffs")).toBe(true);
     expect(isNativeNotificationHref("/unknown/web-only-path")).toBe(false);
+  });
+});
+
+describe("Wave 4 league ops helpers", () => {
+  it("formats ladder step deltas accurately", () => {
+    expect(formatStepDelta({ ladderStep: 2, previousStep: 4, stepDelta: 2 })).toEqual({
+      direction: "up",
+      text: "Step 4 → Step 2 (+2)",
+    });
+    expect(formatStepDelta({ ladderStep: 1, previousStep: null, stepDelta: null })).toEqual({
+      direction: "top",
+      text: "Step 1 · Top",
+    });
+    expect(formatStepDelta({ ladderStep: 5, previousStep: 5, stepDelta: 0 })).toEqual({
+      direction: "held",
+      text: "Step 5 (held)",
+    });
+  });
+
+  it("validates deuce and best-of match scores", () => {
+    expect(validateGameScore(11, 9, { pointTarget: 11, winBy: 2 }).valid).toBe(true);
+    expect(validateGameScore(11, 10, { pointTarget: 11, winBy: 2 }).valid).toBe(false);
+    expect(validateGameScore(12, 10, { pointTarget: 11, winBy: 2 }).valid).toBe(true);
+    expect(
+      validateMatchGames(
+        [
+          { a: 11, b: 8 },
+          { a: 11, b: 7 },
+        ],
+        { bestOf: 3, pointTarget: 11, winBy: 2 }
+      ).valid
+    ).toBe(true);
+    expect(
+      validateMatchGames(
+        [
+          { a: 11, b: 8 },
+          { a: 11, b: 7 },
+          { a: 11, b: 5 },
+        ],
+        { bestOf: 3, pointTarget: 11, winBy: 2 }
+      ).valid
+    ).toBe(false);
+  });
+
+  it("formats due countdown labels", () => {
+    const now = Date.UTC(2026, 0, 1, 12, 0, 0);
+    expect(formatDueCountdown(new Date(now - 60_000).toISOString(), now)).toBe("Overdue");
+    expect(formatDueCountdown(new Date(now + 4 * 3_600_000).toISOString(), now)).toBe("Due in 4h");
+    expect(formatDueCountdown(new Date(now + 3 * 86_400_000).toISOString(), now)).toBe("Due in 3d");
   });
 });

@@ -88,6 +88,17 @@ export default function PlayerDashboardScreen() {
 
         <View className="mb-6 flex-row flex-wrap gap-2.5">
           <Pressable
+            onPress={() => quickActionPress("/u/matches")}
+            className="flex-1 min-w-[140px] flex-row items-center gap-2.5 rounded-2xl border border-[#005c23]/40 bg-[#005c23]/15 p-3.5 active:opacity-80"
+          >
+            <Ionicons name="tennisball-outline" size={20} color="#10b981" />
+            <View>
+              <Text className="text-xs font-bold text-foreground">My Matches</Text>
+              <Text className="text-[10px] text-muted">League schedule & scores</Text>
+            </View>
+          </Pressable>
+
+          <Pressable
             onPress={() => quickActionPress("/casters")}
             className="flex-1 min-w-[140px] flex-row items-center gap-2.5 rounded-2xl border border-[#005c23]/40 bg-[#005c23]/15 p-3.5 active:opacity-80"
           >

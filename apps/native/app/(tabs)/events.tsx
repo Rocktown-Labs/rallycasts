@@ -1,5 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
+import { useRouter } from "expo-router";
 import React, { useState } from "react";
 import { Platform, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -13,6 +14,7 @@ import { useTabContentInset } from "@/lib/tab-bar-inset";
 const CATEGORY_FILTERS = ["All Events", "Tournaments", "Open Play", "Major"];
 
 export default function EventsScreen() {
+  const router = useRouter();
   const tabContentInset = useTabContentInset();
   const [activeCategory, setActiveCategory] = useState("All Events");
   const { data: eventsData } = useEvents();
@@ -103,9 +105,11 @@ export default function EventsScreen() {
               <Text className="text-sm font-bold text-foreground">
                 Leagues & Ladders
               </Text>
-              <Text className="text-xs text-muted">
-                {publicLeagues.length} available
-              </Text>
+              <Pressable onPress={() => router.push("/leagues")}>
+                <Text className="text-xs font-semibold text-emerald-400">
+                  See all ({publicLeagues.length})
+                </Text>
+              </Pressable>
             </View>
 
             {publicLeagues.slice(0, 6).map((leagueItem) => (

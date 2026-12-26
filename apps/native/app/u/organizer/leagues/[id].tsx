@@ -206,13 +206,16 @@ export default function OrganizerLeagueDetailScreen() {
           {organization?.name ?? "Club"} {rhythm ? `· ${rhythm}` : ""}
         </Text>
 
-        {/* Game-day tools: roster, schedule and check-in desk */}
-        <View className="mt-4 flex-row gap-2">
+        {/* Game-day tools: roster, schedule, check-in, matchups, standings, playoffs */}
+        <View className="mt-4 flex-row flex-wrap gap-2">
           {(
             [
               ["Roster", "roster"],
               ["Schedule", "schedule"],
               ["Check-in", "check-in"],
+              ["Matchups", "matchups"],
+              ["Standings", "standings"],
+              ["Playoffs", "playoffs"],
             ] as const
           ).map(([label, segment]) => (
             <Pressable
@@ -223,7 +226,7 @@ export default function OrganizerLeagueDetailScreen() {
                   `/u/organizer/leagues/${league.id}/${segment}` as never
                 )
               }
-              className="flex-1 items-center rounded-xl border border-border bg-surface py-3"
+              className="min-w-[30%] flex-1 items-center rounded-xl border border-border bg-surface py-3"
             >
               <Text className="text-xs font-bold text-foreground">{label}</Text>
             </Pressable>

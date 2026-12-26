@@ -43,6 +43,11 @@ export function LeagueCard({ href, league }: LeagueCardProps) {
     >
       <View className="flex-row items-center justify-between gap-2">
         <View className="flex-row flex-wrap items-center gap-1.5">
+          {league.organization?.isOfficial ? (
+            <View className="rounded-md bg-[#005c23] px-2 py-0.5">
+              <Text className="text-[10px] font-bold text-white">Official</Text>
+            </View>
+          ) : null}
           <View className="rounded-md bg-[#005c23] px-2 py-0.5">
             <Text className="text-[10px] font-bold text-white">
               {formatLabel}

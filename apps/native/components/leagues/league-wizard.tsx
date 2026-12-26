@@ -76,6 +76,19 @@ export function LeagueWizard() {
   const [seasonWeeksText, setSeasonWeeksText] = useState("8");
   const [entryFeeDollars, setEntryFeeDollars] = useState("0");
   const [visibility, setVisibility] = useState<LeagueVisibility>("public");
+  const [operationMode, setOperationMode] = useState<"autonomous" | "staffed">(
+    "staffed"
+  );
+  const [matchWindowDaysText, setMatchWindowDaysText] = useState("7");
+  const [timeZone, setTimeZone] = useState(() => {
+    try {
+      return (
+        Intl.DateTimeFormat().resolvedOptions().timeZone || "America/Chicago"
+      );
+    } catch {
+      return "America/Chicago";
+    }
+  });
   const [courtsText, setCourtsText] = useState("Court 1, Court 2, Court 3");
   const [description, setDescription] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -163,6 +176,25 @@ export function LeagueWizard() {
     const parsedFeeCents = Math.round(
       Number.parseFloat(entryFeeDollars || "0") * 100
     );
+    const parsedWindowDays = Number.parseInt(matchWindowDaysText, 10);
+    if (
+      operationMode === "autonomous" &&
+      (Number.isNaN(parsedWindowDays) ||
+        parsedWindowDays < 3 ||
+        parsedWindowDays > 14)
+    ) {
+      setErrorMessage("Match window must be between 3 and 14 days.");
+      return;
+    }
+    const trimmedTimeZone = timeZone.trim();
+    if (trimmedTimeZone) {
+      try {
+        new Intl.DateTimeFormat("en-US", { timeZone: trimmedTimeZone });
+      } catch {
+        setErrorMessage("Enter a valid IANA time zone, e.g. America/Chicago.");
+        return;
+      }
+    }
     const courtLabels = courtsText
       .split(",")
       .map((item) => item.trim())
@@ -176,8 +208,12 @@ export function LeagueWizard() {
         ...(description.trim() ? { description: description.trim() } : {}),
         entryFeeCents: parsedFeeCents,
         locationLabel: locationLabel.trim(),
+        ...(operationMode === "autonomous"
+          ? { matchWindowDays: parsedWindowDays }
+          : {}),
         maxUnits: parsedCap,
         name: name.trim(),
+        operationMode,
         organizationId,
         ...(containerType === "league" &&
         !Number.isNaN(parsedWeeks) &&
@@ -186,6 +222,7 @@ export function LeagueWizard() {
           : {}),
         sessionFormat,
         startTime: startTime.trim(),
+        ...(trimmedTimeZone ? { timeZone: trimmedTimeZone } : {}),
         visibility,
       },
       {
@@ -569,6 +606,73 @@ export function LeagueWizard() {
         <View className="gap-4">
           <View className="rounded-2xl border border-border bg-surface p-4 gap-3">
             <Text className="text-xs font-bold uppercase tracking-wider text-muted">
+              Mode & schedule window
+            </Text>
+            <Pressable
+              accessibilityRole="switch"
+              accessibilityState={{ checked: operationMode === "autonomous" }}
+              onPress={() =>
+                setOperationMode((prev) =>
+                  prev === "autonomous" ? "staffed" : "autonomous"
+                )
+              }
+              className={`rounded-xl border p-3 ${
+                operationMode === "autonomous"
+                  ? "border-[#005c23] bg-[#005c23]/15"
+                  : "border-border bg-background"
+              }`}
+            >
+              <View className="flex-row items-center justify-between">
+                <Text className="text-sm font-bold text-foreground">
+                  Hands-off (autonomous)
+                </Text>
+                <Text
+                  className={`text-xs font-bold ${
+                    operationMode === "autonomous"
+                      ? "text-emerald-400"
+                      : "text-muted"
+                  }`}
+                >
+                  {operationMode === "autonomous" ? "On" : "Off"}
+                </Text>
+              </View>
+              <Text className="mt-0.5 text-xs text-muted">
+                Starts automatically once full; weekly windows then auto-open
+                with player scheduling, scoring, and reminders.
+              </Text>
+            </Pressable>
+
+            <View>
+              <Text className="mb-1.5 text-xs font-bold text-foreground">
+                Time zone (IANA)
+              </Text>
+              <TextInput
+                value={timeZone}
+                onChangeText={setTimeZone}
+                autoCapitalize="none"
+                placeholder="America/Chicago"
+                placeholderTextColor="#71717a"
+                className="rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm text-foreground"
+              />
+            </View>
+
+            {operationMode === "autonomous" ? (
+              <View>
+                <Text className="mb-1.5 text-xs font-bold text-foreground">
+                  Match window (3–14 days)
+                </Text>
+                <TextInput
+                  value={matchWindowDaysText}
+                  onChangeText={setMatchWindowDaysText}
+                  keyboardType="number-pad"
+                  placeholder="7"
+                  placeholderTextColor="#71717a"
+                  className="rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm text-foreground"
+                />
+              </View>
+            ) : null}
+
+            <Text className="mt-1 text-xs font-bold uppercase tracking-wider text-muted">
               Visibility
             </Text>
             <View className="gap-2">

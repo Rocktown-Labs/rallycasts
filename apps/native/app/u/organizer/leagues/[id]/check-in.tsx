@@ -1,4 +1,4 @@
-import { Stack, useLocalSearchParams } from "expo-router";
+import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import React, { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Alert, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -18,6 +18,7 @@ import {
   type DeskParticipant,
   useCheckInTokenForSession,
   useEndSession,
+  useGenerateMatchups,
   useIssueCheckInToken,
   useLeagueCheckIns,
   useLeagueSessions,
@@ -55,6 +56,7 @@ export default function OrganizerCheckInDeskScreen() {
     sessionId?: string;
   }>();
   const leagueId = id ?? "";
+  const router = useRouter();
 
   const league = useLeague(leagueId);
   const sessions = useLeagueSessions(leagueId);
@@ -86,6 +88,7 @@ export default function OrganizerCheckInDeskScreen() {
   const withdraw = useWithdrawCheckIn(leagueId);
   const startSession = useStartSession(leagueId);
   const endSession = useEndSession(leagueId);
+  const generateRound1 = useGenerateMatchups(leagueId);
 
   const tokenActive = Boolean(session?.checkInTokenActive);
   const token = useCheckInTokenForSession(leagueId, sessionId, tokenActive);
@@ -94,6 +97,13 @@ export default function OrganizerCheckInDeskScreen() {
 
   const fail = (err: unknown) => setStatus({ message: leagueOpsErrorMessage(err), tone: "error" });
   const ok = (message: string) => setStatus({ message, tone: "info" });
+  const goToMatchups = () => {
+    if (sessionId) {
+      router.push(
+        `/u/organizer/leagues/${leagueId}/matchups?sessionId=${sessionId}` as never
+      );
+    }
+  };
 
   const runEnd = (force: boolean) => {
     if (!sessionId) {
@@ -213,6 +223,36 @@ export default function OrganizerCheckInDeskScreen() {
                 ) : null}
               </View>
               {live ? null : <Text className="mt-2 text-xs text-muted">Check-in is open once the session is in check-in or in progress.</Text>}
+              {session?.status === "active" && sessionId ? (
+                <View className="mt-2 flex-row gap-2">
+                  {session.currentRound === 0 && session.roundCount === 0 ? (
+                    <View className="flex-1">
+                      <PrimaryButton
+                        label="Generate Round 1"
+                        loading={generateRound1.isPending}
+                        onPress={() =>
+                          generateRound1.mutate(
+                            { roundNumber: 1, sessionId },
+                            {
+                              onError: fail,
+                              onSuccess: () => {
+                                ok("Round 1 generated.");
+                                goToMatchups();
+                              },
+                            }
+                          )
+                        }
+                      />
+                    </View>
+                  ) : null}
+                  <View className="flex-1">
+                    <GhostButton
+                      label="Go to Matchups"
+                      onPress={goToMatchups}
+                    />
+                  </View>
+                </View>
+              ) : null}
             </SectionCard>
 
             {closed ? (
