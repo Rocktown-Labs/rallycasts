@@ -2,8 +2,6 @@ import type { createDb } from "@rallycaststv/db";
 import { notification } from "@rallycaststv/db/schema/domain";
 import {
   league,
-  leagueCheckIn,
-  leagueDivision,
   leagueLadderStepHistory,
   leaguePayment,
   leagueRosterMember,
@@ -25,34 +23,29 @@ import { createId } from "../ids";
 import { selectEligibleParticipants } from "./check-in";
 import {
   LADDER_HISTORY_INSERT_CHUNK,
-  LEAGUE_STANDING_INSERT_CHUNK,
   SESSION_MATCHUP_INSERT_CHUNK,
   SESSION_MATCHUP_PLAYER_INSERT_CHUNK,
 } from "./chunks";
 import { generateRound } from "./generators";
 import {
-  LADDER_DEFAULT_SORT,
-  LEAGUE_DEFAULT_SORT,
-  legacyFormatToModern,
-  minimumEntrants,
-  PRESETS,
-} from "./presets";
+  applyLadderMovesToStandings,
+  asBatch,
+  buildLadderHistoryRows,
+  buildStandingsStatements,
+  chunkedInsertStatements,
+  computeSessionLadderMoves,
+  loadStandingsSource,
+  resolveLeagueSessionFormat,
+} from "./persist-standings";
+import { minimumEntrants, PRESETS } from "./presets";
 import { groupRosterByTeam, resolveTeamSide } from "./roster";
-import { computeLadderMoves, computeSeasonStandings } from "./standings";
-import type {
-  ComputedStanding,
-  LadderSessionMatchup,
-  StandingsMatchup,
-  StandingsSource,
-  StandingsSubject,
-} from "./standings";
+import { computeSeasonStandings } from "./standings";
 import {
   getZonedDateTimeParts,
   resolveTimeZone,
   zonedWallClockToUtcMs,
 } from "./time-zone";
 import type {
-  CheckInStatus,
   GeneratedMatchup,
   MatchupStatus,
   MatchupType,
@@ -61,7 +54,6 @@ import type {
   SessionFormat,
   SessionPlanState,
   SessionStatus,
-  StandingSortKey,
 } from "./types";
 
 type Db = ReturnType<typeof createDb>;
@@ -506,40 +498,6 @@ export const computeNextLeagueAlarmAt = (
   return earliest;
 };
 
-const resolveSessionFormatLocal = (record: {
-  format: string;
-  sessionFormat: SessionFormat | null;
-}): SessionFormat =>
-  record.sessionFormat ?? legacyFormatToModern(record.format).sessionFormat;
-
-const SORT_KEYS: StandingSortKey[] = [
-  "win_pct",
-  "avg_point_diff",
-  "sessions_played",
-  "points_for",
-  "ladder_step",
-  "last_played_at",
-  "name",
-];
-
-const parseStandingsSortLocal = (
-  raw: string | null,
-  containerType: "ladder" | "league"
-): StandingSortKey[] => {
-  const fallback =
-    containerType === "ladder" ? LADDER_DEFAULT_SORT : LEAGUE_DEFAULT_SORT;
-  if (!raw) {
-    return [...fallback];
-  }
-  const parsed = raw
-    .split(",")
-    .map((value) => value.trim())
-    .filter((value): value is StandingSortKey =>
-      (SORT_KEYS as string[]).includes(value)
-    );
-  return parsed.length > 0 ? parsed : [...fallback];
-};
-
 /** Loads the complete state snapshot used by the pure planner and alarm. */
 export const loadAutonomousLeagueState = async (
   db: Db,
@@ -651,7 +609,7 @@ export const loadAutonomousLeagueState = async (
     roundsPerNight: record.roundsPerNight,
     seasonStartAt: toMillis(record.seasonStartAt),
     seasonWeeks: record.seasonWeeks,
-    sessionFormat: resolveSessionFormatLocal(record),
+    sessionFormat: resolveLeagueSessionFormat(record),
     sessions,
     startTime: record.startTime ?? null,
     startTrigger: record.startTrigger,
@@ -1529,363 +1487,6 @@ export const expireLeagueCheckoutHoldsForLeague = async (
   return stalePayments.length;
 };
 
-const parsePlanState = (raw: string | null): SessionPlanState | null => {
-  if (!raw) {
-    return null;
-  }
-  try {
-    return JSON.parse(raw) as SessionPlanState;
-  } catch {
-    return null;
-  }
-};
-
-interface MatchupPlayerGroup {
-  side: "a" | "b";
-  slot: number;
-  userId: string;
-}
-
-const groupMatchupPlayers = (
-  rows: {
-    matchupId: string;
-    side: "a" | "b";
-    slot: number;
-    userId: string;
-  }[]
-): Map<string, MatchupPlayerGroup[]> => {
-  const grouped = new Map<string, MatchupPlayerGroup[]>();
-  for (const player of rows) {
-    const list = grouped.get(player.matchupId) ?? [];
-    list.push({
-      side: player.side,
-      slot: player.slot,
-      userId: player.userId,
-    });
-    grouped.set(player.matchupId, list);
-  }
-  return grouped;
-};
-
-const loadPlayersForMatchupIds = async (
-  db: Db,
-  matchupIds: string[]
-): Promise<Map<string, MatchupPlayerGroup[]>> => {
-  if (matchupIds.length === 0) {
-    return new Map();
-  }
-  const chunks = await Promise.all(
-    chunkRows(matchupIds, REMINDER_UPDATE_CHUNK).map((ids) =>
-      db
-        .select({
-          matchupId: leagueSessionMatchupPlayer.matchupId,
-          side: leagueSessionMatchupPlayer.side,
-          slot: leagueSessionMatchupPlayer.slot,
-          userId: leagueSessionMatchupPlayer.userId,
-        })
-        .from(leagueSessionMatchupPlayer)
-        .where(inArray(leagueSessionMatchupPlayer.matchupId, ids))
-    )
-  );
-  return groupMatchupPlayers(chunks.flat());
-};
-
-const loadStandingsSource = async (
-  db: Db,
-  leagueId: string
-): Promise<{
-  computed: ComputedStanding[];
-  matchupRows: (typeof leagueSessionMatchup.$inferSelect)[];
-  playersByMatchup: Map<string, MatchupPlayerGroup[]>;
-}> => {
-  const [record] = await db
-    .select()
-    .from(league)
-    .where(eq(league.id, leagueId))
-    .limit(1);
-  if (!record) {
-    throw new Error(`League not found: ${leagueId}`);
-  }
-
-  const [
-    divisionRows,
-    sessionRows,
-    matchupRows,
-    rosterRows,
-    teamRows,
-    checkInRows,
-    existingStandingRows,
-  ] = await Promise.all([
-    db
-      .select()
-      .from(leagueDivision)
-      .where(eq(leagueDivision.leagueId, leagueId)),
-    db.select().from(leagueSession).where(eq(leagueSession.leagueId, leagueId)),
-    db
-      .select()
-      .from(leagueSessionMatchup)
-      .where(eq(leagueSessionMatchup.leagueId, leagueId)),
-    db
-      .select()
-      .from(leagueRosterMember)
-      .where(
-        and(
-          eq(leagueRosterMember.leagueId, leagueId),
-          eq(leagueRosterMember.active, true)
-        )
-      ),
-    db.select().from(leagueTeam).where(eq(leagueTeam.leagueId, leagueId)),
-    db.select().from(leagueCheckIn).where(eq(leagueCheckIn.leagueId, leagueId)),
-    db
-      .select()
-      .from(leagueStanding)
-      .where(eq(leagueStanding.leagueId, leagueId)),
-  ]);
-
-  const matchupIds = matchupRows.map((row) => row.id);
-  const playersByMatchup = await loadPlayersForMatchupIds(db, matchupIds);
-  const sessionById = new Map(
-    sessionRows.map((session) => [session.id, session])
-  );
-
-  const format = resolveSessionFormatLocal(record);
-  const isTeamSubjects =
-    PRESETS[format].requiresTeams || record.matchupType === "team";
-  const existingByKey = new Map(
-    existingStandingRows.map((row) => [
-      `${row.subjectType}:${row.subjectId}`,
-      row,
-    ])
-  );
-
-  const subjects: StandingsSubject[] = isTeamSubjects
-    ? teamRows.map((team, index) => {
-        const existing = existingByKey.get(`team:${team.id}`);
-        return {
-          displayName: team.name,
-          divisionId: team.divisionId ?? null,
-          ladderStep: existing?.ladderStep ?? null,
-          previousStep: existing?.previousStep ?? null,
-          rating: team.skill ?? null,
-          seedIndex: index,
-          stepDelta: existing?.stepDelta ?? null,
-          subjectId: team.id,
-          subjectType: "team",
-        };
-      })
-    : rosterRows.map((member, index) => {
-        const existing = existingByKey.get(`user:${member.userId}`);
-        return {
-          displayName: member.displayName,
-          divisionId: member.divisionId ?? null,
-          ladderStep: existing?.ladderStep ?? null,
-          previousStep: existing?.previousStep ?? null,
-          rating: member.rating ?? null,
-          seedIndex: index,
-          stepDelta: existing?.stepDelta ?? null,
-          subjectId: member.userId,
-          subjectType: "user",
-        };
-      });
-
-  const matchups: StandingsMatchup[] = matchupRows.map((matchup) => {
-    const players = playersByMatchup.get(matchup.id) ?? [];
-    const session = sessionById.get(matchup.sessionId);
-    const gamesWon = parseGamesWon(matchup.gamesJson);
-    return {
-      completedAt: matchup.completedAt ?? null,
-      divisionId: matchup.divisionId ?? null,
-      gamesWonA: gamesWon?.a ?? null,
-      gamesWonB: gamesWon?.b ?? null,
-      id: matchup.id,
-      roundNumber: matchup.roundNumber,
-      sessionId: matchup.sessionId,
-      sessionNumber: session?.sessionNumber ?? 0,
-      sideALabel: matchup.sideALabel ?? null,
-      sideAPlayers: players
-        .filter((player) => player.side === "a")
-        .toSorted((left, right) => left.slot - right.slot)
-        .map((player) => player.userId),
-      sideAPoints: matchup.sideAScore ?? null,
-      sideATeamId: matchup.sideATeamId ?? null,
-      sideBLabel: matchup.sideBLabel ?? null,
-      sideBPlayers: players
-        .filter((player) => player.side === "b")
-        .toSorted((left, right) => left.slot - right.slot)
-        .map((player) => player.userId),
-      sideBPoints: matchup.sideBScore ?? null,
-      sideBTeamId: matchup.sideBTeamId ?? null,
-      status: matchup.status as MatchupStatus,
-      winnerSide: matchup.winnerSide ?? null,
-    };
-  });
-
-  const source: StandingsSource = {
-    checkIns: checkInRows.map((row) => ({
-      sessionId: row.sessionId,
-      status: row.status as CheckInStatus,
-      userId: row.userId,
-    })),
-    divisions: divisionRows.map((division) => ({
-      id: division.id,
-      ladderStepFloor: division.ladderStepFloor ?? null,
-      name: division.name,
-      sortOrder: division.sortOrder,
-    })),
-    league: {
-      containerType: record.containerType,
-      id: record.id,
-      ladderRollingCap: record.ladderRollingCap,
-      ladderStepFloor: record.ladderStepFloor,
-      matchupType: record.matchupType,
-      participationGraceSessions: record.participationGraceSessions,
-      participationMinPct: record.participationMinPct,
-      seasonEndAt: record.seasonEndAt ?? null,
-      seasonStartAt: record.seasonStartAt ?? null,
-      sessionFormat: format,
-      standingsSort: parseStandingsSortLocal(
-        record.standingsSort,
-        record.containerType
-      ),
-    },
-    matchups,
-    sessions: sessionRows.map((session) => ({
-      divisionId: session.divisionId ?? null,
-      id: session.id,
-      scheduledAt: session.scheduledAt,
-      sessionNumber: session.sessionNumber,
-      status: session.status,
-    })),
-    subjects,
-  };
-
-  return {
-    computed: computeSeasonStandings(source),
-    matchupRows,
-    playersByMatchup,
-  };
-};
-
-const parseGamesWon = (raw: string | null): { a: number; b: number } | null => {
-  if (!raw) {
-    return null;
-  }
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (Array.isArray(parsed)) {
-      let a = 0;
-      let b = 0;
-      for (const game of parsed) {
-        if (typeof game === "object" && game !== null && "winnerSide" in game) {
-          const winner = (game as { winnerSide?: unknown }).winnerSide;
-          if (winner === "a") {
-            a += 1;
-          } else if (winner === "b") {
-            b += 1;
-          }
-        }
-      }
-      return { a, b };
-    }
-  } catch {
-    return null;
-  }
-  return null;
-};
-
-/**
- * Self-contained session-complete path: auto-void is done by the caller,
- * standings are recomputed and persisted, ladder moves/history are recorded,
- * and the session transitions active -> completed under a CAS guard.
- */
-const applyLadderSteps = (args: {
-  leagueId: string;
-  matchupRows: (typeof leagueSessionMatchup.$inferSelect)[];
-  nowDate: Date;
-  planState: ReturnType<typeof parsePlanState>;
-  playersByMatchup: Map<string, MatchupPlayerGroup[]>;
-  record: typeof league.$inferSelect;
-  rows: ComputedStanding[];
-  sessionId: string;
-}): {
-  historyRows: (typeof leagueLadderStepHistory.$inferInsert)[];
-  rows: ComputedStanding[];
-} => {
-  const { leagueId, nowDate, planState, record, sessionId } = args;
-  const historyRows: (typeof leagueLadderStepHistory.$inferInsert)[] = [];
-  if (record.containerType !== "ladder" || !planState?.lockedPods) {
-    return { historyRows, rows: args.rows };
-  }
-
-  const sessionMatchups: LadderSessionMatchup[] = args.matchupRows
-    .filter((matchup) => matchup.sessionId === sessionId)
-    .map((matchup) => {
-      const players = args.playersByMatchup.get(matchup.id) ?? [];
-      return {
-        sideAPlayers: players
-          .filter((player) => player.side === "a")
-          .toSorted((left, right) => left.slot - right.slot)
-          .map((player) => player.userId),
-        sideAPoints: matchup.sideAScore ?? 0,
-        sideBPlayers: players
-          .filter((player) => player.side === "b")
-          .toSorted((left, right) => left.slot - right.slot)
-          .map((player) => player.userId),
-        sideBPoints: matchup.sideBScore ?? 0,
-        status: matchup.status as MatchupStatus,
-        winnerSide: matchup.winnerSide ?? null,
-      };
-    });
-  const currentSteps: Record<string, number> = {};
-  for (const row of args.rows) {
-    if (row.ladderStep !== null) {
-      currentSteps[row.subjectId] = row.ladderStep;
-    }
-  }
-  const moves = computeLadderMoves({
-    currentSteps,
-    pods: planState.lockedPods.map((pod) => ({
-      memberUserIds: pod.memberIds,
-      podIndex: pod.podIndex,
-    })),
-    sessionMatchups,
-    stepFloor: record.ladderStepFloor,
-  });
-  const moveByUser = new Map(moves.map((move) => [move.userId, move]));
-  const rows = args.rows.map((row) => {
-    const move = moveByUser.get(row.subjectId);
-    if (!move) {
-      return row;
-    }
-    return {
-      ...row,
-      ladderStep: move.toStep,
-      previousStep: move.fromStep,
-      stepDelta: move.delta,
-    };
-  });
-  for (const move of moves) {
-    if (move.delta === 0 && move.reason === "hold_incomplete") {
-      continue;
-    }
-    const subject = rows.find((row) => row.subjectId === move.userId);
-    historyRows.push({
-      createdAt: nowDate,
-      createdByUserId: null,
-      delta: move.delta,
-      divisionId: subject?.divisionId ?? null,
-      fromStep: move.fromStep,
-      id: createId(),
-      leagueId,
-      reason: move.reason,
-      sessionId,
-      toStep: move.toStep,
-      userId: move.userId,
-    });
-  }
-  return { historyRows, rows };
-};
-
 const revertSessionCompletion = async (args: {
   db: Db;
   leagueId: string;
@@ -1984,81 +1585,52 @@ const persistCompletedSession = async (args: {
   sessionId: string;
 }): Promise<boolean> => {
   const { db, leagueId, nowDate, record, session, sessionId } = args;
-  const { computed, matchupRows, playersByMatchup } = await loadStandingsSource(
-    db,
-    leagueId
-  );
-  const planState = parsePlanState(session.planJson);
-  const ladder = applyLadderSteps({
-    leagueId,
-    matchupRows,
-    nowDate,
-    planState,
-    playersByMatchup,
+  const { existing, source } = await loadStandingsSource(db, record);
+  const computedRows = computeSeasonStandings(source);
+  const ladderMoves = computeSessionLadderMoves({
     record,
-    rows: computed.map((row) => ({ ...row })),
+    rows: computedRows,
+    session,
+    source,
+  });
+  const rows = applyLadderMovesToStandings({
+    ladderMoves,
+    rows: computedRows,
+    source,
+  });
+  // Held pods update step metadata on standings without a history row.
+  const historyRows = buildLadderHistoryRows({
+    actorUserId: null,
+    includeHeldMoves: false,
+    ladderMoves,
+    leagueId,
+    now: nowDate,
+    rows,
+    sessionDivisionId: session.divisionId ?? null,
     sessionId,
   });
-  const { historyRows, rows } = ladder;
 
-  const standingRows: (typeof leagueStanding.$inferInsert)[] = rows.map(
-    (row) => ({
-      avgPointDiff: row.avgPointDiff,
-      divisionId: row.divisionId,
-      eligible: row.eligible,
-      gamesLost: row.gamesLost,
-      gamesWon: row.gamesWon,
-      id: createId(),
-      ladderStep: row.ladderStep,
-      lastPlayedAt: row.lastPlayedAt,
+  const statements: unknown[] = [
+    ...buildStandingsStatements(db, {
+      existing,
       leagueId,
-      matchesLost: row.matchesLost,
-      matchesTied: row.matchesTied,
-      matchesWon: row.matchesWon,
-      participationPct: row.participationPct,
-      pointDiff: row.pointDiff,
-      pointsAgainst: row.pointsAgainst,
-      pointsFor: row.pointsFor,
-      previousStep: row.previousStep,
-      rank: row.rank,
-      sessionsEligible: row.sessionsEligible,
-      sessionsPlayed: row.sessionsPlayed,
-      stepDelta: row.stepDelta,
-      subjectId: row.subjectId,
-      subjectType: row.subjectType,
-      updatedAt: nowDate,
-      winPct: row.winPct,
-    })
-  );
-
-  const statements: BatchItem<"sqlite">[] = [
-    db
-      .delete(leagueStanding)
-      .where(
-        eq(leagueStanding.leagueId, leagueId)
-      ) as unknown as BatchItem<"sqlite">,
+      now: nowDate,
+      rows,
+    }),
   ];
-  for (const chunk of chunkRows(standingRows, LEAGUE_STANDING_INSERT_CHUNK)) {
-    statements.push(
-      db.insert(leagueStanding).values(chunk) as unknown as BatchItem<"sqlite">
-    );
-  }
   if (record.containerType === "ladder") {
     statements.push(
       db
         .delete(leagueLadderStepHistory)
-        .where(
-          eq(leagueLadderStepHistory.sessionId, sessionId)
-        ) as unknown as BatchItem<"sqlite">
+        .where(eq(leagueLadderStepHistory.sessionId, sessionId)),
+      ...chunkedInsertStatements(
+        db,
+        leagueLadderStepHistory,
+        historyRows,
+        LADDER_HISTORY_INSERT_CHUNK
+      )
     );
-    for (const chunk of chunkRows(historyRows, LADDER_HISTORY_INSERT_CHUNK)) {
-      statements.push(
-        db
-          .insert(leagueLadderStepHistory)
-          .values(chunk) as unknown as BatchItem<"sqlite">
-      );
-    }
   }
-  await db.batch(statements as [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]]);
+  await db.batch(asBatch(statements));
   return true;
 };

@@ -3,6 +3,7 @@ import { user } from "@rallycaststv/db/schema/auth";
 import { notification, organization } from "@rallycaststv/db/schema/domain";
 import {
   league,
+  leagueLadderStepHistory,
   leaguePayment,
   leagueRosterMember,
   leagueSession,
@@ -1257,6 +1258,103 @@ describe("advanceAutonomousLeague (D1)", () => {
       .from(leagueSession)
       .where(eq(leagueSession.id, sessionId));
     expect(session?.status).toBe("completed");
+  });
+
+  it("applies and records ladder moves when closing a week", async () => {
+    const owner = await seedUser();
+    const orgId = await seedOrg(owner);
+    const leagueId = await seedLeague({
+      containerType: "ladder",
+      currentWeek: 1,
+      ladderStepFloor: 10,
+      maxUnits: 4,
+      organizationId: orgId,
+      sessionFormat: "up_down_ladder",
+      startedAt: new Date(NOW - 8 * DAY),
+      status: "active",
+    });
+    const players = await Promise.all([
+      seedUser(),
+      seedUser(),
+      seedUser(),
+      seedUser(),
+    ]);
+    for (const userId of players) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- sequential seed keeps D1 writes deterministic
+      await seedRoster({ leagueId, paymentStatus: "free", userId });
+    }
+    const sessionId = await seedSession({
+      leagueId,
+      scheduledAt: new Date(NOW - 7 * DAY),
+      sessionNumber: 1,
+      status: "active",
+    });
+    await db()
+      .update(leagueSession)
+      .set({
+        planJson: JSON.stringify({
+          lockedPods: [
+            {
+              memberIds: players as string[],
+              podIndex: 0,
+            },
+          ],
+        }),
+      })
+      .where(eq(leagueSession.id, sessionId));
+    await seedMatchup({
+      dueAt: new Date(NOW - 1),
+      leagueId,
+      sessionId,
+      sideAPlayers: [players[0] as string, players[1] as string],
+      sideAScore: 11,
+      sideBPlayers: [players[2] as string, players[3] as string],
+      sideBScore: 3,
+      status: "completed",
+      winnerSide: "a",
+    });
+    await seedMatchup({
+      dueAt: new Date(NOW - 1),
+      leagueId,
+      sessionId,
+      sideAPlayers: [players[0] as string, players[2] as string],
+      sideAScore: 11,
+      sideBPlayers: [players[1] as string, players[3] as string],
+      sideBScore: 7,
+      status: "completed",
+      winnerSide: "a",
+    });
+
+    expect(
+      await completeAutonomousSession(db(), leagueId, sessionId, NOW)
+    ).toBe(true);
+
+    const standings = await db()
+      .select()
+      .from(leagueStanding)
+      .where(eq(leagueStanding.leagueId, leagueId));
+    const second = standings.find((row) => row.subjectId === players[1]);
+    expect(second?.ladderStep).toBe(2);
+    expect(second?.previousStep).toBe(3);
+    expect(second?.stepDelta).toBe(1);
+    expect(
+      standings
+        .toSorted((left, right) => left.rank - right.rank)
+        .map((row) => row.subjectId)
+    ).toEqual(players);
+
+    const history = await db()
+      .select()
+      .from(leagueLadderStepHistory)
+      .where(eq(leagueLadderStepHistory.sessionId, sessionId));
+    expect(history).toHaveLength(4);
+    const secondMove = history.find((row) => row.userId === players[1]);
+    expect(secondMove).toMatchObject({
+      delta: 1,
+      fromStep: 3,
+      reason: "up_down_move",
+      toStep: 2,
+    });
   });
 
   it("closes early when all matchups resolve and opens the next week once due", async () => {
