@@ -11,14 +11,16 @@ import {
   leagueStanding,
   leagueTeam,
 } from "@rallycaststv/db/schema/leagues";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, ne } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { Hono } from "hono";
 import * as HttpStatusCodes from "stoker/http-status-codes";
 import { z } from "zod";
 
 import { createId } from "../../lib/ids";
+import { resolveLeagueWebOrigin } from "../../lib/league-email";
 import { getLeagueManager } from "../../lib/league/access";
+import { buildLeagueCalendarIcs } from "../../lib/league/ics";
 import {
   asBatch,
   computeAndPersistStandings,
@@ -136,7 +138,10 @@ const loadPublicLeagueDetail = async (
     listStandings(db, record.id),
     authUserId
       ? db
-          .select({ teamId: leagueRosterMember.teamId })
+          .select({
+            paymentStatus: leagueRosterMember.paymentStatus,
+            teamId: leagueRosterMember.teamId,
+          })
           .from(leagueRosterMember)
           .where(
             and(
@@ -778,6 +783,7 @@ export const publicRouter = new Hono<AppEnv>()
         viewer: {
           authenticated: Boolean(authUserId),
           onRoster,
+          paymentStatus: viewerRow?.paymentStatus ?? null,
           teamId: viewerRow?.teamId ?? null,
         },
       },
@@ -861,6 +867,73 @@ export const publicRouter = new Hono<AppEnv>()
       queueLeagueSync(c, joinRecord.id);
     }
     return c.json(result.body, result.status);
+  })
+  .get("/:id/calendar.ics", optionalAuth, async (c) => {
+    const db = createDb(c.env.DB);
+    const leagueId = c.req.param("id");
+    const viewerId = c.var.authSession?.user?.id;
+    const code = c.req.query("code");
+    const access = await resolvePublicLeagueAccess(
+      db,
+      leagueId,
+      viewerId,
+      code
+    );
+    let record: LeagueRecord | null = access.ok ? access.league : null;
+    const inviteCode = access.ok && access.matchingCode ? (code ?? null) : null;
+    if (!record && viewerId) {
+      const manager = await getLeagueManager(db, leagueId, viewerId);
+      if (manager.ok) {
+        record = manager.league;
+      }
+    }
+    if (!record) {
+      return c.json(
+        { code: "LEAGUE_NOT_FOUND", message: "League not found" },
+        HttpStatusCodes.NOT_FOUND
+      );
+    }
+    const sessions = await db
+      .select({
+        id: leagueSession.id,
+        scheduledAt: leagueSession.scheduledAt,
+        sessionNumber: leagueSession.sessionNumber,
+        status: leagueSession.status,
+        title: leagueSession.title,
+        weekNumber: leagueSession.weekNumber,
+      })
+      .from(leagueSession)
+      .where(
+        and(
+          eq(leagueSession.leagueId, record.id),
+          ne(leagueSession.status, "cancelled")
+        )
+      )
+      .orderBy(
+        asc(leagueSession.scheduledAt),
+        asc(leagueSession.sessionNumber)
+      );
+    const calendar = buildLeagueCalendarIcs({
+      inviteCode,
+      league: {
+        id: record.id,
+        locationLabel: record.locationLabel,
+        name: record.name,
+        roundDurationMinutes: record.roundDurationMinutes,
+        roundsPerNight: record.roundsPerNight,
+        timeZone: record.timeZone,
+      },
+      now: new Date(),
+      origin: resolveLeagueWebOrigin(c.env),
+      sessions,
+    });
+    const safeLeagueId = record.id.replaceAll(/[^A-Za-z0-9_-]/gu, "_");
+    return c.body(calendar, HttpStatusCodes.OK, {
+      "Cache-Control": "no-store",
+      "Content-Disposition": `attachment; filename="league-${safeLeagueId}.ics"`,
+      "Content-Type": "text/calendar; charset=utf-8",
+      "Referrer-Policy": "no-referrer",
+    });
   })
   .get("/:id/matchups", optionalAuth, async (c) => {
     const db = createDb(c.env.DB);

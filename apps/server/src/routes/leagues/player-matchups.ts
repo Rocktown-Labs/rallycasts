@@ -69,6 +69,8 @@ export interface PlayerMatchupView {
 export interface PlayerMatchupBoardItem extends PlayerMatchupView {
   leagueId: string;
   leagueName: string;
+  joinCode: string | null;
+  sessionId: string | null;
 }
 
 interface VideoSummary {
@@ -245,12 +247,52 @@ export const buildAutonomousMatchupBoard = async (
     list.push(view);
     byWeek.set(view.weekNumber, list);
   }
+  const sessionByWeek = new Map<number, SessionRecord>();
+  for (const weekNumber of byWeek.keys()) {
+    const session = [...sessions.values()].find(
+      (row) => row.weekNumber === weekNumber
+    );
+    if (session) {
+      sessionByWeek.set(weekNumber, session);
+    }
+  }
+  const skippedSessionIds = new Set<string>();
+  if (viewerId) {
+    const sessionIds = [...sessionByWeek.values()].map((session) => session.id);
+    const skippedIdsByChunk = await Promise.all(
+      chunkIds(sessionIds).map(async (chunk) => {
+        const checkIns = await db
+          .select({
+            sessionId: leagueCheckIn.sessionId,
+            skipJson: leagueCheckIn.skipJson,
+            status: leagueCheckIn.status,
+          })
+          .from(leagueCheckIn)
+          .where(
+            and(
+              eq(leagueCheckIn.userId, viewerId),
+              inArray(leagueCheckIn.sessionId, chunk)
+            )
+          );
+        return checkIns
+          .filter(
+            (checkIn) =>
+              checkIn.status === "withdrawn" &&
+              parseSkipState(checkIn.skipJson) !== null
+          )
+          .map((checkIn) => checkIn.sessionId);
+      })
+    );
+    for (const sessionIdsForChunk of skippedIdsByChunk) {
+      for (const sessionId of sessionIdsForChunk) {
+        skippedSessionIds.add(sessionId);
+      }
+    }
+  }
   const weeks = [...byWeek.entries()]
     .toSorted((left, right) => left[0] - right[0])
     .map(([weekNumber, matchups]) => {
-      const session = [...sessions.values()].find(
-        (row) => row.weekNumber === weekNumber
-      );
+      const session = sessionByWeek.get(weekNumber);
       const [due] = matchups
         .map((row) => row.dueAt)
         .filter((value): value is string => Boolean(value))
@@ -260,6 +302,7 @@ export const buildAutonomousMatchupBoard = async (
         matchups,
         sessionId: session?.id ?? null,
         status: session?.status ?? null,
+        viewerSkipped: session ? skippedSessionIds.has(session.id) : false,
         weekNumber,
       };
     });
@@ -583,6 +626,7 @@ export const playerMatchupsRouter = new Hono<AppEnv>()
     const matchupMeta: {
       id: string;
       leagueId: string;
+      sessionId: string;
       status: MatchupRow["status"];
     }[] = [];
     for (const chunk of chunkIds(matchupIds)) {
@@ -591,6 +635,7 @@ export const playerMatchupsRouter = new Hono<AppEnv>()
         .select({
           id: leagueSessionMatchup.id,
           leagueId: leagueSessionMatchup.leagueId,
+          sessionId: leagueSessionMatchup.sessionId,
           status: leagueSessionMatchup.status,
         })
         .from(leagueSessionMatchup)
@@ -614,14 +659,24 @@ export const playerMatchupsRouter = new Hono<AppEnv>()
       byLeague.set(row.leagueId, set);
     }
     const leagueIds = [...byLeague.keys()];
-    const leagueRows =
-      leagueIds.length > 0
-        ? await db
-            .select({ id: league.id, name: league.name })
-            .from(league)
-            .where(inArray(league.id, leagueIds))
-        : [];
+    const leagueRowsByChunk = await Promise.all(
+      chunkIds(leagueIds).map((chunk) =>
+        db
+          .select({
+            id: league.id,
+            joinCode: league.joinCode,
+            name: league.name,
+          })
+          .from(league)
+          .where(inArray(league.id, chunk))
+      )
+    );
+    const leagueRows = leagueRowsByChunk.flat();
     const leagueName = new Map(leagueRows.map((row) => [row.id, row.name]));
+    const leagueJoinCode = new Map(
+      leagueRows.map((row) => [row.id, row.joinCode ?? null])
+    );
+    const matchupMetaById = new Map(matchupMeta.map((row) => [row.id, row]));
     const now = Date.now();
     const items: PlayerMatchupBoardItem[] = [];
     const leagueEntries = [...byLeague.entries()];
@@ -642,8 +697,10 @@ export const playerMatchupsRouter = new Hono<AppEnv>()
         );
         return views.map((view) => ({
           ...view,
+          joinCode: leagueJoinCode.get(leagueId) ?? null,
           leagueId,
           leagueName: leagueName.get(leagueId) ?? "League",
+          sessionId: matchupMetaById.get(view.id)?.sessionId ?? null,
         }));
       })
     );

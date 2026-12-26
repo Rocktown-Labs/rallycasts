@@ -19,6 +19,7 @@ import { z } from "zod";
 
 import { createId } from "../../lib/ids";
 import { getLeagueManager } from "../../lib/league/access";
+import { buildLeagueRosterCsv } from "../../lib/league/csv";
 import {
   expirePendingLeaguePaymentForMember,
   leagueHasStarted,
@@ -920,6 +921,74 @@ export const rosterRouter = new Hono<AppEnv>()
   })
 
   // ---- Roster ------------------------------------------------------------
+  .get(
+    "/:id/roster.csv",
+    requireAuth,
+    zValidator("query", rosterQuerySchema, validationHook),
+    async (c) => {
+      const db = createDb(c.env.DB);
+      const access = await getLeagueManager(
+        db,
+        c.req.param("id"),
+        c.var.authSession.user.id
+      );
+      if (!access.ok) {
+        return c.json(accessErrorBody(access), access.status);
+      }
+      const includeInactive = isTruthyFlag(
+        c.req.valid("query").includeInactive
+      );
+      const rows = await db
+        .select({
+          active: leagueRosterMember.active,
+          createdAt: leagueRosterMember.createdAt,
+          displayName: user.name,
+          divisionName: leagueDivision.name,
+          paymentStatus: leagueRosterMember.paymentStatus,
+          rating: leagueRosterMember.rating,
+          squadLine: leagueRosterMember.squadLine,
+          teamName: leagueTeam.name,
+          username: user.username,
+        })
+        .from(leagueRosterMember)
+        .innerJoin(user, eq(leagueRosterMember.userId, user.id))
+        .leftJoin(leagueTeam, eq(leagueRosterMember.teamId, leagueTeam.id))
+        .leftJoin(
+          leagueDivision,
+          eq(leagueRosterMember.divisionId, leagueDivision.id)
+        )
+        .where(
+          includeInactive
+            ? eq(leagueRosterMember.leagueId, access.league.id)
+            : and(
+                eq(leagueRosterMember.leagueId, access.league.id),
+                eq(leagueRosterMember.active, true)
+              )
+        )
+        .orderBy(asc(leagueRosterMember.createdAt), asc(user.name));
+      const csv = buildLeagueRosterCsv(
+        rows.map((row) => ({
+          active: row.active,
+          createdAt: row.createdAt,
+          displayName: row.displayName,
+          divisionName: row.divisionName ?? null,
+          isSub: row.squadLine === "SUB",
+          paymentStatus: row.paymentStatus,
+          rating: row.rating ?? null,
+          squadLine: row.squadLine,
+          teamName: row.teamName ?? null,
+          username: row.username ?? null,
+        }))
+      );
+      const safeLeagueId = access.league.id.replaceAll(/[^A-Za-z0-9_-]/gu, "_");
+      return c.body(csv, HttpStatusCodes.OK, {
+        "Cache-Control": "no-store",
+        "Content-Disposition": `attachment; filename="league-${safeLeagueId}-roster.csv"`,
+        "Content-Type": "text/csv; charset=utf-8",
+        "X-Content-Type-Options": "nosniff",
+      });
+    }
+  )
   .get(
     "/:id/roster",
     requireAuth,
