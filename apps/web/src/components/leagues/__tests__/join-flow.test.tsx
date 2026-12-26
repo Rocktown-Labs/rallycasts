@@ -291,7 +291,7 @@ describe("hands-off park league page", () => {
       },
     });
     render(<PublicLeaguePage id="lg-1" />);
-    fireEvent.click(screen.getByRole("button", { name: "Undo skip" }));
+    fireEvent.click(screen.getByRole("button", { name: "Undo my skip" }));
     expect(hooks.skip).toHaveBeenCalledWith(
       { undo: true, weekNumber: 2 },
       expect.anything()

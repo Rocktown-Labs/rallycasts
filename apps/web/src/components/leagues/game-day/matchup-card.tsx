@@ -101,6 +101,9 @@ export const MatchupCard = ({
   const busy = score.isPending || remove.isPending;
   const final = isFinalStatus(matchup.status);
   const isVoid = matchup.status === "void";
+  // The server only deletes scheduled/in-play matches; anything else voids.
+  const canDelete =
+    matchup.status === "scheduled" || matchup.status === "in_progress";
   const labelA = sideLabel(matchup.sideA);
   const labelB = sideLabel(matchup.sideB);
   const rules = {
@@ -286,17 +289,19 @@ export const MatchupCard = ({
               >
                 Forfeit
               </Button>
-              <Button
-                disabled={busy}
-                onClick={() => setMode("delete")}
-                size="sm"
-                variant="ghost"
-              >
-                Delete
-              </Button>
+              {canDelete ? (
+                <Button
+                  disabled={busy}
+                  onClick={() => setMode("delete")}
+                  size="sm"
+                  variant="ghost"
+                >
+                  Delete
+                </Button>
+              ) : null}
             </>
           )}
-          {final ? (
+          {canDelete ? null : (
             <Button
               disabled={busy}
               onClick={() => setMode("void")}
@@ -305,7 +310,7 @@ export const MatchupCard = ({
             >
               Void
             </Button>
-          ) : null}
+          )}
         </div>
       )}
     </article>

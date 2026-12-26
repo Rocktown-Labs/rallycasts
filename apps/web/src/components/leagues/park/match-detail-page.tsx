@@ -257,7 +257,7 @@ const DisputeCard = ({
   const [reason, setReason] = useState("");
   return (
     <OpsCard
-      description="Score looks wrong? You have 48 hours after it's sent to flag it for the organizer."
+      description="Score looks wrong? Flag it for the organizer soon after it's sent, before the dispute window closes."
       title="Dispute the score"
     >
       <textarea
@@ -290,10 +290,12 @@ const DisputeCard = ({
 };
 
 const MatchDetail = ({
+  code,
   detail,
   found,
   userId,
 }: {
+  code: string | undefined;
   detail: PublicLeagueDetail;
   found: { matchup: BoardMatchup; week: BoardWeek };
   userId: string | undefined;
@@ -313,7 +315,7 @@ const MatchDetail = ({
       <Link
         className="text-muted-foreground hover:text-primary inline-flex items-center gap-1 text-sm font-medium"
         params={{ id: league.id }}
-        search={{}}
+        search={code ? { code } : {}}
         to="/leagues/$id"
       >
         <ArrowLeft aria-hidden className="size-4" />
@@ -392,15 +394,17 @@ const MatchDetail = ({
 };
 
 export const MatchDetailPage = ({
+  code,
   id,
   matchupId,
 }: {
+  code?: string;
   id: string;
   matchupId: string;
 }) => {
   const { data: auth } = authClient.useSession();
-  const league = usePublicLeague(id);
-  const board = useLeagueBoard(id);
+  const league = usePublicLeague(id, code);
+  const board = useLeagueBoard(id, code);
 
   if (league.isPending || board.isPending) {
     return (
@@ -431,7 +435,7 @@ export const MatchDetailPage = ({
           <Link
             className="text-primary font-semibold"
             params={{ id }}
-            search={{}}
+            search={code ? { code } : {}}
             to="/leagues/$id"
           >
             Back to the league
@@ -441,6 +445,11 @@ export const MatchDetailPage = ({
     );
   }
   return (
-    <MatchDetail detail={league.data} found={found} userId={auth?.user.id} />
+    <MatchDetail
+      code={code}
+      detail={league.data}
+      found={found}
+      userId={auth?.user.id}
+    />
   );
 };

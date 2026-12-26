@@ -84,12 +84,15 @@ export const HandsOffFields = ({
   idPrefix,
   lockedReason,
   onChange,
+  startDate,
   values,
 }: {
   errors: OperationsErrors;
   idPrefix: string;
   lockedReason?: string;
   onChange: (patch: Partial<HandsOffValues>) => void;
+  /** When set, a scheduled start shows its date input right here. */
+  startDate?: { onChange: (value: string) => void; value: string };
   values: HandsOffValues;
 }) => {
   const handsOff = values.operationMode === "autonomous";
@@ -186,7 +189,23 @@ export const HandsOffFields = ({
                 );
               })}
             </div>
-            {errors.seasonStartDate ? (
+            {startDate && values.startTrigger === "scheduled" ? (
+              <WizardField
+                error={errors.seasonStartDate}
+                hint="Week 1 opens on this date. Same as First night."
+                htmlFor={`${idPrefix}-season-start`}
+                label="Season start date"
+              >
+                <Input
+                  className="max-w-xs"
+                  id={`${idPrefix}-season-start`}
+                  onChange={(event) => startDate.onChange(event.target.value)}
+                  type="date"
+                  value={startDate.value}
+                />
+              </WizardField>
+            ) : null}
+            {errors.seasonStartDate && !startDate ? (
               <p className="text-destructive text-xs" role="alert">
                 {errors.seasonStartDate}
               </p>
@@ -196,18 +215,6 @@ export const HandsOffFields = ({
       ) : null}
     </div>
   );
-};
-
-/** The wizard's start date is "First night" on step 2, so point there. */
-const wizardOperationsErrors = (state: LeagueWizardState) => {
-  const errors = operationsErrors(state);
-  return errors.seasonStartDate
-    ? {
-        ...errors,
-        seasonStartDate:
-          "Set First night on the previous step to start on a schedule.",
-      }
-    : errors;
 };
 
 export const StepOperations = ({
@@ -226,9 +233,13 @@ export const StepOperations = ({
     </WizardSection>
     <WizardSection title="How it runs">
       <HandsOffFields
-        errors={wizardOperationsErrors(state)}
+        errors={operationsErrors(state)}
         idPrefix="league"
         onChange={onChange}
+        startDate={{
+          onChange: (seasonStartDate) => onChange({ seasonStartDate }),
+          value: state.seasonStartDate,
+        }}
         values={state}
       />
     </WizardSection>

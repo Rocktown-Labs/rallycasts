@@ -154,9 +154,16 @@ interface SessionLike {
   status: string;
 }
 
+/** Tonight's session still counts as upcoming for this long after its start. */
+const SESSION_GRACE_MS = 12 * 60 * 60 * 1000;
+
+const byStart = (left: SessionLike, right: SessionLike) =>
+  Date.parse(left.scheduledAt) - Date.parse(right.scheduledAt);
+
 /**
- * URL session, else the active one, else the nearest upcoming
- * scheduled/check-in session, else the most recently completed one.
+ * URL session, else the active one, else check-in, else the soonest upcoming
+ * scheduled session, else the latest overdue scheduled one, else the most
+ * recently completed one.
  */
 export const pickGameDaySession = <T extends SessionLike>(
   sessions: readonly T[],
@@ -173,18 +180,22 @@ export const pickGameDaySession = <T extends SessionLike>(
   if (active) {
     return active;
   }
-  const upcoming = sessions
-    .filter(
-      (session) =>
-        session.status === "scheduled" || session.status === "check_in"
-    )
-    .toSorted(
-      (left, right) =>
-        Math.abs(Date.parse(left.scheduledAt) - now) -
-        Math.abs(Date.parse(right.scheduledAt) - now)
-    );
-  if (upcoming[0]) {
-    return upcoming[0];
+  const checkIn = sessions.find((session) => session.status === "check_in");
+  if (checkIn) {
+    return checkIn;
+  }
+  const scheduled = sessions
+    .filter((session) => session.status === "scheduled")
+    .toSorted(byStart);
+  const upcoming = scheduled.find(
+    (session) => Date.parse(session.scheduledAt) >= now - SESSION_GRACE_MS
+  );
+  if (upcoming) {
+    return upcoming;
+  }
+  const overdue = scheduled.at(-1);
+  if (overdue) {
+    return overdue;
   }
   return (
     sessions

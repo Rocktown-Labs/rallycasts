@@ -327,7 +327,8 @@ const ERROR_COPY: Record<string, string> = {
   WEEK_ALREADY_SCORED: "You already have a score this week, so you can't skip.",
   WEEK_CLOSED: "This week is closed.",
   WEEK_NOT_OPEN: "You can skip once the week opens.",
-  WEEK_NOT_SKIPPED: "You haven't skipped this week.",
+  WEEK_NOT_SKIPPED:
+    "Your opponent skipped this week, so there's nothing to undo.",
   WEEK_NOT_UNDOABLE: "This skip can't be undone anymore.",
 };
 

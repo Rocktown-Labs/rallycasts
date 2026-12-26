@@ -49,7 +49,10 @@ vi.mock("@/lib/hooks/use-leagues", async () => {
   const actual = await vi.importActual<typeof LeagueHooks>(
     "@/lib/hooks/use-leagues"
   );
-  return { ...actual, usePublicLeague: () => hooks.publicLeague() };
+  return {
+    ...actual,
+    usePublicLeague: (...args: unknown[]) => hooks.publicLeague(...args),
+  };
 });
 
 vi.mock("@/lib/hooks/use-game-day", async () => {
@@ -60,7 +63,7 @@ vi.mock("@/lib/hooks/use-game-day", async () => {
     ...actual,
     useAttachMatchupVideo: () => mutation(hooks.attach),
     useDisputeMatchup: () => mutation(hooks.dispute),
-    useLeagueBoard: () => hooks.board(),
+    useLeagueBoard: (...args: unknown[]) => hooks.board(...args),
     useMyMatchups: (status: string) => hooks.myMatchups(status),
     useRemoveMatchupVideo: () => mutation(hooks.remove),
     useScheduleMatchup: () => mutation(hooks.schedule),
@@ -163,6 +166,13 @@ describe("My matches", () => {
 });
 
 describe("Match detail", () => {
+  it("keeps the invite code for private leagues", () => {
+    hooks.board.mockReturnValue(boardWith(match()));
+    render(<MatchDetailPage code="JOIN42" id="lg-1" matchupId="m-1" />);
+    expect(hooks.publicLeague).toHaveBeenLastCalledWith("lg-1", "JOIN42");
+    expect(hooks.board).toHaveBeenLastCalledWith("lg-1", "JOIN42");
+  });
+
   it("lets a player send a time, a score and a video", () => {
     hooks.board.mockReturnValue(boardWith(match()));
     render(<MatchDetailPage id="lg-1" matchupId="m-1" />);

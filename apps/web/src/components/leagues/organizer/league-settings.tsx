@@ -124,7 +124,12 @@ const applyModePatch = (
   const currentStartKey = league.seasonStartAt
     ? zonedDateKey(String(league.seasonStartAt), timeZone)
     : "";
-  if (form.seasonStartDate && form.seasonStartDate !== currentStartKey) {
+  // Only a scheduled start uses the date; on-full leagues keep it untouched.
+  if (
+    form.startTrigger === "scheduled" &&
+    form.seasonStartDate &&
+    form.seasonStartDate !== currentStartKey
+  ) {
     const iso = zonedDateTimeToIso(form.seasonStartDate, "12:00", timeZone);
     if (!iso) {
       return "Pick a real season start date.";

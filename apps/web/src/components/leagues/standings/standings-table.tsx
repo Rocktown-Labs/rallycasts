@@ -25,7 +25,9 @@ export const ParticipationBadge = ({ row }: { row: StandingRow }) => (
     )}
     title={`${row.sessionsPlayed} of ${row.sessionsEligible} sessions`}
   >
-    {row.sessionsPlayed}/{row.sessionsEligible} · {pct(row.participationPct)}
+    {row.sessionsEligible === 0
+      ? `${row.sessionsPlayed} played · no sessions counted yet`
+      : `${row.sessionsPlayed}/${row.sessionsEligible} · ${pct(row.participationPct)}`}
     {row.eligible ? "" : " · not eligible"}
   </span>
 );

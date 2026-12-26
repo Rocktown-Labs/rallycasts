@@ -28,6 +28,7 @@ import {
   leagueOpsErrorMessage,
   zonedDateKey,
   zonedDateTimeToIso,
+  zonedTimeKey,
 } from "@/lib/league-ops";
 
 import { LeaguePill } from "../league-badges";
@@ -185,9 +186,12 @@ const VenuePicker = ({
 
 // oxlint-disable-next-line complexity -- One form with a field per seeding option; each adds a single default or guard.
 const SeedForm = ({
+  existingStartsAt,
   league,
   replaceExisting,
 }: {
+  /** A re-seed keeps the current bracket's start unless the organizer edits it. */
+  existingStartsAt?: string | null;
   league: League;
   replaceExisting: boolean;
 }) => {
@@ -201,11 +205,15 @@ const SeedForm = ({
   const [includeIneligible, setIncludeIneligible] = useState(false);
   const [date, setDate] = useState(() =>
     zonedDateKey(
-      new Date(Date.now() + 7 * 86_400_000).toISOString(),
+      existingStartsAt ?? new Date(Date.now() + 7 * 86_400_000).toISOString(),
       league.timeZone
     )
   );
-  const [time, setTime] = useState(league.startTime ?? DEFAULT_SESSION_TIME);
+  const [time, setTime] = useState(() =>
+    existingStartsAt
+      ? zonedTimeKey(existingStartsAt, league.timeZone)
+      : (league.startTime ?? DEFAULT_SESSION_TIME)
+  );
   const [venue, setVenue] = useState<{ id: string; name: string } | null>(null);
   const [courts, setCourts] = useState(league.courtLabels.join(", "));
   const [publish, setPublish] = useState(false);
@@ -470,7 +478,13 @@ export const PlayoffsPanel = ({ league }: { league: League }) => {
         </OpsCard>
       ) : null}
       {seedable && (!existing || reseeding) ? (
-        <SeedForm league={league} replaceExisting={Boolean(existing)} />
+        <SeedForm
+          existingStartsAt={
+            existing?.event.startsAt ? String(existing.event.startsAt) : null
+          }
+          league={league}
+          replaceExisting={Boolean(existing)}
+        />
       ) : null}
     </div>
   );

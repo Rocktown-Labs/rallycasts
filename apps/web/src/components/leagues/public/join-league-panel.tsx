@@ -17,6 +17,9 @@ type JoinMode = "partner" | "solo";
 /** `?checkout=` flag Stripe sends players back with. */
 export type CheckoutReturn = "cancel" | "success";
 
+/** League states where the server accepts an entry-fee checkout. */
+const CHECKOUT_STATUSES = new Set(["active", "drafting", "recruiting"]);
+
 const isHandsOff = (detail: PublicLeagueDetail) =>
   detail.league.operationMode === "autonomous";
 
@@ -245,7 +248,10 @@ export const JoinLeaguePanel = ({
     // The public detail has no payment status, so Pay stays available on
     // paid hands-off leagues; the server answers ALREADY_PAID if it is done.
     const canPay =
-      isHandsOff(detail) && league.entryFeeCents > 0 && checkout !== "success";
+      isHandsOff(detail) &&
+      league.entryFeeCents > 0 &&
+      CHECKOUT_STATUSES.has(league.status) &&
+      checkout !== "success";
     const payDue = pendingFee || checkout === "cancel";
     return (
       <PanelFrame>

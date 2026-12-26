@@ -4,7 +4,11 @@ import { Link } from "@tanstack/react-router";
 import { toast } from "sonner";
 
 import { authClient } from "@/lib/auth-client";
-import { formatDueCountdown, viewerSkippedWeek } from "@/lib/game-day";
+import {
+  formatDueCountdown,
+  isFinalStatus,
+  viewerSkippedWeek,
+} from "@/lib/game-day";
 import type { ParkBoardWeek } from "@/lib/hooks/use-game-day";
 import {
   boardWeeks,
@@ -36,10 +40,12 @@ const isMine = (matchup: BoardMatchup, userId: string | undefined) =>
   );
 
 const WeekMatchRow = ({
+  code,
   leagueId,
   matchup,
   mine,
 }: {
+  code: string | undefined;
   leagueId: string;
   matchup: BoardMatchup;
   mine: boolean;
@@ -67,6 +73,7 @@ const WeekMatchRow = ({
         <Link
           className="text-primary text-xs font-semibold"
           params={{ id: leagueId, matchupId: matchup.id }}
+          search={code ? { code } : {}}
           to="/leagues/$id/matches/$matchupId"
         >
           Open
@@ -105,22 +112,33 @@ const SkipWeekButton = ({
       type="button"
       variant="outline"
     >
-      {skipped ? "Undo skip" : "Skip this week"}
+      {skipped ? "Undo my skip" : "Skip this week"}
     </Button>
   );
 };
 
 const WeekCard = ({
+  code,
   detail,
   userId,
   week,
 }: {
+  code: string | undefined;
   detail: PublicLeagueDetail;
   userId: string | undefined;
   week: BoardWeek;
 }) => {
   const open = week.status !== null && OPEN_WEEK.has(week.status);
+  // A void matchup may be the viewer's skip or the opponent's; the server
+  // answers WEEK_NOT_SKIPPED with friendly copy when it was the opponent.
   const skipped = viewerSkippedWeek(week.matchups, userId);
+  // The server refuses a skip once the viewer's match has a score.
+  const scored = week.matchups.some(
+    (matchup) =>
+      isMine(matchup, userId) &&
+      matchup.status !== "void" &&
+      (matchup.games.length > 0 || isFinalStatus(matchup.status))
+  );
   const due = open ? formatDueCountdown(week.dueAt) : null;
   const ordered = week.matchups.toSorted(
     (left, right) =>
@@ -140,7 +158,7 @@ const WeekCard = ({
           <LeaguePill tone={open ? "primary" : "neutral"}>
             {weekLabel(week.status)}
           </LeaguePill>
-          {skipped ? <LeaguePill>You skipped</LeaguePill> : null}
+          {skipped ? <LeaguePill>Week off</LeaguePill> : null}
         </div>
         <div className="flex items-center gap-2">
           {week.dueAt ? (
@@ -149,7 +167,7 @@ const WeekCard = ({
               {formatSessionWhen(week.dueAt, detail.league.timeZone)}
             </span>
           ) : null}
-          {open && detail.viewer.onRoster ? (
+          {open && detail.viewer.onRoster && !scored ? (
             <SkipWeekButton
               leagueId={detail.league.id}
               skipped={skipped}
@@ -166,6 +184,7 @@ const WeekCard = ({
         <ul className="space-y-2">
           {ordered.map((matchup) => (
             <WeekMatchRow
+              code={code}
               key={matchup.id}
               leagueId={detail.league.id}
               matchup={matchup}
@@ -220,6 +239,7 @@ export const ParkWeekView = ({
         <ol className="space-y-3">
           {weeks.toReversed().map((week) => (
             <WeekCard
+              code={code}
               detail={detail}
               key={week.weekNumber}
               userId={auth?.user.id}

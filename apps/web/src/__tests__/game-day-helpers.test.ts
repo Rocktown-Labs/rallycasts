@@ -105,6 +105,19 @@ describe("pickGameDaySession", () => {
     expect(pickGameDaySession(sessions.slice(0, 1))?.id).toBe("done");
     expect(pickGameDaySession([])).toBeNull();
   });
+
+  it("picks the soonest future session over a closer past one", () => {
+    const now = Date.parse("2026-03-10T00:00:00Z");
+    const list = [
+      { id: "past", scheduledAt: "2026-03-08T00:00:00Z", status: "scheduled" },
+      { id: "later", scheduledAt: "2026-03-20T00:00:00Z", status: "scheduled" },
+      { id: "soon", scheduledAt: "2026-03-13T00:00:00Z", status: "scheduled" },
+    ];
+    expect(pickGameDaySession(list, undefined, now)?.id).toBe("soon");
+    expect(pickGameDaySession(list.slice(0, 1), undefined, now)?.id).toBe(
+      "past"
+    );
+  });
 });
 
 describe("byes and ladder", () => {
