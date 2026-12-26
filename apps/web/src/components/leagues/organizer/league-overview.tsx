@@ -1,6 +1,8 @@
+import { buttonVariants } from "@rallycaststv/ui/components/button";
 import { Link } from "@tanstack/react-router";
 
-import { useLeague, useLeagueStandings } from "@/lib/hooks/use-leagues";
+import { useStandings } from "@/lib/hooks/use-game-day";
+import { useLeague } from "@/lib/hooks/use-leagues";
 import { useSiteOrigin } from "@/lib/hooks/use-site-origin";
 import {
   findLeaguePreset,
@@ -9,6 +11,7 @@ import {
   formatLeagueRhythm,
   leagueJoinUrl,
 } from "@/lib/league-labels";
+import { formatSessionWhen } from "@/lib/league-ops";
 
 import { ShareLeagueButton } from "../share-league-button";
 
@@ -29,16 +32,18 @@ const inviteCopy = (visibility: string) => {
   return "This league isn't listed. Players can only join with this invite link.";
 };
 
-/** The public standings route 404s for hidden leagues, so skip it there. */
-const StandingsPanel = ({
+const ctaClass = "text-primary text-sm font-semibold";
+
+/** Top of the table plus a link to the full standings tab. */
+const StandingsPreviewCard = ({
   id,
   isLadder,
 }: {
   id: string;
   isLadder: boolean;
 }) => {
-  const standings = useLeagueStandings(id);
-  const rows = (standings.data?.standings ?? []).slice(0, 10);
+  const standings = useStandings(id, { includeIneligible: true });
+  const rows = (standings.data?.standings ?? []).slice(0, 5);
   let emptyText = "Standings fill in after the first night of play.";
   if (standings.isPending) {
     emptyText = "Loading standings…";
@@ -47,9 +52,18 @@ const StandingsPanel = ({
   }
   return (
     <section className="border-border bg-card rounded-lg border p-5">
-      <h2 className="text-base font-bold">
-        {isLadder ? "Ladder" : "Standings"}
-      </h2>
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-base font-bold">
+          {isLadder ? "Ladder" : "Standings"}
+        </h2>
+        <Link
+          className={ctaClass}
+          params={{ id }}
+          to="/u/organizer/leagues/$id/standings"
+        >
+          Full {isLadder ? "ladder" : "standings"}
+        </Link>
+      </div>
       {rows.length === 0 ? (
         <p className="text-muted-foreground mt-2 text-sm">{emptyText}</p>
       ) : (
@@ -72,6 +86,48 @@ const StandingsPanel = ({
     </section>
   );
 };
+
+const GameDayCard = ({
+  id,
+  nextSessionId,
+  playoffEventId,
+}: {
+  id: string;
+  nextSessionId: string | null;
+  playoffEventId: string | null;
+}) => (
+  <section className="border-border bg-card space-y-3 rounded-lg border p-5">
+    <h2 className="text-base font-bold">Game Day</h2>
+    <p className="text-muted-foreground text-sm">
+      Check players in, pair rounds, enter scores and wrap up the night.
+    </p>
+    <div className="flex flex-wrap gap-2">
+      <Link
+        className={buttonVariants({ size: "sm" })}
+        params={{ id }}
+        search={nextSessionId ? { sessionId: nextSessionId } : {}}
+        to="/u/organizer/leagues/$id/matchups"
+      >
+        Open matchups
+      </Link>
+      <Link
+        className={buttonVariants({ size: "sm", variant: "outline" })}
+        params={{ id }}
+        search={nextSessionId ? { sessionId: nextSessionId } : {}}
+        to="/u/organizer/leagues/$id/check-in"
+      >
+        Check-in desk
+      </Link>
+      <Link
+        className={buttonVariants({ size: "sm", variant: "outline" })}
+        params={{ id }}
+        to="/u/organizer/leagues/$id/playoffs"
+      >
+        {playoffEventId ? "Playoff bracket" : "Seed playoffs"}
+      </Link>
+    </div>
+  </section>
+);
 
 export const OrganizerLeagueOverview = ({ id }: { id: string }) => {
   const { data } = useLeague(id);
@@ -99,16 +155,18 @@ export const OrganizerLeagueOverview = ({ id }: { id: string }) => {
           label="Next night"
           value={
             next
-              ? new Date(next.scheduledAt).toLocaleDateString([], {
-                  day: "numeric",
-                  month: "short",
-                  weekday: "short",
-                })
+              ? formatSessionWhen(next.scheduledAt, league.timeZone)
               : "Not scheduled"
           }
         />
         <Stat label="Entry" value={formatEntryFee(league.entryFeeCents)} />
       </div>
+
+      <GameDayCard
+        id={league.id}
+        nextSessionId={next?.id ?? null}
+        playoffEventId={league.playoffEventId}
+      />
 
       <section className="border-border bg-card space-y-3 rounded-lg border p-5">
         <h2 className="text-base font-bold">Invite players</h2>
@@ -166,18 +224,7 @@ export const OrganizerLeagueOverview = ({ id }: { id: string }) => {
             </p>
           ) : null}
         </section>
-        {league.visibility === "hidden" ? (
-          <section className="border-border bg-card rounded-lg border p-5">
-            <h2 className="text-base font-bold">
-              {isLadder ? "Ladder" : "Standings"}
-            </h2>
-            <p className="text-muted-foreground mt-2 text-sm">
-              Standings show here once the league is Public or Invite only.
-            </p>
-          </section>
-        ) : (
-          <StandingsPanel id={league.id} isLadder={isLadder} />
-        )}
+        <StandingsPreviewCard id={league.id} isLadder={isLadder} />
       </div>
     </div>
   );

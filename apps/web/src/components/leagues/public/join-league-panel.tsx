@@ -4,12 +4,102 @@ import { Label } from "@rallycaststv/ui/components/label";
 import { Link } from "@tanstack/react-router";
 import { CheckCircle2, Lock, UserPlus, Users } from "lucide-react";
 import { useState } from "react";
+import { toast } from "sonner";
 
+import { useLeagueCheckout, useLeaveLeague } from "@/lib/hooks/use-game-day";
 import type { PublicLeagueDetail } from "@/lib/hooks/use-leagues";
 import { LeagueApiError, useJoinLeague } from "@/lib/hooks/use-leagues";
 import { formatEntryFee, leagueCapacityCopy } from "@/lib/league-labels";
+import { leagueOpsErrorMessage } from "@/lib/league-ops";
 
 type JoinMode = "partner" | "solo";
+
+/** `?checkout=` flag Stripe sends players back with. */
+export type CheckoutReturn = "cancel" | "success";
+
+const isHandsOff = (detail: PublicLeagueDetail) =>
+  detail.league.operationMode === "autonomous";
+
+/** Starts Stripe checkout for the viewer's entry and leaves the page. */
+const useStartCheckout = (leagueId: string) => {
+  const checkout = useLeagueCheckout(leagueId);
+  const handleStart = () =>
+    checkout.mutate(undefined, {
+      onError: (error) => toast.error(leagueOpsErrorMessage(error)),
+      onSuccess: ({ checkoutUrl }) => {
+        window.location.assign(checkoutUrl);
+      },
+    });
+  return { handleStart, isPending: checkout.isPending };
+};
+
+const PayEntryButton = ({ leagueId }: { leagueId: string }) => {
+  const checkout = useStartCheckout(leagueId);
+  return (
+    <Button
+      className="h-10 w-full"
+      disabled={checkout.isPending}
+      onClick={checkout.handleStart}
+      type="button"
+    >
+      {checkout.isPending ? "Opening checkout…" : "Pay entry fee"}
+    </Button>
+  );
+};
+
+const LeaveLeagueButton = ({ leagueId }: { leagueId: string }) => {
+  const leave = useLeaveLeague(leagueId);
+  const [confirming, setConfirming] = useState(false);
+  if (!confirming) {
+    return (
+      <Button
+        className="w-full"
+        onClick={() => setConfirming(true)}
+        size="sm"
+        type="button"
+        variant="ghost"
+      >
+        Leave league
+      </Button>
+    );
+  }
+  return (
+    <div className="space-y-2" aria-label="Leave league">
+      <p className="text-muted-foreground text-xs">
+        You&apos;ll lose your spot. Paid entries are refunded.
+      </p>
+      <div className="flex gap-2">
+        <Button
+          disabled={leave.isPending}
+          onClick={() =>
+            leave.mutate(undefined, {
+              onError: (error) => toast.error(leagueOpsErrorMessage(error)),
+              onSuccess: (result) => {
+                const { refunded } = result as { refunded?: boolean };
+                toast.success(
+                  refunded ? "You left. Your entry is refunded." : "You left"
+                );
+              },
+            })
+          }
+          size="sm"
+          type="button"
+          variant="destructive"
+        >
+          {leave.isPending ? "Leaving…" : "Yes, leave"}
+        </Button>
+        <Button
+          onClick={() => setConfirming(false)}
+          size="sm"
+          type="button"
+          variant="outline"
+        >
+          Stay
+        </Button>
+      </div>
+    </div>
+  );
+};
 
 const PARTNER_FORMATS = new Set(["fixed_shuffle", "pool_play"]);
 
@@ -93,13 +183,43 @@ const returnPath = (detail: PublicLeagueDetail) => {
     : base;
 };
 
-export const JoinLeaguePanel = ({ detail }: { detail: PublicLeagueDetail }) => {
+const rosterCopy = (
+  detail: PublicLeagueDetail,
+  pendingFee: boolean,
+  checkout: CheckoutReturn | undefined
+) => {
+  const fee = formatEntryFee(detail.league.entryFeeCents).replace(" entry", "");
+  if (checkout === "success") {
+    return "Payment received. You're all set.";
+  }
+  if (isHandsOff(detail) && (pendingFee || checkout === "cancel")) {
+    return `Your spot is saved. Pay the ${fee} entry fee to lock it in.`;
+  }
+  if (pendingFee) {
+    return `Your spot is saved. Pay the ${fee} entry fee with the organizer before your first night.`;
+  }
+  return isHandsOff(detail)
+    ? "Your weekly matches show up here and in My matches."
+    : "We'll show your matches here once the next session is set.";
+};
+
+export const JoinLeaguePanel = ({
+  checkout,
+  detail,
+}: {
+  checkout?: CheckoutReturn;
+  detail: PublicLeagueDetail;
+}) => {
   const { league, viewer } = detail;
   const [joined, setJoined] = useState<null | { pendingFee: boolean }>(null);
-
-  const fee = formatEntryFee(league.entryFeeCents);
+  const pendingFee = joined?.pendingFee === true;
 
   if (viewer.onRoster || joined) {
+    const canPay =
+      isHandsOff(detail) &&
+      league.entryFeeCents > 0 &&
+      checkout !== "success" &&
+      (pendingFee || checkout === "cancel");
     return (
       <PanelFrame>
         <div className="flex items-start gap-3">
@@ -107,15 +227,27 @@ export const JoinLeaguePanel = ({ detail }: { detail: PublicLeagueDetail }) => {
           <div className="space-y-1">
             <h2 className="text-base font-bold">You&apos;re on the roster</h2>
             <p className="text-muted-foreground text-sm">
-              {joined?.pendingFee
-                ? `Your spot is saved. Pay the ${fee.replace(" entry", "")} entry fee with the organizer before your first night.`
-                : "We'll show your matches here once the next session is set."}
+              {rosterCopy(detail, pendingFee, checkout)}
             </p>
           </div>
         </div>
+        {canPay ? <PayEntryButton leagueId={league.id} /> : null}
+        {isHandsOff(detail) ? (
+          <Link
+            className="text-primary block text-center text-sm font-semibold"
+            to="/u/matches"
+          >
+            My matches
+          </Link>
+        ) : null}
+        {isHandsOff(detail) && league.status === "recruiting" ? (
+          <LeaveLeagueButton leagueId={league.id} />
+        ) : null}
       </PanelFrame>
     );
   }
+
+  const fee = formatEntryFee(league.entryFeeCents);
 
   const closed = closedState(detail);
   if (closed) {
@@ -162,6 +294,7 @@ const JoinLeagueForm = ({
 }) => {
   const { league } = detail;
   const join = useJoinLeague(detail.joinCode);
+  const checkout = useStartCheckout(league.id);
   const canPartner =
     league.matchupType === "doubles" &&
     PARTNER_FORMATS.has(league.sessionFormat ?? "");
@@ -259,7 +392,9 @@ const JoinLeagueForm = ({
 
       <Button
         className="h-10 w-full"
-        disabled={join.isPending || needsDivision || needsPartner}
+        disabled={
+          join.isPending || checkout.isPending || needsDivision || needsPartner
+        }
         onClick={() =>
           join.mutate(
             {
@@ -268,10 +403,14 @@ const JoinLeagueForm = ({
             },
             {
               onSuccess: (result) => {
-                const { member } = result as {
+                const { checkoutRequired, member } = result as {
+                  checkoutRequired?: boolean;
                   member?: { paymentStatus?: string };
                 };
                 onJoined({ pendingFee: member?.paymentStatus === "pending" });
+                if (checkoutRequired && isHandsOff(detail)) {
+                  checkout.handleStart();
+                }
               },
             }
           )

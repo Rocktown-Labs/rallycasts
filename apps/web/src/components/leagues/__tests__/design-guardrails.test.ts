@@ -30,6 +30,10 @@ const scannedFiles = () => [
   ...walk(leaguesDir),
   path.join(srcRoot, "routes", "leagues.$id.tsx"),
   path.join(srcRoot, "routes", "leagues.check-in.$token.tsx"),
+  path.join(srcRoot, "routes", "leagues_.$id.matches.$matchupId.tsx"),
+  path.join(srcRoot, "routes", "_auth", "u", "matches.tsx"),
+  path.join(srcRoot, "lib", "game-day.ts"),
+  path.join(srcRoot, "lib", "hooks", "use-game-day.ts"),
   ...readdirSync(organizerRoutesDir)
     .filter((entry) => entry.startsWith("leagues"))
     .map((entry) => path.join(organizerRoutesDir, entry)),

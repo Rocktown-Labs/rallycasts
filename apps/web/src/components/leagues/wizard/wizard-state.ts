@@ -1,3 +1,10 @@
+import {
+  MATCH_WINDOW_MAX,
+  MATCH_WINDOW_MIN,
+  browserTimeZone,
+  isValidTimeZone,
+  parseMatchWindow,
+} from "@/lib/game-day";
 import type {
   CreateLeagueInput,
   LeagueMatchupType,
@@ -18,20 +25,27 @@ export const LEAGUE_ENTRY_FEE_MAX_CENTS = 1_000_000;
 export const LEAGUE_COURTS_MAX = 50;
 export const LEAGUE_WEEKS_MAX = 52;
 
+export type LeagueOperationMode = "autonomous" | "staffed";
+export type AutonomousStartTrigger = "on_full" | "scheduled";
+
 export interface LeagueWizardState {
   courtCount: string;
   dayOfWeek: string;
   description: string;
   entryFee: string;
   locationLabel: string;
+  matchWindowDays: string;
   matchupType: LeagueMatchupType;
   maxUnits: string;
   name: string;
+  operationMode: LeagueOperationMode;
   organizationId: string;
   preset: LeaguePresetCopy | null;
   seasonStartDate: string;
   seasonWeeks: string;
   startTime: string;
+  startTrigger: AutonomousStartTrigger;
+  timeZone: string;
   visibility: LeagueVisibility;
 }
 
@@ -45,14 +59,18 @@ export const initialWizardState = (
   description: "",
   entryFee: "",
   locationLabel: "",
+  matchWindowDays: "7",
   matchupType: "doubles",
   maxUnits: "",
   name: "",
+  operationMode: "staffed",
   organizationId,
   preset: null,
   seasonStartDate: "",
   seasonWeeks: "8",
   startTime: "18:30",
+  startTrigger: "on_full",
+  timeZone: browserTimeZone(),
   visibility: "public",
 });
 
@@ -84,6 +102,41 @@ export const parseSeasonWeeks = (value: string) => {
   }
   const parsed = Number(value);
   return parsed >= 1 && parsed <= LEAGUE_WEEKS_MAX ? parsed : null;
+};
+
+export interface OperationsErrors {
+  matchWindowDays?: string;
+  seasonStartDate?: string;
+  timeZone?: string;
+}
+
+const DATE_KEY_RE = /^\d{4}-\d{2}-\d{2}$/u;
+
+/** Hands-off and time zone checks, shared by the wizard and settings. */
+export const operationsErrors = (fields: {
+  matchWindowDays: string;
+  operationMode: LeagueOperationMode;
+  seasonStartDate: string;
+  startTrigger: AutonomousStartTrigger;
+  timeZone: string;
+}): OperationsErrors => {
+  const errors: OperationsErrors = {};
+  if (!isValidTimeZone(fields.timeZone)) {
+    errors.timeZone = "Use a time zone like America/Chicago.";
+  }
+  if (fields.operationMode !== "autonomous") {
+    return errors;
+  }
+  if (parseMatchWindow(fields.matchWindowDays) === null) {
+    errors.matchWindowDays = `Pick ${MATCH_WINDOW_MIN} to ${MATCH_WINDOW_MAX} days.`;
+  }
+  if (
+    fields.startTrigger === "scheduled" &&
+    !DATE_KEY_RE.test(fields.seasonStartDate)
+  ) {
+    errors.seasonStartDate = "Pick a season start date to start on a schedule.";
+  }
+  return errors;
 };
 
 export interface StepTwoErrors {
@@ -139,6 +192,7 @@ export const buildCreatePayload = (
     !state.organizationId ||
     courts === null ||
     Object.keys(stepTwoErrors(state)).length > 0 ||
+    Object.keys(operationsErrors(state)).length > 0 ||
     maxUnits === null ||
     entryFeeCents === null ||
     seasonWeeks === null
@@ -156,8 +210,14 @@ export const buildCreatePayload = (
     organizationId: state.organizationId,
     seasonWeeks,
     sessionFormat: preset.sessionFormat,
+    timeZone: state.timeZone.trim(),
     visibility: state.visibility,
   };
+  if (state.operationMode === "autonomous") {
+    payload.operationMode = "autonomous";
+    payload.matchWindowDays = parseMatchWindow(state.matchWindowDays) ?? 7;
+    payload.startTrigger = state.startTrigger;
+  }
   if (state.description.trim()) {
     payload.description = state.description.trim();
   }
@@ -167,7 +227,7 @@ export const buildCreatePayload = (
   if (/^\d{2}:\d{2}$/u.test(state.startTime)) {
     payload.startTime = state.startTime;
   }
-  if (/^\d{4}-\d{2}-\d{2}$/u.test(state.seasonStartDate)) {
+  if (DATE_KEY_RE.test(state.seasonStartDate)) {
     payload.seasonStartAt = new Date(`${state.seasonStartDate}T12:00:00`);
   }
   return payload;

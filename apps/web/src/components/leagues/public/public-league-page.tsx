@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { Building2, Calendar, MapPin, SearchX, Users } from "lucide-react";
 
+import { parkMapUrl } from "@/lib/game-day";
 import type { PublicLeagueDetail } from "@/lib/hooks/use-leagues";
 import { LeagueApiError, usePublicLeague } from "@/lib/hooks/use-leagues";
 import { useSiteOrigin } from "@/lib/hooks/use-site-origin";
@@ -11,6 +12,7 @@ import {
   formatLeagueRhythm,
   leagueJoinUrl,
 } from "@/lib/league-labels";
+import { formatSessionWhen } from "@/lib/league-ops";
 
 import {
   isOfficialOrganization,
@@ -18,17 +20,10 @@ import {
   LeagueStatusBadge,
   OfficialBadge,
 } from "../league-badges";
+import { ParkWeekView } from "../park/park-week-view";
 import { ShareLeagueButton } from "../share-league-button";
+import type { CheckoutReturn } from "./join-league-panel";
 import { JoinLeaguePanel } from "./join-league-panel";
-
-const sessionDate = (value: string) =>
-  new Date(value).toLocaleString([], {
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    month: "short",
-    weekday: "short",
-  });
 
 export const LeagueNotFound = () => (
   <div className="mx-auto max-w-lg px-4 py-20 text-center">
@@ -92,7 +87,11 @@ const StandingsPreview = ({ detail }: { detail: PublicLeagueDetail }) => {
 
 const UpcomingSessions = ({ detail }: { detail: PublicLeagueDetail }) => (
   <section className="border-border bg-card rounded-lg border p-5">
-    <h2 className="text-base font-bold">Upcoming nights</h2>
+    <h2 className="text-base font-bold">
+      {detail.league.operationMode === "autonomous"
+        ? "Upcoming weeks"
+        : "Upcoming nights"}
+    </h2>
     {detail.upcomingSessions.length === 0 ? (
       <p className="text-muted-foreground mt-2 text-sm">
         The organizer hasn&apos;t posted the schedule yet.
@@ -108,7 +107,7 @@ const UpcomingSessions = ({ detail }: { detail: PublicLeagueDetail }) => (
               {session.title || `Night ${session.sessionNumber}`}
             </span>
             <span className="text-muted-foreground text-xs">
-              {sessionDate(session.scheduledAt)}
+              {formatSessionWhen(session.scheduledAt, detail.league.timeZone)}
             </span>
           </li>
         ))}
@@ -118,8 +117,12 @@ const UpcomingSessions = ({ detail }: { detail: PublicLeagueDetail }) => (
 );
 
 export const PublicLeagueView = ({
+  checkout,
+  code,
   detail,
 }: {
+  checkout?: CheckoutReturn;
+  code?: string;
   detail: PublicLeagueDetail;
 }) => {
   const { league, organization } = detail;
@@ -173,7 +176,14 @@ export const PublicLeagueView = ({
           </li>
           <li className="flex items-center gap-1.5">
             <MapPin aria-hidden className="size-4" />
-            {league.locationLabel}
+            <a
+              className="hover:text-primary underline-offset-2 hover:underline"
+              href={parkMapUrl(league.locationLabel)}
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              {league.locationLabel}
+            </a>
           </li>
           <li className="flex items-center gap-1.5">
             <Users aria-hidden className="size-4" />
@@ -206,11 +216,18 @@ export const PublicLeagueView = ({
               </ul>
             </section>
           ) : null}
+          {league.operationMode === "autonomous" ? (
+            <ParkWeekView code={code} detail={detail} />
+          ) : null}
           <StandingsPreview detail={detail} />
           <UpcomingSessions detail={detail} />
         </div>
         <aside className="space-y-4 lg:sticky lg:top-(--header-height) lg:self-start">
-          <JoinLeaguePanel detail={detail} key={league.id} />
+          <JoinLeaguePanel
+            checkout={checkout}
+            detail={detail}
+            key={league.id}
+          />
         </aside>
       </div>
     </div>
@@ -218,9 +235,11 @@ export const PublicLeagueView = ({
 };
 
 export const PublicLeaguePage = ({
+  checkout,
   code,
   id,
 }: {
+  checkout?: CheckoutReturn;
   code?: string;
   id: string;
 }) => {
@@ -260,5 +279,5 @@ export const PublicLeaguePage = ({
     );
   }
 
-  return <PublicLeagueView detail={data} />;
+  return <PublicLeagueView checkout={checkout} code={code} detail={data} />;
 };

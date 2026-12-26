@@ -82,13 +82,12 @@ export const OfficialBadge = () => (
   </LeaguePill>
 );
 
-/**
- * League organization summaries don't carry `isOfficial` yet (server
- * follow-up); read it defensively so the badge lights up once they do.
- */
-export const isOfficialOrganization = (organization: unknown) =>
+/** Official (platform-verified) clubs get the solid primary badge. */
+export const isOfficialOrganization = (
+  organization: object | null | undefined
+) =>
   Boolean(
     organization &&
-    typeof organization === "object" &&
-    (organization as { isOfficial?: unknown }).isOfficial === true
+    "isOfficial" in organization &&
+    organization.isOfficial === true
   );

@@ -13,11 +13,15 @@ import {
 } from "@/lib/league-labels";
 
 import { groupOrganizerLeagues } from "../organizer/league-groups";
-import { buildSettingsPatch } from "../organizer/league-settings";
+import {
+  buildSettingsPatch,
+  settingsFormFor,
+} from "../organizer/league-settings";
 import {
   applyPreset,
   buildCreatePayload,
   initialWizardState,
+  operationsErrors,
   stepTwoErrors,
 } from "../wizard/wizard-state";
 import { makeLeague } from "./fixtures";
@@ -114,19 +118,7 @@ describe("settings patch", () => {
   const league = makeLeague() as unknown as Parameters<
     typeof buildSettingsPatch
   >[0];
-  const form = {
-    courtCount: String(league.courtLabels.length || 1),
-    dayOfWeek: league.dayOfWeek === null ? "" : String(league.dayOfWeek),
-    description: league.description ?? "",
-    entryFee:
-      league.entryFeeCents > 0 ? String(league.entryFeeCents / 100) : "",
-    locationLabel: league.locationLabel,
-    maxUnits: String(league.maxUnits),
-    name: league.name,
-    seasonWeeks: String(league.seasonWeeks),
-    startTime: league.startTime ?? "",
-    visibility: league.visibility as "public",
-  };
+  const form = settingsFormFor(league);
 
   it("sends only changed fields", () => {
     expect(buildSettingsPatch(league, form)).toEqual({});
@@ -142,6 +134,85 @@ describe("settings patch", () => {
     expect(buildSettingsPatch(league, { ...form, maxUnits: "2" })).toBe(
       "Size must be a number from 4 to 512."
     );
+  });
+});
+
+describe("hands-off park settings", () => {
+  const [preset] = LEAGUE_PRESETS;
+  const ready = () => {
+    if (!preset) {
+      throw new Error("presets missing");
+    }
+    return applyPreset(
+      {
+        ...initialWizardState("org-1"),
+        locationLabel: "Park",
+        name: "Night",
+        timeZone: "America/Chicago",
+      },
+      preset
+    );
+  };
+
+  it("always sends the time zone and only sends park fields when hands-off", () => {
+    const staffed = buildCreatePayload(ready());
+    expect(staffed).toMatchObject({ timeZone: "America/Chicago" });
+    expect(staffed).not.toHaveProperty("operationMode");
+    expect(
+      buildCreatePayload({
+        ...ready(),
+        matchWindowDays: "10",
+        operationMode: "autonomous",
+      })
+    ).toMatchObject({
+      matchWindowDays: 10,
+      operationMode: "autonomous",
+      startTrigger: "on_full",
+    });
+  });
+
+  it("needs a valid zone, a 3 to 14 day window and a start date for scheduled starts", () => {
+    expect(
+      buildCreatePayload({ ...ready(), timeZone: "Mars/Base" })
+    ).toBeNull();
+    const auto = { ...ready(), operationMode: "autonomous" as const };
+    expect(operationsErrors({ ...auto, matchWindowDays: "2" })).toHaveProperty(
+      "matchWindowDays"
+    );
+    expect(
+      operationsErrors({ ...auto, startTrigger: "scheduled" })
+    ).toHaveProperty("seasonStartDate");
+    expect(
+      operationsErrors({
+        ...auto,
+        seasonStartDate: "2027-03-01",
+        startTrigger: "scheduled",
+      })
+    ).toEqual({});
+  });
+
+  it("patches mode changes and the start date in the league zone", () => {
+    const league = makeLeague({
+      timeZone: "America/Chicago",
+    }) as unknown as Parameters<typeof buildSettingsPatch>[0];
+    expect(
+      buildSettingsPatch(league, {
+        ...settingsFormFor(league),
+        operationMode: "autonomous",
+        seasonStartDate: "2027-03-01",
+        startTrigger: "scheduled",
+      })
+    ).toEqual({
+      operationMode: "autonomous",
+      seasonStartAt: "2027-03-01T18:00:00.000Z",
+      startTrigger: "scheduled",
+    });
+    expect(
+      buildSettingsPatch(league, {
+        ...settingsFormFor(league),
+        timeZone: "Nope/Zone",
+      })
+    ).toBe("Use a time zone like America/Chicago.");
   });
 });
 
@@ -185,17 +256,8 @@ describe("review fixes", () => {
       courtLabels: ["Center", "Back"],
     }) as unknown as Parameters<typeof buildSettingsPatch>[0];
     const patch = buildSettingsPatch(league, {
+      ...settingsFormFor(league),
       courtCount: "3",
-      dayOfWeek: league.dayOfWeek === null ? "" : String(league.dayOfWeek),
-      description: league.description ?? "",
-      entryFee:
-        league.entryFeeCents > 0 ? String(league.entryFeeCents / 100) : "",
-      locationLabel: league.locationLabel,
-      maxUnits: String(league.maxUnits),
-      name: league.name,
-      seasonWeeks: String(league.seasonWeeks),
-      startTime: league.startTime ?? "",
-      visibility: "public",
     });
     expect(patch).toEqual({ courtLabels: ["Center", "Back", "Court 3"] });
   });

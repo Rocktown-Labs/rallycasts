@@ -254,17 +254,56 @@ export const pickDeskSession = <
 const ERROR_COPY: Record<string, string> = {
   ALREADY_ON_ROSTER: "That person is already on the roster.",
   ALREADY_ON_TEAM: "That player is already on a team.",
+  ALREADY_PAID: "Your entry is already paid.",
+  ALREADY_SCORED: "This match already has a score. Refresh to see it.",
+  CANNOT_DISPUTE_OWN_SCORE: "You can't dispute a score your side entered.",
   CAPACITY_REACHED: "The league is full. Raise the limit in Settings first.",
+  CASTING_JOB_NOT_FOUND: "We couldn't find that cast.",
+  CASTING_JOB_NOT_OWNED: "You can only attach a cast you booked or filmed.",
   CHECK_IN_NOT_FOUND: "That player hasn't checked in yet.",
   CHECK_IN_NOT_OPEN: "Check-in isn't open yet.",
   CHECK_IN_TOKEN_EXPIRED:
     "This check-in link is invalid or has expired. Ask your organizer for the current QR code.",
   CHECK_IN_TOKEN_INVALID:
     "This check-in link is invalid or has expired. Ask your organizer for the current QR code.",
+  DISPUTE_WINDOW_CLOSED: "The 48-hour window to dispute this score has closed.",
+  DIVISION_MISMATCH: "That division doesn't match this session.",
+  DIVISION_REQUIRED: "Pick a division for the playoff bracket.",
   INVALID_STATUS_TRANSITION: "That change isn't allowed for this session now.",
+  LEAGUE_LOCKED: "This league can't change right now.",
+  LEAGUE_NOT_ACTIVE: "This league isn't active yet.",
+  LEAGUE_NOT_AUTONOMOUS: "Only hands-off park leagues work this way.",
+  MATCHUP_COMPLETED:
+    "This match is already final. Void it instead to keep the history.",
+  MATCHUP_DISPUTED:
+    "This score is under dispute. The organizer needs to settle it.",
+  MATCHUP_NOT_DISPUTABLE: "This match can't be disputed.",
+  MATCHUP_NOT_FOUND: "That match no longer exists. Refresh the page.",
+  MATCHUP_NOT_SCHEDULABLE: "This match can't be rescheduled now.",
+  MATCHUP_VOID: "This match was voided.",
+  MODE_LOCKED: "Hands-off mode can't change after recruiting ends.",
+  NOT_A_LADDER: "Only ladder leagues have steps.",
+  NOT_ENOUGH_CHECKED_IN: "Not enough players are checked in for a round yet.",
+  NOT_ENOUGH_ELIGIBLE:
+    "Not enough eligible players for that bracket. Lower the size or include ineligible players.",
   NOT_ON_ROSTER:
     "Your account isn't on this league's roster yet — talk to the organizer or use the join link.",
+  PAYMENTS_NOT_READY:
+    "This club can't take payments yet. Ask the organizer to finish Stripe setup.",
+  PAYMENT_NOT_REQUIRED: "This league is free to join.",
+  PLAYOFF_ALREADY_SEEDED: "Playoffs are already seeded for this league.",
+  PLAYOFF_EVENT_LOCKED:
+    "The playoff bracket has started, so it can't be re-seeded.",
   ROSTER_MEMBER_NOT_FOUND: "That player is no longer on the roster.",
+  ROUNDS_EXHAUSTED: "Every round for tonight has been played.",
+  ROUND_ALREADY_GENERATED:
+    "That round is already set. Use Replace round to redo it.",
+  ROUND_EMPTY: "This round has no matches yet.",
+  ROUND_HAS_COMPLETED_MATCHES:
+    "This round already has final scores, so it can't be replaced.",
+  ROUND_HAS_PENDING_MATCHUPS: "Some matches in this round still need scores.",
+  ROUND_OUT_OF_ORDER: "Finish the current round before starting the next.",
+  SCHEDULE_OUT_OF_WINDOW: "Pick a time inside this week's match window.",
   SESSION_HAS_COMPLETED_MATCHES:
     "This session already has finished matches, so it can't be changed.",
   SESSION_HAS_PENDING_MATCHUPS:
@@ -272,12 +311,24 @@ const ERROR_COPY: Record<string, string> = {
   SESSION_NOT_ACTIVE: "This session is closed.",
   SESSION_NOT_FOUND: "That session no longer exists.",
   SINGLES_NO_TEAMS: "Singles leagues don't use teams.",
+  STANDING_NOT_FOUND: "That player isn't in the standings yet.",
+  STRIPE_NOT_CONFIGURED: "Payments are offline right now. Try again later.",
   TEAM_FULL: "That team already has two starters.",
   TEAM_HAS_COMPLETED_MATCHES:
     "This team has played matches and can't be deleted. Make it inactive instead.",
   TEAM_INACTIVE: "That team is inactive. Reactivate it first.",
   TEAM_NOT_FOUND: "That team no longer exists.",
   USER_NOT_FOUND: "We couldn't find a RallyCasts account with that username.",
+  VENUE_REQUIRED: "Pick a venue before publishing the bracket.",
+  VIDEO_NOT_AVAILABLE: "That video isn't available.",
+  VIDEO_NOT_OWNED: "You can only attach your own video.",
+  VIDEO_WINDOW_CLOSED:
+    "Video can only be added until 7 days after the due date.",
+  WEEK_ALREADY_SCORED: "You already have a score this week, so you can't skip.",
+  WEEK_CLOSED: "This week is closed.",
+  WEEK_NOT_OPEN: "You can skip once the week opens.",
+  WEEK_NOT_SKIPPED: "You haven't skipped this week.",
+  WEEK_NOT_UNDOABLE: "This skip can't be undone anymore.",
 };
 
 /** Friendly copy for an API failure; falls back to the server message. */

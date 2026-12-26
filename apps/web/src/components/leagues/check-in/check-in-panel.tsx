@@ -1,10 +1,11 @@
-import { Button } from "@rallycaststv/ui/components/button";
+import { Button, buttonVariants } from "@rallycaststv/ui/components/button";
 import { cn } from "@rallycaststv/ui/lib/utils";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { Info } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { useGenerateRound } from "@/lib/hooks/use-game-day";
 import type {
   CheckInSort,
   LeagueSession,
@@ -80,7 +81,16 @@ const SessionControls = ({
   const update = useUpdateSession(leagueId);
   const start = useStartSession(leagueId);
   const end = useEndSession(leagueId);
-  const busy = update.isPending || start.isPending || end.isPending;
+  const generate = useGenerateRound(leagueId);
+  const navigate = useNavigate();
+  const busy =
+    update.isPending || start.isPending || end.isPending || generate.isPending;
+  const goToMatchups = () =>
+    navigate({
+      params: { id: leagueId },
+      search: { sessionId: session.id },
+      to: "/u/organizer/leagues/$id/matchups",
+    });
   const onError = toastOpsError;
 
   const endSession = (force: boolean) =>
@@ -137,6 +147,41 @@ const SessionControls = ({
           >
             Start session
           </Button>
+        ) : null}
+        {session.status === "active" && session.currentRound === 0 ? (
+          <Button
+            disabled={busy}
+            onClick={() =>
+              generate.mutate(
+                { roundNumber: 1, sessionId: session.id },
+                {
+                  onError: (error) => {
+                    if (isLeagueApiCode(error, "ROUND_ALREADY_GENERATED")) {
+                      goToMatchups();
+                      return;
+                    }
+                    onError(error);
+                  },
+                  onSuccess: () => {
+                    toast.success("Round 1 is set");
+                    goToMatchups();
+                  },
+                }
+              )
+            }
+          >
+            Generate Round 1
+          </Button>
+        ) : null}
+        {session.status === "active" || session.status === "completed" ? (
+          <Link
+            className={buttonVariants({ variant: "outline" })}
+            params={{ id: leagueId }}
+            search={{ sessionId: session.id }}
+            to="/u/organizer/leagues/$id/matchups"
+          >
+            Go to Matchups
+          </Link>
         ) : null}
         {session.status === "active" && !confirmForce ? (
           <Button
