@@ -11,6 +11,7 @@ import type {
 export interface LeagueOrganizationSummary {
   city: string | null;
   id: string;
+  isOfficial?: boolean;
   logoUrl: string | null;
   name: string;
   slug: string;
@@ -43,10 +44,12 @@ export interface LeagueSummary {
   ladderRollingCap: number;
   ladderStepFloor: number;
   locationLabel: string;
+  matchWindowDays?: number;
   matchupType: "doubles" | "singles" | "team";
   maxUnits: number;
   name: string;
   nextSession: LeagueNextSessionSummary | null;
+  operationMode?: "autonomous" | "staffed";
   organization: LeagueOrganizationSummary | null;
   organizationId: string | null;
   participationGraceSessions: number;
@@ -167,13 +170,16 @@ export interface CreateLeagueInput {
   ladderRollingCap?: number;
   ladderStepFloor?: number;
   locationLabel: string;
+  matchWindowDays?: number;
   matchupType?: "doubles" | "singles" | "team";
   maxUnits?: number;
   name: string;
+  operationMode?: "autonomous" | "staffed";
   organizationId: string;
   seasonWeeks?: number;
   sessionFormat: LeagueSessionFormat;
   startTime?: string;
+  timeZone?: string;
   visibility?: LeagueVisibility;
 }
 
@@ -196,6 +202,7 @@ export function usePublicLeagues(filters?: {
   organizationId?: string;
   q?: string;
   sessionFormat?: LeagueSessionFormat;
+  state?: string;
 }) {
   return useQuery({
     queryFn: () =>
@@ -212,6 +219,7 @@ export function usePublicLeagues(filters?: {
             ...(filters?.sessionFormat
               ? { sessionFormat: filters.sessionFormat }
               : {}),
+            ...(filters?.state ? { state: filters.state } : {}),
           },
         })
       ),
@@ -251,6 +259,7 @@ export function useJoinLeague(leagueId: string, joinCode: string) {
       });
       return readApiJson<{
         alreadyOnRoster?: boolean;
+        checkoutRequired?: boolean;
         member: {
           displayName: string;
           id: string;
