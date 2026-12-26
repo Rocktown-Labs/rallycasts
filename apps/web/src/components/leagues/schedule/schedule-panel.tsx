@@ -1,6 +1,7 @@
-import { Button } from "@rallycaststv/ui/components/button";
+import { env } from "@rallycaststv/env/web";
+import { Button, buttonVariants } from "@rallycaststv/ui/components/button";
 import { Link } from "@tanstack/react-router";
-import { CalendarPlus, Plus } from "lucide-react";
+import { CalendarDays, CalendarPlus, Plus } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -21,6 +22,7 @@ import {
   DEFAULT_SESSION_TIME,
   shortZoneName,
 } from "@/lib/league-ops";
+import { leagueCalendarUrl, leagueLinkCode } from "@/lib/league-wave5";
 
 import { LeaguePill } from "../league-badges";
 import {
@@ -247,6 +249,16 @@ export const SchedulePanel = ({ league }: { league: League }) => {
             <Button onClick={() => setMode("single")} variant="outline">
               <Plus aria-hidden className="size-4" /> Add one session
             </Button>
+            <a
+              className={buttonVariants({ variant: "outline" })}
+              href={leagueCalendarUrl(
+                env.VITE_SERVER_URL,
+                league.id,
+                leagueLinkCode(league.visibility, undefined, league.joinCode)
+              )}
+            >
+              <CalendarDays aria-hidden className="size-4" /> Calendar (.ics)
+            </a>
           </div>
         )
       }

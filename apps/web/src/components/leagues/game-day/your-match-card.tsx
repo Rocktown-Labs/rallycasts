@@ -3,6 +3,7 @@ import { toast } from "sonner";
 
 import { authClient } from "@/lib/auth-client";
 import { formatGames, formatLadderStep } from "@/lib/game-day";
+import type { ScoreRules } from "@/lib/game-day";
 import type { MyMatchup } from "@/lib/hooks/use-game-day";
 import {
   useMyMatchups,
@@ -11,6 +12,7 @@ import {
 } from "@/lib/hooks/use-game-day";
 import { usePublicLeague } from "@/lib/hooks/use-leagues";
 import { leagueOpsErrorMessage } from "@/lib/league-ops";
+import { pickSessionMatchup } from "@/lib/league-wave5";
 
 import { sideLabel } from "./matchup-card";
 import { ScoreEntryForm } from "./score-entry-form";
@@ -33,19 +35,26 @@ export const viewerSide = (
 /** "Your match" on the player's check-in page: opponents plus score entry. */
 export const YourMatchCard = ({
   leagueId,
+  rules: knownRules,
   sessionId,
 }: {
   leagueId: string;
+  /** From the check-in payload (A.2). Without it, read the public league. */
+  rules?: ScoreRules | null;
   sessionId: string;
 }) => {
   const { data: auth } = authClient.useSession();
   const userId = auth?.user.id;
   const mine = useMyMatchups("open");
-  const league = usePublicLeague(leagueId);
+  // The public read fails on private leagues, so only fall back to it when
+  // the check-in payload has no rules.
+  const league = usePublicLeague(knownRules ? "" : leagueId);
   const score = useScoreMatchup(leagueId);
-  const [matchup] = (mine.data?.matchups ?? [])
-    .filter((row) => row.leagueId === leagueId)
-    .toSorted((left, right) => right.roundNumber - left.roundNumber);
+  const matchup = pickSessionMatchup(
+    mine.data?.matchups ?? [],
+    leagueId,
+    sessionId
+  );
 
   if (!matchup) {
     return mine.isPending ? null : (
@@ -57,13 +66,15 @@ export const YourMatchCard = ({
   const side = viewerSide(matchup, userId);
   const mySide = side === "b" ? matchup.sideB : matchup.sideA;
   const theirSide = side === "b" ? matchup.sideA : matchup.sideB;
-  const rules = league.data
-    ? {
-        bestOf: league.data.league.bestOf,
-        pointTarget: league.data.league.pointTarget,
-        winBy: league.data.league.winBy,
-      }
-    : null;
+  const rules =
+    knownRules ??
+    (league.data
+      ? {
+          bestOf: league.data.league.bestOf,
+          pointTarget: league.data.league.pointTarget,
+          winBy: league.data.league.winBy,
+        }
+      : null);
 
   return (
     <section

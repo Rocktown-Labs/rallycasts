@@ -2,7 +2,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { apiClient } from "@/lib/api-client";
 
-import { LeagueApiError, leagueKeys, readLeagueJson } from "./use-leagues";
+import {
+  LeagueApiError,
+  leagueKeys,
+  leagueRest,
+  readLeagueJson,
+} from "./use-leagues";
 
 /**
  * Game Day, standings, playoffs (spec §7.8, slices 2A-11/12) and the park
@@ -33,6 +38,15 @@ export const gameDayKeys = {
     [...leagueKeys.all, "myMatchups", status] as const,
   myMatchupsAll: () => [...leagueKeys.all, "myMatchups"] as const,
   playoffs: (id: string) => [...leagueKeys.detail(id), "playoffs"] as const,
+  qualifiersPreview: (id: string, filter: QualifiersPreviewFilter) =>
+    [
+      ...leagueKeys.detail(id),
+      "qualifiersPreview",
+      filter.qualifierMode,
+      filter.perPool,
+      filter.divisionId ?? null,
+      filter.includeIneligible,
+    ] as const,
   standings: (id: string, filter: StandingsFilter = {}) =>
     [
       ...leagueKeys.detail(id),
@@ -224,17 +238,104 @@ export const useAdjustLadderStep = (id: string) => {
 // Playoffs
 // ---------------------------------------------------------------------------
 
+export type QualifierMode = "overall" | "pool_top_n";
+
 export interface SeedPlayoffsInput {
   courtLabels?: string[];
   divisionId?: string;
   includeIneligible?: boolean;
   name?: string;
+  /** Wave 5 (A.5): top N per pool. Only sent in "pool_top_n" mode. */
+  perPool?: number;
   publish?: boolean;
-  qualifiers: number;
+  qualifierMode?: QualifierMode;
+  /** Field size in "overall" mode; the server ignores it per pool. */
+  qualifiers?: number;
   replaceExisting?: boolean;
   startAt: string;
   venueId?: string;
 }
+
+/** Fields Wave 5 adds to the seeding response (A.5, A.6.5). */
+export interface SeedPlayoffsExtras {
+  announcementPostId?: string | null;
+  perPool?: number;
+  qualifierMode?: QualifierMode;
+  qualifiers?: number;
+}
+
+export interface QualifiersPreviewFilter {
+  divisionId?: string | null;
+  includeIneligible: boolean;
+  perPool: number;
+  qualifierMode: QualifierMode;
+}
+
+export interface PoolPreviewRow {
+  avgPointDiff: number;
+  displayName: string;
+  eligible: boolean;
+  losses: number;
+  pointsFor: number;
+  qualifying: boolean;
+  rankInPool: number;
+  subjectId: string;
+  winPct: number;
+  wins: number;
+}
+
+/** `GET /:id/playoffs/qualifiers-preview` (A.5). */
+export interface QualifiersPreview {
+  perPool: number;
+  pools: { poolLabel: string; rows: PoolPreviewRow[] }[];
+  qualifierMode: QualifierMode;
+  qualifiers: {
+    displayName: string;
+    poolLabel: string | null;
+    rankInPool: number | null;
+    representativeUserId: string | null;
+    subjectId: string;
+    teamId: string | null;
+  }[];
+  session: {
+    id: string;
+    poolCount: number;
+    scheduledAt: string;
+    weekNumber: number;
+  } | null;
+  totalQualifiers: number;
+}
+
+export const qualifiersPreviewPath = (
+  id: string,
+  filter: QualifiersPreviewFilter
+) => {
+  const query = new URLSearchParams({
+    includeIneligible: filter.includeIneligible ? "1" : "0",
+    qualifierMode: filter.qualifierMode,
+  });
+  if (filter.qualifierMode === "pool_top_n") {
+    query.set("perPool", String(filter.perPool));
+  }
+  if (filter.divisionId) {
+    query.set("divisionId", filter.divisionId);
+  }
+  return `/${encodeURIComponent(id)}/playoffs/qualifiers-preview?${query.toString()}`;
+};
+
+export const useQualifiersPreview = (
+  id: string,
+  filter: QualifiersPreviewFilter,
+  enabled = true
+) =>
+  useQuery({
+    enabled: enabled && id.length > 0,
+    queryFn: () =>
+      leagueRest<QualifiersPreview>(qualifiersPreviewPath(id, filter)),
+    queryKey: gameDayKeys.qualifiersPreview(id, filter),
+    retry: noRetryOnClientError,
+    staleTime: 10_000,
+  });
 
 export const usePlayoff = (id: string) =>
   useQuery({
@@ -244,13 +345,23 @@ export const usePlayoff = (id: string) =>
     retry: noRetryOnClientError,
   });
 
+const seedPlayoffsTyped = (id: string, json: { startAt: string }) => {
+  // Non-literal args, as the route's validator types don't flow through.
+  const args = { json, param: { id } };
+  return readLeagueJson(leagueApi.playoffs.$post(args));
+};
+type SeedPlayoffsResult = Awaited<ReturnType<typeof seedPlayoffsTyped>>;
+
 export const useSeedPlayoffs = (id: string) => {
   const invalidate = useInvalidateLeague(id);
   return useMutation({
-    mutationFn: (json: SeedPlayoffsInput) => {
-      const args = { json, param: { id } };
-      return readLeagueJson(leagueApi.playoffs.$post(args));
-    },
+    // Plain fetch: the Wave 5 fields (qualifierMode, perPool) are newer
+    // than the typed client, and older servers ignore them.
+    mutationFn: (json: SeedPlayoffsInput) =>
+      leagueRest<SeedPlayoffsResult & SeedPlayoffsExtras>(
+        `/${encodeURIComponent(id)}/playoffs`,
+        { body: json, method: "POST" }
+      ),
     onSuccess: invalidate,
   });
 };

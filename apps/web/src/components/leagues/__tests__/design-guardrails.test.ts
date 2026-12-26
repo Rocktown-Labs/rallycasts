@@ -34,6 +34,8 @@ const scannedFiles = () => [
   path.join(srcRoot, "routes", "_auth", "u", "matches.tsx"),
   path.join(srcRoot, "lib", "game-day.ts"),
   path.join(srcRoot, "lib", "hooks", "use-game-day.ts"),
+  path.join(srcRoot, "lib", "hooks", "use-league-posts.ts"),
+  path.join(srcRoot, "lib", "league-wave5.ts"),
   ...readdirSync(organizerRoutesDir)
     .filter((entry) => entry.startsWith("leagues"))
     .map((entry) => path.join(organizerRoutesDir, entry)),
@@ -69,6 +71,11 @@ describe("league design guardrails", () => {
     expect(files).toContain("routes/leagues.$id.tsx");
     expect(files).toContain("routes/_auth/u/organizer/leagues.new.tsx");
     expect(files).toContain("components/leagues/wizard/league-wizard.tsx");
+    expect(files).toContain(
+      "components/leagues/announcements/league-announcements.tsx"
+    );
+    expect(files).toContain("components/leagues/playoffs/pool-qualifiers.tsx");
+    expect(files).toContain("lib/league-wave5.ts");
     expect(files.length).toBeGreaterThan(15);
   });
 

@@ -286,6 +286,8 @@ const ERROR_COPY: Record<string, string> = {
   LEAGUE_LOCKED: "This league can't change right now.",
   LEAGUE_NOT_ACTIVE: "This league isn't active yet.",
   LEAGUE_NOT_AUTONOMOUS: "Only hands-off park leagues work this way.",
+  LEAGUE_POST_NOT_FOUND:
+    "That announcement was already removed. Refresh the page.",
   MATCHUP_COMPLETED:
     "This match is already final. Void it instead to keep the history.",
   MATCHUP_DISPUTED:
@@ -301,12 +303,20 @@ const ERROR_COPY: Record<string, string> = {
     "Not enough eligible players for that bracket. Lower the size or include ineligible players.",
   NOT_ON_ROSTER:
     "Your account isn't on this league's roster yet — talk to the organizer or use the join link.",
+  NO_COMPLETED_POOL_SESSION:
+    "Finish a pool play night first. Playoffs seed from the latest completed pools.",
   PAYMENTS_NOT_READY:
     "This club can't take payments yet. Ask the organizer to finish Stripe setup.",
   PAYMENT_NOT_REQUIRED: "This league is free to join.",
+  PER_POOL_INVALID: "Pick 1 to 8 qualifiers per pool.",
   PLAYOFF_ALREADY_SEEDED: "Playoffs are already seeded for this league.",
   PLAYOFF_EVENT_LOCKED:
     "The playoff bracket has started, so it can't be re-seeded.",
+  POST_NOT_EDITABLE:
+    "Automatic posts can't be edited. Delete it and post a new one instead.",
+  POST_TYPE_NOT_ALLOWED: "Only announcements can be posted here.",
+  QUALIFIER_MODE_NOT_SUPPORTED:
+    "Top per pool only works for pool play leagues.",
   ROSTER_MEMBER_NOT_FOUND: "That player is no longer on the roster.",
   ROUNDS_EXHAUSTED: "Every round for tonight has been played.",
   ROUND_ALREADY_GENERATED:
@@ -331,6 +341,8 @@ const ERROR_COPY: Record<string, string> = {
     "This team has played matches and can't be deleted. Make it inactive instead.",
   TEAM_INACTIVE: "That team is inactive. Reactivate it first.",
   TEAM_NOT_FOUND: "That team no longer exists.",
+  TOO_MANY_QUALIFIERS:
+    "That makes more than 64 qualifiers. Lower the number per pool.",
   USER_NOT_FOUND: "We couldn't find a RallyCasts account with that username.",
   VENUE_REQUIRED: "Pick a venue before publishing the bracket.",
   VIDEO_NOT_AVAILABLE: "That video isn't available.",

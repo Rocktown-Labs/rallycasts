@@ -2,6 +2,7 @@ import { Button } from "@rallycaststv/ui/components/button";
 import { Input } from "@rallycaststv/ui/components/input";
 import { Link } from "@tanstack/react-router";
 import { ArrowLeft, Video } from "lucide-react";
+import type { ReactNode } from "react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -412,6 +413,42 @@ const MatchDetail = ({
   );
 };
 
+const PageShell = ({ children }: { children: ReactNode }) => (
+  <div className="mx-auto max-w-3xl px-4 py-6">{children}</div>
+);
+
+/**
+ * Staffed leagues play on Game Day, so there is no self-scheduled match page.
+ * Players land here from older links or shared URLs (A.8.4).
+ */
+export const PlaysOnGameDayCard = ({
+  code,
+  id,
+  leagueName,
+}: {
+  code?: string;
+  id: string;
+  leagueName: string;
+}) => (
+  <OpsCard
+    description="Your organizer sets the matches and enters scores at each session."
+    title="Plays on Game Day"
+  >
+    <p className="text-sm">
+      {leagueName} runs with an organizer on site. Check in at the venue to see
+      your court and opponent.
+    </p>
+    <Link
+      className="text-primary text-sm font-semibold"
+      params={{ id }}
+      search={code ? { code } : {}}
+      to="/leagues/$id"
+    >
+      Open the league
+    </Link>
+  </OpsCard>
+);
+
 export const MatchDetailPage = ({
   code,
   id,
@@ -423,18 +460,35 @@ export const MatchDetailPage = ({
 }) => {
   const { data: auth } = authClient.useSession();
   const league = usePublicLeague(id, code);
-  const board = useLeagueBoard(id, code);
+  const staffed =
+    league.data !== undefined &&
+    league.data.league.operationMode !== "autonomous";
+  // Only hands-off leagues have a park board; skip the read for staffed ones.
+  const board = useLeagueBoard(id, code, league.isSuccess && !staffed);
 
-  if (league.isPending || board.isPending) {
+  if (league.data && staffed) {
     return (
-      <div className="mx-auto max-w-3xl px-4 py-6">
+      <PageShell>
+        <PlaysOnGameDayCard
+          code={code}
+          id={id}
+          leagueName={league.data.league.name}
+        />
+      </PageShell>
+    );
+  }
+  // A disabled board query stays pending, so wait on it only once the
+  // league has loaded.
+  if (league.isPending || (league.isSuccess && board.isPending)) {
+    return (
+      <PageShell>
         <OpsLoading rows={4} />
-      </div>
+      </PageShell>
     );
   }
   if (!(league.data && board.data)) {
     return (
-      <div className="mx-auto max-w-3xl px-4 py-6">
+      <PageShell>
         <OpsError
           error={league.error ?? board.error}
           onRetry={() => {
@@ -442,25 +496,18 @@ export const MatchDetailPage = ({
             board.refetch();
           }}
         />
-      </div>
+      </PageShell>
     );
   }
   if (!("weeks" in board.data)) {
     return (
-      <div className="mx-auto max-w-3xl px-4 py-6">
-        <OpsEmpty>
-          This league plays on Game Day. Your organizer sets the matches and
-          enters scores at each session.{" "}
-          <Link
-            className="text-primary font-semibold"
-            params={{ id }}
-            search={code ? { code } : {}}
-            to="/leagues/$id"
-          >
-            Open the league
-          </Link>
-        </OpsEmpty>
-      </div>
+      <PageShell>
+        <PlaysOnGameDayCard
+          code={code}
+          id={id}
+          leagueName={league.data.league.name}
+        />
+      </PageShell>
     );
   }
   const found = findBoardMatchup(boardWeeks(board.data), matchupId);
