@@ -114,16 +114,21 @@ export const LeagueStandingsTable = ({
 
 const AdjustStep = ({
   leagueId,
+  maxStep,
   onClose,
   row,
 }: {
   leagueId: string;
+  maxStep: number | null;
   onClose: () => void;
   row: StandingRow;
 }) => {
-  const [value, setValue] = useState(String(row.ladderStep ?? 1));
+  const [value, setValue] = useState(
+    row.ladderStep === null ? "" : String(row.ladderStep)
+  );
   const adjust = useAdjustLadderStep(leagueId);
-  const step = /^\d+$/u.test(value) ? Number(value) : 0;
+  const parsed = /^\d+$/u.test(value) ? Number(value) : 0;
+  const step = maxStep !== null && parsed > maxStep ? 0 : parsed;
   return (
     <form
       aria-label={`Adjust step for ${row.displayName}`}
@@ -152,6 +157,7 @@ const AdjustStep = ({
         className="h-8 w-20"
         id={`step-${row.id}`}
         inputMode="numeric"
+        max={maxStep ?? undefined}
         min={1}
         onChange={(event) => setValue(event.target.value)}
         type="number"
@@ -170,10 +176,13 @@ const AdjustStep = ({
 export const LadderStandingsTable = ({
   leagueId,
   manage = false,
+  maxStep = null,
   rows,
 }: {
   leagueId: string;
   manage?: boolean;
+  /** Lowest step on the ladder (largest number); null when unknown. */
+  maxStep?: number | null;
   rows: readonly StandingRow[];
 }) => {
   const [editing, setEditing] = useState<string | null>(null);
@@ -213,6 +222,7 @@ export const LadderStandingsTable = ({
             {manage && editing === row.id ? (
               <AdjustStep
                 leagueId={leagueId}
+                maxStep={maxStep}
                 onClose={() => setEditing(null)}
                 row={row}
               />

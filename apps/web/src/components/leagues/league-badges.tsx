@@ -88,6 +88,7 @@ export const isOfficialOrganization = (
 ) =>
   Boolean(
     organization &&
+    typeof organization === "object" &&
     "isOfficial" in organization &&
     organization.isOfficial === true
   );

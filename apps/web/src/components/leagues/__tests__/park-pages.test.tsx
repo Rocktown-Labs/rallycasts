@@ -157,7 +157,8 @@ describe("My matches", () => {
 
     expect(screen.getByText("Park Ladder · Week 2")).toBeTruthy();
     expect(screen.getByText("Pat")).toBeTruthy();
-    expect(screen.getByText(/left$/u)).toBeTruthy();
+    expect(screen.getByText(/^Due in /u)).toBeTruthy();
+    expect(screen.queryByText(/left$/u)).toBeNull();
 
     fireEvent.click(screen.getByRole("tab", { name: "Done" }));
     expect(hooks.myMatchups).toHaveBeenLastCalledWith("done");
@@ -166,6 +167,21 @@ describe("My matches", () => {
 });
 
 describe("Match detail", () => {
+  it("shows the forfeit winner when no games were played", () => {
+    hooks.board.mockReturnValue(
+      boardWith(match({ canScore: false, status: "forfeit", winnerSide: "b" }))
+    );
+    render(<MatchDetailPage id="lg-1" matchupId="m-1" />);
+    expect(screen.getByText(/Pat won by forfeit/u)).toBeTruthy();
+  });
+
+  it("points staffed-league matches back to Game Day", () => {
+    hooks.board.mockReturnValue(loaded({ matchups: [] }));
+    render(<MatchDetailPage id="lg-1" matchupId="m-1" />);
+    expect(screen.getByText(/This league plays on Game Day/u)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Open the league" })).toBeTruthy();
+  });
+
   it("keeps the invite code for private leagues", () => {
     hooks.board.mockReturnValue(boardWith(match()));
     render(<MatchDetailPage code="JOIN42" id="lg-1" matchupId="m-1" />);

@@ -5,6 +5,7 @@ import { RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import type { StandingsResponse } from "@/lib/hooks/use-game-day";
 import { useRecomputeStandings, useStandings } from "@/lib/hooks/use-game-day";
 import type { ManagedLeagueDetail } from "@/lib/hooks/use-leagues";
 
@@ -31,6 +32,10 @@ const emptyStandingsCopy = (filtered: boolean) =>
   filtered
     ? "No standings match these filters."
     : "No standings yet. They fill in after the first scored match.";
+
+/** Managers get the ladder floor (lowest step) in the config. */
+const ladderFloor = (config: StandingsResponse["config"]) =>
+  "ladderStepFloor" in config ? config.ladderStepFloor : null;
 
 /** Standings & ladder steps for organizers (spec §7.8, 2A-11). */
 export const StandingsPanel = ({ league }: { league: League }) => {
@@ -131,6 +136,7 @@ export const StandingsPanel = ({ league }: { league: League }) => {
         <LadderStandingsTable
           leagueId={league.id}
           manage
+          maxStep={ladderFloor(standings.data.config)}
           rows={standings.data.standings}
         />
       ) : null}

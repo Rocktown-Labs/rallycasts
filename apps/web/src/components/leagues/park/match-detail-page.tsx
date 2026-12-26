@@ -6,11 +6,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { authClient } from "@/lib/auth-client";
-import {
-  formatDueCountdown,
-  formatGames,
-  localInputToEpoch,
-} from "@/lib/game-day";
+import { formatDueCountdown, formatGames, isFinalStatus } from "@/lib/game-day";
 import type { ParkBoardWeek } from "@/lib/hooks/use-game-day";
 import {
   boardWeeks,
@@ -24,7 +20,11 @@ import {
 import type { PublicLeagueDetail } from "@/lib/hooks/use-leagues";
 import { usePublicLeague } from "@/lib/hooks/use-leagues";
 import { useMyVideos } from "@/lib/hooks/use-videos";
-import { formatSessionWhen, leagueOpsErrorMessage } from "@/lib/league-ops";
+import {
+  formatSessionWhen,
+  leagueOpsErrorMessage,
+  zonedInputToEpoch,
+} from "@/lib/league-ops";
 
 import { MatchupStatusPill, sideLabel } from "../game-day/matchup-card";
 import { ScoreEntryForm } from "../game-day/score-entry-form";
@@ -34,13 +34,11 @@ import {
   OpsError,
   OpsLoading,
   PlayerAvatar,
+  toastOpsError,
 } from "../ops-ui";
 
 type BoardWeek = ParkBoardWeek;
 type BoardMatchup = BoardWeek["matchups"][number];
-
-const toastError = (error: unknown) =>
-  toast.error(leagueOpsErrorMessage(error));
 
 export const findBoardMatchup = (
   weeks: readonly BoardWeek[],
@@ -97,11 +95,12 @@ const ScheduleCard = ({
 }) => {
   const schedule = useScheduleMatchup(leagueId);
   const [value, setValue] = useState("");
+  const proposed = zonedInputToEpoch(value, timeZone);
   const propose = (scheduledFor: number | null) =>
     schedule.mutate(
       { matchupId: matchup.id, scheduledFor },
       {
-        onError: toastError,
+        onError: toastOpsError,
         onSuccess: () => {
           setValue("");
           toast.success(scheduledFor ? "Time sent" : "Time cleared");
@@ -110,7 +109,7 @@ const ScheduleCard = ({
     );
   return (
     <OpsCard
-      description="Agree on a time with your opponent. Both sides see it here."
+      description="Agree on a time with your opponent. Times are in the league's time zone."
       title="Match time"
     >
       <p className="text-sm">
@@ -133,8 +132,8 @@ const ScheduleCard = ({
             />
           </label>
           <Button
-            disabled={schedule.isPending || localInputToEpoch(value) === null}
-            onClick={() => propose(localInputToEpoch(value))}
+            disabled={schedule.isPending || proposed === null}
+            onClick={() => propose(proposed)}
             size="sm"
             type="button"
           >
@@ -186,7 +185,7 @@ const VideoCard = ({
             disabled={remove.isPending}
             onClick={() =>
               remove.mutate(matchup.id, {
-                onError: toastError,
+                onError: toastOpsError,
                 onSuccess: () => toast.success("Video removed"),
               })
             }
@@ -230,7 +229,7 @@ const VideoCard = ({
               attach.mutate(
                 { matchupId: matchup.id, videoAssetId: videoId },
                 {
-                  onError: toastError,
+                  onError: toastOpsError,
                   onSuccess: () => toast.success("Video added"),
                 }
               )
@@ -274,7 +273,7 @@ const DisputeCard = ({
           dispute.mutate(
             { matchupId: matchup.id, reason: reason.trim() },
             {
-              onError: toastError,
+              onError: toastOpsError,
               onSuccess: () => toast.success("Dispute sent to the organizer"),
             }
           )
@@ -287,6 +286,27 @@ const DisputeCard = ({
       </Button>
     </OpsCard>
   );
+};
+
+const ResultLine = ({ matchup }: { matchup: BoardMatchup }) => {
+  if (matchup.games.length > 0) {
+    return (
+      <p className="text-sm">
+        <span className="font-semibold">Score:</span>{" "}
+        <span className="tabular-nums">{formatGames(matchup.games)}</span>
+      </p>
+    );
+  }
+  if (isFinalStatus(matchup.status) && matchup.winnerSide) {
+    const winner = matchup.winnerSide === "a" ? matchup.sideA : matchup.sideB;
+    return (
+      <p className="text-sm">
+        <span className="font-semibold">Result:</span> {sideLabel(winner)} won
+        by forfeit
+      </p>
+    );
+  }
+  return null;
 };
 
 const MatchDetail = ({
@@ -307,7 +327,6 @@ const MatchDetail = ({
   const inB = matchup.sideB.players.some((player) => player.userId === userId);
   const isPlayer = inA || inB;
   const due = formatDueCountdown(matchup.dueAt);
-  const done = matchup.games.length > 0;
   const { sessionId } = week;
 
   return (
@@ -336,12 +355,7 @@ const MatchDetail = ({
           <SideCard label="Side A" side={matchup.sideA} viewer={inA} />
           <SideCard label="Side B" side={matchup.sideB} viewer={inB} />
         </div>
-        {done ? (
-          <p className="text-sm">
-            <span className="font-semibold">Score:</span>{" "}
-            <span className="tabular-nums">{formatGames(matchup.games)}</span>
-          </p>
-        ) : null}
+        <ResultLine matchup={matchup} />
       </header>
 
       {isPlayer ? (
@@ -366,7 +380,7 @@ const MatchDetail = ({
                   sessionId,
                 },
                 {
-                  onError: toastError,
+                  onError: toastOpsError,
                   onSuccess: () => toast.success("Score sent"),
                 }
               )
@@ -423,6 +437,24 @@ export const MatchDetailPage = ({
             board.refetch();
           }}
         />
+      </div>
+    );
+  }
+  if (!("weeks" in board.data)) {
+    return (
+      <div className="mx-auto max-w-3xl px-4 py-6">
+        <OpsEmpty>
+          This league plays on Game Day. Your organizer sets the matches and
+          enters scores at each session.{" "}
+          <Link
+            className="text-primary font-semibold"
+            params={{ id }}
+            search={code ? { code } : {}}
+            to="/leagues/$id"
+          >
+            Open the league
+          </Link>
+        </OpsEmpty>
       </div>
     );
   }

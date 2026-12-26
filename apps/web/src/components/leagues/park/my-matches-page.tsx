@@ -26,7 +26,12 @@ const MyMatchRow = ({
   userId: string | undefined;
 }) => {
   const side = viewerSide(matchup, userId);
+  // Shown from the viewer's side; neutral "A vs B" when they aren't on it.
   const opponents = side === "b" ? matchup.sideA : matchup.sideB;
+  const games =
+    side === "b"
+      ? matchup.games.map((game) => ({ a: game.b, b: game.a }))
+      : matchup.games;
   const due = formatDueCountdown(matchup.dueAt);
   const overdue = due === "Overdue";
   return (
@@ -41,12 +46,19 @@ const MyMatchRow = ({
             {matchup.leagueName} · Week {matchup.weekNumber}
           </p>
           <p className="text-sm">
-            <span className="text-muted-foreground">vs </span>
+            {side ? (
+              <span className="text-muted-foreground">vs </span>
+            ) : (
+              <span className="font-semibold">
+                {sideLabel(matchup.sideA)}{" "}
+                <span className="text-muted-foreground font-normal">vs </span>
+              </span>
+            )}
             <span className="font-semibold">{sideLabel(opponents)}</span>
           </p>
-          {matchup.games.length > 0 ? (
+          {games.length > 0 ? (
             <p className="text-muted-foreground text-xs tabular-nums">
-              {formatGames(matchup.games)}
+              {formatGames(games)}
             </p>
           ) : null}
         </div>
@@ -58,7 +70,7 @@ const MyMatchRow = ({
                 overdue ? "text-destructive" : "text-primary"
               )}
             >
-              {overdue ? "Overdue" : `${due} left`}
+              {due}
             </span>
           ) : null}
           <MatchupStatusPill status={matchup.status} />
@@ -79,7 +91,8 @@ export const MyMatchesPage = () => {
       <header className="space-y-1">
         <h1 className="text-2xl font-bold tracking-tight">My matches</h1>
         <p className="text-muted-foreground text-sm">
-          Weekly park league matches. Open one to set a time or send the score.
+          Your league matches. Open a park league match to set a time or send
+          the score.
         </p>
       </header>
       <div className="flex gap-2" role="tablist">

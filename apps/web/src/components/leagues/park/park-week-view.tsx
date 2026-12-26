@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { authClient } from "@/lib/auth-client";
 import {
   formatDueCountdown,
+  formatGames,
   isFinalStatus,
   viewerSkippedWeek,
 } from "@/lib/game-day";
@@ -60,10 +61,10 @@ const WeekMatchRow = ({
       <span className="font-semibold">{sideLabel(matchup.sideA)}</span>
       <span className="text-muted-foreground"> vs </span>
       <span className="font-semibold">{sideLabel(matchup.sideB)}</span>
-      {matchup.sideAScore !== null && matchup.sideBScore !== null ? (
+      {matchup.games.length > 0 ? (
         <span className="text-muted-foreground tabular-nums">
           {" "}
-          · {matchup.sideAScore}-{matchup.sideBScore}
+          · {formatGames(matchup.games)}
         </span>
       ) : null}
     </span>

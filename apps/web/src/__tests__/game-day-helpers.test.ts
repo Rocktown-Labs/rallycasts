@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  checkoutReturnUrl,
   checkScore,
   computeByes,
   formatDueCountdown,
   formatGames,
   formatLadderStep,
   isValidTimeZone,
-  localInputToEpoch,
   parkMapUrl,
   parseCourtLabels,
   parseGameInputs,
@@ -17,6 +17,7 @@ import {
   previewSeeds,
   viewerSkippedWeek,
 } from "@/lib/game-day";
+import { zonedInputToEpoch } from "@/lib/league-ops";
 
 const rules = { bestOf: 3, pointTarget: 11, winBy: 2 };
 
@@ -203,13 +204,25 @@ describe("park leagues", () => {
 
   it("builds map links and parses inputs", () => {
     expect(parkMapUrl("Zilker Park")).toContain("query=Zilker%20Park");
-    expect(localInputToEpoch("")).toBeNull();
-    expect(localInputToEpoch("2026-03-01T10:00")).toBeTypeOf("number");
+    expect(zonedInputToEpoch("", "America/Chicago")).toBeNull();
+    expect(zonedInputToEpoch("2027-01-12T18:30", "America/New_York")).toBe(
+      Date.parse("2027-01-12T23:30:00.000Z")
+    );
     expect(parseMatchWindow("7")).toBe(7);
     expect(parseMatchWindow("2")).toBeNull();
     expect(parseMatchWindow("15")).toBeNull();
     expect(isValidTimeZone("America/Chicago")).toBe(true);
     expect(isValidTimeZone("Mars/Base")).toBe(false);
     expect(isValidTimeZone(" ")).toBe(false);
+  });
+});
+
+describe("checkoutReturnUrl", () => {
+  it("keeps the invite code and drops the old checkout flag", () => {
+    expect(
+      checkoutReturnUrl(
+        "https://app.example/leagues/lg-1?code=JOIN42&checkout=cancel#top"
+      )
+    ).toBe("https://app.example/leagues/lg-1?code=JOIN42");
   });
 });

@@ -400,14 +400,6 @@ export const parkMapUrl = (label: string) =>
   `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(label)}`;
 
 /** `<input type="datetime-local">` value → epoch ms, or null. */
-export const localInputToEpoch = (value: string) => {
-  if (!value) {
-    return null;
-  }
-  const parsed = new Date(value).getTime();
-  return Number.isNaN(parsed) ? null : parsed;
-};
-
 export const browserTimeZone = () => {
   try {
     return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
@@ -440,4 +432,12 @@ export const parseMatchWindow = (value: string) => {
   return parsed >= MATCH_WINDOW_MIN && parsed <= MATCH_WINDOW_MAX
     ? parsed
     : null;
+};
+
+/** Current page without the `?checkout=` flag, so Stripe returns here. */
+export const checkoutReturnUrl = (href: string) => {
+  const url = new URL(href);
+  url.searchParams.delete("checkout");
+  url.hash = "";
+  return url.toString();
 };

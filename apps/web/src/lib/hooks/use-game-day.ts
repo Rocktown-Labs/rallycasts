@@ -394,8 +394,9 @@ export const useSkipWeek = (id: string) => {
 
 export const useLeagueCheckout = (id: string) =>
   useMutation({
-    mutationFn: () => {
-      const args = { json: {}, param: { id } };
+    /** `returnTo` is where Stripe sends the player back (keeps `?code`). */
+    mutationFn: (returnTo?: string) => {
+      const args = { json: returnTo ? { returnTo } : {}, param: { id } };
       return readLeagueJson(leagueApi.checkout.$post(args)) as Promise<{
         checkoutUrl: string;
       }>;

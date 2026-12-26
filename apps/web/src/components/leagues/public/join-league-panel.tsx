@@ -6,6 +6,7 @@ import { CheckCircle2, Lock, UserPlus, Users } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { checkoutReturnUrl } from "@/lib/game-day";
 import { useLeagueCheckout, useLeaveLeague } from "@/lib/hooks/use-game-day";
 import type { PublicLeagueDetail } from "@/lib/hooks/use-leagues";
 import { LeagueApiError, useJoinLeague } from "@/lib/hooks/use-leagues";
@@ -27,7 +28,7 @@ const isHandsOff = (detail: PublicLeagueDetail) =>
 const useStartCheckout = (leagueId: string) => {
   const checkout = useLeagueCheckout(leagueId);
   const handleStart = () =>
-    checkout.mutate(undefined, {
+    checkout.mutate(checkoutReturnUrl(window.location.href), {
       onError: (error) => toast.error(leagueOpsErrorMessage(error)),
       onSuccess: ({ checkoutUrl }) => {
         window.location.assign(checkoutUrl);

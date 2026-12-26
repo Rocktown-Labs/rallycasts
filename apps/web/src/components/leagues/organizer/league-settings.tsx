@@ -367,25 +367,12 @@ const SettingsFormView = ({ league }: { league: League }) => {
               idPrefix="settings"
               lockedReason={modeLocked}
               onChange={set}
+              startDate={{
+                onChange: (seasonStartDate) => set({ seasonStartDate }),
+                value: form.seasonStartDate,
+              }}
               values={form}
             />
-            {form.operationMode === "autonomous" &&
-            form.startTrigger === "scheduled" ? (
-              <WizardField
-                htmlFor="settings-season-start"
-                label="Season start date"
-              >
-                <Input
-                  className="max-w-xs"
-                  id="settings-season-start"
-                  onChange={(event) =>
-                    set({ seasonStartDate: event.target.value })
-                  }
-                  type="date"
-                  value={form.seasonStartDate}
-                />
-              </WizardField>
-            ) : null}
           </WizardSection>
           <WizardSection title="Who can find it">
             <VisibilityPicker

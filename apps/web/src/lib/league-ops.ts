@@ -117,6 +117,19 @@ export const zonedDateTimeToIso = (
   return new Date(settled).toISOString();
 };
 
+/**
+ * A `datetime-local` value ("2027-01-12T18:30") read as wall time in the
+ * league zone, as epoch ms. Null when empty or malformed.
+ */
+export const zonedInputToEpoch = (
+  value: string,
+  timeZone: string | null | undefined
+) => {
+  const [date = "", time = ""] = value.split("T");
+  const iso = zonedDateTimeToIso(date, time.slice(0, 5), timeZone);
+  return iso ? new Date(iso).getTime() : null;
+};
+
 const pad = (value: number) => String(value).padStart(2, "0");
 
 /** The calendar date of `iso` in the league zone, as "YYYY-MM-DD". */

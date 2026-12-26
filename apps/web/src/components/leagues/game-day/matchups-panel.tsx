@@ -154,6 +154,25 @@ const ConfirmBar = ({
   </div>
 );
 
+/**
+ * Who can be paired tonight. Mirrors the server: with check-in on, only
+ * checked-in players; with it off, the whole roster unless sitting out.
+ */
+const playingTonight = <T extends { status: string }>(
+  rows: readonly T[],
+  checkInMode: boolean
+) =>
+  rows.filter((row) =>
+    checkInMode
+      ? row.status === "checked_in"
+      : row.status !== "sitting_out" && row.status !== "withdrawn"
+  );
+
+/** Team byes arrive once per team member; show each team once. */
+const uniqueByes = (byes: readonly ByeView[]) => [
+  ...new Map(byes.map((bye) => [bye.userId, bye])).values(),
+];
+
 // oxlint-disable-next-line complexity -- Round controls branch on open/closed round, exhausted rounds and the forced end flows.
 const Board = ({
   league,
@@ -190,8 +209,9 @@ const Board = ({
   const names = new Map(
     (desk.data?.participants ?? []).map((row) => [row.userId, row.displayName])
   );
-  const present = (desk.data?.participants ?? []).filter(
-    (row) => row.status === "checked_in"
+  const present = playingTonight(
+    desk.data?.participants ?? [],
+    league.checkInMode
   );
   const latest = openRound ?? rounds.at(-1);
   const byesFor = (roundNumber: number, matchups: GameDayMatchup[]) =>
@@ -221,10 +241,12 @@ const Board = ({
         onSuccess: (data) => {
           setConfirm(null);
           setLastByes({
-            byes: data.byes.map((bye) => ({
-              displayName: bye.teamName ?? bye.displayName,
-              userId: bye.teamId ?? bye.userId,
-            })),
+            byes: uniqueByes(
+              data.byes.map((bye) => ({
+                displayName: bye.teamName ?? bye.displayName,
+                userId: bye.teamId ?? bye.userId,
+              }))
+            ),
             roundNumber: data.roundNumber,
           });
           toast.success(

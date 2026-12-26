@@ -219,8 +219,13 @@ const SeedForm = ({
   const [publish, setPublish] = useState(false);
 
   const qualifiers = preset === "custom" ? parseQualifiers(custom) : preset;
-  const scopedDivision = divisions.length > 1 ? divisionId || null : null;
-  const needsDivision = divisions.length > 1 && !divisionId;
+  // Same gate as the server: more than one division among the standings.
+  const divisionIds = new Set(
+    (standings.data?.standings ?? []).map((row) => row.divisionId)
+  );
+  const divisionRequired = divisionIds.size > 1;
+  const scopedDivision = divisionId || null;
+  const needsDivision = divisionRequired && !divisionId;
   // No mixed-division preview: wait until a division is picked.
   const preview = previewSeeds(
     needsDivision ? [] : (standings.data?.standings ?? []),
@@ -279,7 +284,7 @@ const SeedForm = ({
         description="Seeds come straight from the standings. One click builds the bracket event."
         title={replaceExisting ? "Re-seed the draft bracket" : "Seed playoffs"}
       >
-        {divisions.length > 1 ? (
+        {divisionRequired || divisions.length > 1 ? (
           <WizardField
             error={needsDivision ? "Pick a division to seed." : undefined}
             htmlFor="playoff-division"
