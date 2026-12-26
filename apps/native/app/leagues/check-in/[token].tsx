@@ -106,7 +106,7 @@ export default function PlayerCheckInScreen() {
 
   const when = formatSessionWhen(session.scheduledAt, timeZone);
   const leagueMatchups = (myMatchups.data?.matchups ?? []).filter(
-    (m) => m.leagueId === leagueId
+    (m) => m.leagueId === leagueId && m.weekNumber === session.sessionNumber
   );
   const standings = publicLeague.data?.standings ?? [];
   const top5 = standings.slice(0, 5);

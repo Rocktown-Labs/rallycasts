@@ -317,6 +317,7 @@ export default function OrganizerMatchupsScreen() {
                   </Text>
                 )}
 
+                {/* Only show Replace/End while the latest generated round is still open (not yet completed). */}
                 {live && currentRoundNumber > (session?.currentRound ?? 0) ? (
                   <View className="flex-row gap-2">
                     <View className="flex-1">

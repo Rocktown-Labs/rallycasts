@@ -1,5 +1,5 @@
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -58,6 +58,18 @@ export default function OrganizerPlayoffsScreen() {
   const [dateText, setDateText] = useState(() =>
     zonedDateKey(new Date(Date.now() + 7 * 86_400_000).toISOString(), timeZone)
   );
+  const dateEditedRef = useRef(false);
+
+  useEffect(() => {
+    if (!dateEditedRef.current && league.data?.league.timeZone) {
+      setDateText(
+        zonedDateKey(
+          new Date(Date.now() + 7 * 86_400_000).toISOString(),
+          league.data.league.timeZone
+        )
+      );
+    }
+  }, [league.data?.league.timeZone]);
   const [timeText, setTimeText] = useState(DEFAULT_SESSION_TIME);
   const [venueIdText, setVenueIdText] = useState("");
   const [status, setStatus] = useState<{
@@ -246,7 +258,10 @@ export default function OrganizerPlayoffsScreen() {
             <View className="flex-1">
               <Field
                 label="Playoff date (YYYY-MM-DD)"
-                onChangeText={setDateText}
+                onChangeText={(val) => {
+                  dateEditedRef.current = true;
+                  setDateText(val);
+                }}
                 placeholder="2027-03-15"
                 value={dateText}
               />
