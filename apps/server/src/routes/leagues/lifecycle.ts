@@ -23,7 +23,6 @@ import {
 } from "../../lib/league/payments";
 import {
   legacyFormatMirror,
-  legacyFormatToModern,
   resolveLeagueDefaults,
   SESSION_FORMATS,
 } from "../../lib/league/presets";
@@ -42,6 +41,7 @@ import {
   listNextSessions,
   listTeamRows,
   STANDING_SORT_KEYS,
+  resolveSessionFormat,
   toLeagueSummary,
   toOrganizationSummary,
   validationErrorBody as validationError,
@@ -345,8 +345,7 @@ const prepareFormatPatch = async (
   data: UpdateLeagueInput
 ): Promise<FormatPatchResult> => {
   const nextContainer = data.containerType ?? record.containerType;
-  const currentSessionFormat =
-    record.sessionFormat ?? legacyFormatToModern(record.format).sessionFormat;
+  const currentSessionFormat = resolveSessionFormat(record);
   const nextFormat = data.sessionFormat ?? currentSessionFormat;
   const nextMatchup = data.matchupType ?? record.matchupType;
   const formatChanged =
