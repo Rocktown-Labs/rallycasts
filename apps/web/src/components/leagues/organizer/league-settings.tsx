@@ -3,6 +3,7 @@ import { Input } from "@rallycaststv/ui/components/input";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { parseMatchWindow } from "@/lib/game-day";
 import type {
   LeagueVisibility,
   ManagedLeagueDetail,
@@ -21,43 +22,126 @@ import {
   parseLeagueCapacity,
   WEEKDAY_NAMES,
 } from "@/lib/league-labels";
+import {
+  leagueOpsErrorMessage,
+  zonedDateKey,
+  zonedDateTimeToIso,
+} from "@/lib/league-ops";
 
 import { ShareLeagueButton } from "../share-league-button";
 import { WizardField, WizardSection, selectClassName } from "../wizard/field";
-import { VisibilityPicker } from "../wizard/step-operations";
+import { HandsOffFields, VisibilityPicker } from "../wizard/step-operations";
+import type {
+  AutonomousStartTrigger,
+  LeagueOperationMode,
+} from "../wizard/wizard-state";
 import {
   courtLabelsFor,
+  operationsErrors,
   parseCourtCount,
   parseSeasonWeeks,
 } from "../wizard/wizard-state";
 
 type League = ManagedLeagueDetail["league"];
 
-interface SettingsForm {
+export interface SettingsForm {
   courtCount: string;
   dayOfWeek: string;
   description: string;
   entryFee: string;
   locationLabel: string;
+  matchWindowDays: string;
   maxUnits: string;
   name: string;
+  operationMode: LeagueOperationMode;
+  seasonStartDate: string;
   seasonWeeks: string;
   startTime: string;
+  startTrigger: AutonomousStartTrigger;
+  timeZone: string;
   visibility: LeagueVisibility;
 }
 
-const toForm = (league: League): SettingsForm => ({
+const seasonStartKey = (league: League) =>
+  league.seasonStartAt
+    ? zonedDateKey(String(league.seasonStartAt), league.timeZone)
+    : "";
+
+export const settingsFormFor = (league: League): SettingsForm => ({
   courtCount: String(league.courtLabels.length || 1),
   dayOfWeek: league.dayOfWeek === null ? "" : String(league.dayOfWeek),
   description: league.description ?? "",
   entryFee: league.entryFeeCents > 0 ? String(league.entryFeeCents / 100) : "",
   locationLabel: league.locationLabel,
+  matchWindowDays: String(league.matchWindowDays ?? 7),
   maxUnits: league.maxUnits ? String(league.maxUnits) : "",
   name: league.name,
+  operationMode:
+    league.operationMode === "autonomous" ? "autonomous" : "staffed",
+  seasonStartDate: seasonStartKey(league),
   seasonWeeks: String(league.seasonWeeks),
   startTime: league.startTime ?? "",
+  startTrigger: league.startTrigger === "scheduled" ? "scheduled" : "on_full",
+  timeZone: league.timeZone ?? "",
   visibility: league.visibility as LeagueVisibility,
 });
+
+/** Hands-off mode, time zone, match window and start date changes. */
+const applyModePatch = (
+  league: League,
+  form: SettingsForm,
+  patch: UpdateLeagueInput
+): string | null => {
+  const errors = operationsErrors({
+    ...form,
+    // Hands-off leagues need a real zone: a blank one would run week
+    // deadlines in UTC. Staffed leagues may leave it unset.
+    timeZone:
+      form.operationMode === "autonomous"
+        ? form.timeZone.trim()
+        : form.timeZone.trim() || "UTC",
+  });
+  const first =
+    errors.timeZone ?? errors.matchWindowDays ?? errors.seasonStartDate;
+  if (first) {
+    return first;
+  }
+  // Clearing the field keeps the current zone rather than falling back to UTC.
+  const timeZone = form.timeZone.trim() || league.timeZone || null;
+  if (timeZone !== (league.timeZone ?? null)) {
+    patch.timeZone = timeZone;
+  }
+  if (form.operationMode !== league.operationMode) {
+    patch.operationMode = form.operationMode;
+  }
+  if (form.operationMode !== "autonomous") {
+    return null;
+  }
+  const window = parseMatchWindow(form.matchWindowDays);
+  if (window !== null && window !== league.matchWindowDays) {
+    patch.matchWindowDays = window;
+  }
+  if (form.startTrigger !== league.startTrigger) {
+    patch.startTrigger = form.startTrigger;
+  }
+  // Compare in the zone being saved, so a zone fix re-anchors the same date.
+  const currentStartKey = league.seasonStartAt
+    ? zonedDateKey(String(league.seasonStartAt), timeZone)
+    : "";
+  // Only a scheduled start uses the date; on-full leagues keep it untouched.
+  if (
+    form.startTrigger === "scheduled" &&
+    form.seasonStartDate &&
+    form.seasonStartDate !== currentStartKey
+  ) {
+    const iso = zonedDateTimeToIso(form.seasonStartDate, "12:00", timeZone);
+    if (!iso) {
+      return "Pick a real season start date.";
+    }
+    patch.seasonStartAt = iso;
+  }
+  return null;
+};
 
 /** Builds a PATCH with only changed fields; returns an error string if invalid. */
 // oxlint-disable-next-line complexity -- Linear field-by-field diff: one validate + compare per editable setting.
@@ -130,16 +214,24 @@ export const buildSettingsPatch = (
       ...courtLabelsFor(courts).slice(league.courtLabels.length),
     ];
   }
+  const modeError = applyModePatch(league, form, patch);
+  if (modeError) {
+    return modeError;
+  }
   return patch;
 };
 
 const SettingsFormView = ({ league }: { league: League }) => {
   const update = useUpdateLeague(league.id);
   const cancel = useCancelLeague(league.id);
-  const [form, setForm] = useState(() => toForm(league));
+  const [form, setForm] = useState(() => settingsFormFor(league));
   const [confirmCancel, setConfirmCancel] = useState(false);
   const origin = useSiteOrigin();
   const closed = league.status === "completed" || league.status === "cancelled";
+  const modeLocked =
+    league.status === "recruiting"
+      ? undefined
+      : "Hands-off mode is locked once recruiting ends.";
   const capacity = leagueCapacityCopy(league);
   const joinUrl = leagueJoinUrl(origin, {
     id: league.id,
@@ -160,7 +252,7 @@ const SettingsFormView = ({ league }: { league: League }) => {
       return;
     }
     update.mutate(patch, {
-      onError: (error) => toast.error(error.message),
+      onError: (error) => toast.error(leagueOpsErrorMessage(error)),
       onSuccess: () => toast.success("Settings saved"),
     });
   };
@@ -269,6 +361,22 @@ const SettingsFormView = ({ league }: { league: League }) => {
                 />
               </WizardField>
             </div>
+          </WizardSection>
+          <WizardSection title="How it runs">
+            <HandsOffFields
+              errors={operationsErrors({
+                ...form,
+                timeZone: form.timeZone.trim() || "UTC",
+              })}
+              idPrefix="settings"
+              lockedReason={modeLocked}
+              onChange={set}
+              startDate={{
+                onChange: (seasonStartDate) => set({ seasonStartDate }),
+                value: form.seasonStartDate,
+              }}
+              values={form}
+            />
           </WizardSection>
           <WizardSection title="Who can find it">
             <VisibilityPicker

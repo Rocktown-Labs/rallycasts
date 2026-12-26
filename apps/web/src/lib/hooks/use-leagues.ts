@@ -226,18 +226,6 @@ export const useCancelLeague = (id: string) => {
   });
 };
 
-export const useLeagueStandings = (id: string) =>
-  useQuery({
-    enabled: id.length > 0,
-    queryFn: () =>
-      readLeagueJson(
-        apiClient.api.v1.leagues[":id"].standings.$get({
-          param: { id },
-        })
-      ),
-    queryKey: [...leagueKeys.detail(id), "standings"],
-  });
-
 export type MyLeague = NonNullable<
   ReturnType<typeof useMyLeagues>["data"]
 >["leagues"][number];

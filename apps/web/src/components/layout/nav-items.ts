@@ -55,6 +55,7 @@ export const accountNavItems = [
     to: "/u/casts/all",
   },
   { icon: MessageSquare, label: "Messages", to: "/u/messages" },
+  { icon: Trophy, label: "My Matches", to: "/u/matches" },
   { icon: Swords, label: "Challenges", to: "/u/challenges" },
   { icon: Clock, label: "History", to: "/u/history/videos" },
   { icon: Settings, label: "Settings", to: "/u/settings" },

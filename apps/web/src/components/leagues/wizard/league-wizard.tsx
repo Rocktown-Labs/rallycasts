@@ -17,6 +17,7 @@ import {
   applyPreset,
   buildCreatePayload,
   initialWizardState,
+  operationsErrors,
   stepTwoErrors,
 } from "./wizard-state";
 import { WizardSummary } from "./wizard-summary";
@@ -105,8 +106,13 @@ const LeagueWizardForm = ({
       } else if (hasStepTwoErrors) {
         setShowErrors(true);
         setStep(2);
+      } else {
+        const [firstOpsError] = Object.values(operationsErrors(state));
+        if (firstOpsError) {
+          toast.error(firstOpsError);
+        }
       }
-      // Otherwise the courts field on step 3 shows its own error.
+      // Step 3 fields show their own errors inline.
       return;
     }
     createLeague.mutate(payload, {

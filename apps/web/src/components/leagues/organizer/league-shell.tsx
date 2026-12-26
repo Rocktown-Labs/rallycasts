@@ -124,6 +124,33 @@ export const OrganizerLeagueShell = ({
             inactiveProps={inactiveTab}
             className={tabClass}
             params={{ id }}
+            to="/u/organizer/leagues/$id/matchups"
+          >
+            Matchups
+          </Link>
+          <Link
+            activeProps={activeTab}
+            inactiveProps={inactiveTab}
+            className={tabClass}
+            params={{ id }}
+            to="/u/organizer/leagues/$id/standings"
+          >
+            Standings
+          </Link>
+          <Link
+            activeProps={activeTab}
+            inactiveProps={inactiveTab}
+            className={tabClass}
+            params={{ id }}
+            to="/u/organizer/leagues/$id/playoffs"
+          >
+            Playoffs
+          </Link>
+          <Link
+            activeProps={activeTab}
+            inactiveProps={inactiveTab}
+            className={tabClass}
+            params={{ id }}
             to="/u/organizer/leagues/$id/settings"
           >
             Settings
