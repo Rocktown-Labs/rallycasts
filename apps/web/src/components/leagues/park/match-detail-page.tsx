@@ -170,6 +170,9 @@ const VideoCard = ({
   const options = videos.data?.videos ?? [];
 
   if (matchup.video) {
+    // The server lets only the uploader (or a manager) remove it.
+    const { id: attachedId } = matchup.video;
+    const ownsVideo = options.some((video) => video.id === attachedId);
     return (
       <OpsCard title="Match video">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -181,20 +184,22 @@ const VideoCard = ({
             <Video aria-hidden className="size-4" />
             Watch video
           </Link>
-          <Button
-            disabled={remove.isPending}
-            onClick={() =>
-              remove.mutate(matchup.id, {
-                onError: toastOpsError,
-                onSuccess: () => toast.success("Video removed"),
-              })
-            }
-            size="sm"
-            type="button"
-            variant="ghost"
-          >
-            Remove
-          </Button>
+          {ownsVideo ? (
+            <Button
+              disabled={remove.isPending}
+              onClick={() =>
+                remove.mutate(matchup.id, {
+                  onError: toastOpsError,
+                  onSuccess: () => toast.success("Video removed"),
+                })
+              }
+              size="sm"
+              type="button"
+              variant="ghost"
+            >
+              Remove
+            </Button>
+          ) : null}
         </div>
       </OpsCard>
     );

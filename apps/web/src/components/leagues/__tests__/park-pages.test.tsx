@@ -175,6 +175,22 @@ describe("Match detail", () => {
     expect(screen.getByText(/Pat won by forfeit/u)).toBeTruthy();
   });
 
+  it("offers Remove only on the viewer's own video", () => {
+    hooks.board.mockReturnValue(
+      boardWith(match({ video: { id: "v-1", status: "ready" } }))
+    );
+    render(<MatchDetailPage id="lg-1" matchupId="m-1" />);
+    expect(screen.getByRole("button", { name: "Remove" })).toBeTruthy();
+    cleanup();
+
+    hooks.board.mockReturnValue(
+      boardWith(match({ video: { id: "v-other", status: "ready" } }))
+    );
+    render(<MatchDetailPage id="lg-1" matchupId="m-1" />);
+    expect(screen.getByText("Watch video")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+  });
+
   it("points staffed-league matches back to Game Day", () => {
     hooks.board.mockReturnValue(loaded({ matchups: [] }));
     render(<MatchDetailPage id="lg-1" matchupId="m-1" />);

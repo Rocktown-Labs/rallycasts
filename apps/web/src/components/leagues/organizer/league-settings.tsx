@@ -94,8 +94,12 @@ const applyModePatch = (
 ): string | null => {
   const errors = operationsErrors({
     ...form,
-    // A blank zone keeps the league unset; only check what was typed.
-    timeZone: form.timeZone.trim() || "UTC",
+    // Hands-off leagues need a real zone: a blank one would run week
+    // deadlines in UTC. Staffed leagues may leave it unset.
+    timeZone:
+      form.operationMode === "autonomous"
+        ? form.timeZone.trim()
+        : form.timeZone.trim() || "UTC",
   });
   const first =
     errors.timeZone ?? errors.matchWindowDays ?? errors.seasonStartDate;

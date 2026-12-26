@@ -33,9 +33,17 @@ const emptyStandingsCopy = (filtered: boolean) =>
     ? "No standings match these filters."
     : "No standings yet. They fill in after the first scored match.";
 
-/** Managers get the ladder floor (lowest step) in the config. */
-const ladderFloor = (config: StandingsResponse["config"]) =>
-  "ladderStepFloor" in config ? config.ladderStepFloor : null;
+/**
+ * Lowest ladder step (largest number) the server accepts. A division can
+ * override the league floor; managers get both in the response.
+ */
+const ladderFloor = (data: StandingsResponse, divisionId: string | null) => {
+  const division = data.divisions.find((row) => row.id === divisionId);
+  if (division?.ladderStepFloor) {
+    return division.ladderStepFloor;
+  }
+  return "ladderStepFloor" in data.config ? data.config.ladderStepFloor : null;
+};
 
 /** Standings & ladder steps for organizers (spec §7.8, 2A-11). */
 export const StandingsPanel = ({ league }: { league: League }) => {
@@ -136,7 +144,7 @@ export const StandingsPanel = ({ league }: { league: League }) => {
         <LadderStandingsTable
           leagueId={league.id}
           manage
-          maxStep={ladderFloor(standings.data.config)}
+          maxStep={ladderFloor(standings.data, divisionId)}
           rows={standings.data.standings}
         />
       ) : null}

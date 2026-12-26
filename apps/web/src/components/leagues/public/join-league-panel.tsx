@@ -240,12 +240,14 @@ export const JoinLeaguePanel = ({
 }) => {
   const { league, viewer } = detail;
   const [joined, setJoined] = useState<null | { pendingFee: boolean }>(null);
+  // Hides the roster view right away after leaving, before the refetch lands.
+  const [left, setLeft] = useState(false);
   const pendingFee = joined?.pendingFee === true;
   // Lives here, not in the join form: the form unmounts as soon as the join
   // lands, and the redirect must still run when checkout answers.
   const startCheckout = useStartCheckout(league.id);
 
-  if (viewer.onRoster || joined) {
+  if (!left && (viewer.onRoster || joined)) {
     // The public detail has no payment status, so Pay stays available on
     // paid hands-off leagues; the server answers ALREADY_PAID if it is done.
     const canPay =
@@ -279,7 +281,10 @@ export const JoinLeaguePanel = ({
         {isHandsOff(detail) && league.status === "recruiting" ? (
           <LeaveLeagueButton
             leagueId={league.id}
-            onLeft={() => setJoined(null)}
+            onLeft={() => {
+              setJoined(null);
+              setLeft(true);
+            }}
           />
         ) : null}
       </PanelFrame>
@@ -325,7 +330,10 @@ export const JoinLeaguePanel = ({
     <JoinLeagueForm
       checkout={startCheckout}
       detail={detail}
-      onJoined={setJoined}
+      onJoined={(result) => {
+        setLeft(false);
+        setJoined(result);
+      }}
     />
   );
 };

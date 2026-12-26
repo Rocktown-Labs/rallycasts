@@ -128,7 +128,8 @@ const AdjustStep = ({
   );
   const adjust = useAdjustLadderStep(leagueId);
   const parsed = /^\d+$/u.test(value) ? Number(value) : 0;
-  const step = maxStep !== null && parsed > maxStep ? 0 : parsed;
+  const tooHigh = maxStep !== null && parsed > maxStep;
+  const step = tooHigh ? 0 : parsed;
   return (
     <form
       aria-label={`Adjust step for ${row.displayName}`}
@@ -169,6 +170,11 @@ const AdjustStep = ({
       <Button onClick={onClose} size="sm" type="button" variant="ghost">
         Cancel
       </Button>
+      {tooHigh ? (
+        <p className="text-destructive w-full text-xs" role="alert">
+          The lowest step on this ladder is {maxStep}.
+        </p>
+      ) : null}
     </form>
   );
 };

@@ -442,10 +442,20 @@ const SeedForm = ({
         </Button>
       </OpsCard>
       <OpsCard
-        description={`${preview.seeds.length} of ${preview.poolSize} who can qualify`}
+        description={
+          needsDivision
+            ? "Waiting for a division"
+            : `${preview.seeds.length} of ${preview.poolSize} who can qualify`
+        }
         title="Seeded field"
       >
-        <SeedList seeds={preview.seeds} />
+        {needsDivision ? (
+          <p className="text-muted-foreground text-sm">
+            Pick a division to see who gets seeded.
+          </p>
+        ) : (
+          <SeedList seeds={preview.seeds} />
+        )}
       </OpsCard>
     </div>
   );

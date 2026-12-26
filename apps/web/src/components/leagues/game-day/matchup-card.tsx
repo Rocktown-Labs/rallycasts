@@ -101,6 +101,8 @@ export const MatchupCard = ({
   const busy = score.isPending || remove.isPending;
   const final = isFinalStatus(matchup.status);
   const isVoid = matchup.status === "void";
+  // A session closed elsewhere or a voided match also closes an open form.
+  const panel: Mode = readOnly || isVoid ? "idle" : mode;
   // The server only deletes scheduled/in-play matches; anything else voids.
   const canDelete =
     matchup.status === "scheduled" || matchup.status === "in_progress";
@@ -184,7 +186,7 @@ export const MatchupCard = ({
         </p>
       ) : null}
 
-      {mode === "score" ? (
+      {panel === "score" ? (
         <ScoreEntryForm
           initialGames={matchup.games}
           labelA={labelA}
@@ -211,7 +213,7 @@ export const MatchupCard = ({
         />
       ) : null}
 
-      {mode === "forfeit" ? (
+      {panel === "forfeit" ? (
         <div
           aria-label="Record a forfeit"
           className="border-border space-y-2 rounded-md border p-3"
@@ -241,24 +243,24 @@ export const MatchupCard = ({
         </div>
       ) : null}
 
-      {mode === "delete" || mode === "void" ? (
+      {panel === "delete" || panel === "void" ? (
         <div
-          aria-label={mode === "void" ? "Void match" : "Remove match"}
+          aria-label={panel === "void" ? "Void match" : "Remove match"}
           className="border-destructive/40 space-y-2 rounded-md border p-3"
         >
           <p className="text-sm">
-            {mode === "void"
+            {panel === "void"
               ? "Void this result? Standings drop it on the next recompute."
               : "Remove this match from the round?"}
           </p>
           <div className="flex flex-wrap gap-2">
             <Button
               disabled={busy}
-              onClick={() => submitDelete(mode === "void")}
+              onClick={() => submitDelete(panel === "void")}
               size="sm"
               variant="destructive"
             >
-              {mode === "void" ? "Void match" : "Remove"}
+              {panel === "void" ? "Void match" : "Remove"}
             </Button>
             <Button onClick={() => setMode("idle")} size="sm" variant="ghost">
               Cancel
