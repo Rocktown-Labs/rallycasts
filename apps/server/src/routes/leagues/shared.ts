@@ -13,10 +13,10 @@ import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Context } from "hono";
 
 import { getOrgManagerRole } from "../../lib/league/access";
+import { resolveLeagueSessionFormat } from "../../lib/league/persist-standings";
 import {
   LADDER_DEFAULT_SORT,
   LEAGUE_DEFAULT_SORT,
-  legacyFormatToModern,
 } from "../../lib/league/presets";
 import type {
   LeagueContainer,
@@ -305,10 +305,7 @@ export const parseStandingsSort = (
   return parsed.length > 0 ? parsed : [...fallback];
 };
 
-export const resolveSessionFormat = (
-  record: Pick<LeagueRecord, "format" | "sessionFormat">
-): SessionFormat =>
-  record.sessionFormat ?? legacyFormatToModern(record.format).sessionFormat;
+export const resolveSessionFormat = resolveLeagueSessionFormat;
 
 export const toOrganizationSummary = (
   record: OrganizationRecord

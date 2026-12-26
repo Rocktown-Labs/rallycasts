@@ -88,7 +88,9 @@ export const chunkedInsertStatements = <TTable extends SQLiteTable>(
   return statements;
 };
 
-const resolveFormat = (record: LeagueRecord): SessionFormat =>
+export const resolveLeagueSessionFormat = (
+  record: Pick<LeagueRecord, "format" | "sessionFormat">
+): SessionFormat =>
   record.sessionFormat ?? legacyFormatToModern(record.format).sessionFormat;
 
 /**
@@ -96,7 +98,7 @@ const resolveFormat = (record: LeagueRecord): SessionFormat =>
  * (spec 6.6 step 2).
  */
 export const standingsSubjectType = (record: LeagueRecord): SubjectType =>
-  PRESETS[resolveFormat(record)].requiresTeams &&
+  PRESETS[resolveLeagueSessionFormat(record)].requiresTeams &&
   record.matchupType !== "singles"
     ? "team"
     : "user";
@@ -341,7 +343,7 @@ export const loadStandingsSource = async (
         participationMinPct: record.participationMinPct,
         seasonEndAt: record.seasonEndAt ?? null,
         seasonStartAt: record.seasonStartAt ?? null,
-        sessionFormat: resolveFormat(record),
+        sessionFormat: resolveLeagueSessionFormat(record),
         standingsSort: parseSort(record),
       },
       matchups: standingsMatchups,
@@ -462,7 +464,11 @@ export const computeAndPersistStandings = async (
   return rows;
 };
 
-const ladderMovesFor = (args: {
+/**
+ * Computes tonight's ladder moves for one session. Shared by staffed session
+ * end and autonomous week close so both paths use identical pod/step logic.
+ */
+export const computeSessionLadderMoves = (args: {
   record: LeagueRecord;
   session: SessionRecord;
   source: StandingsSource;
@@ -504,6 +510,77 @@ const ladderMovesFor = (args: {
     sessionMatchups,
     stepFloor,
   });
+};
+
+/** Applies ladder moves to standings rows and re-ranks each division. */
+export const applyLadderMovesToStandings = (args: {
+  ladderMoves: LadderMove[];
+  rows: ComputedStanding[];
+  source: StandingsSource;
+}): ComputedStanding[] => {
+  if (args.ladderMoves.length === 0) {
+    return args.rows;
+  }
+  const moveByUser = new Map(
+    args.ladderMoves.map((move) => [move.userId, move])
+  );
+  return rerank(
+    args.rows.map((row) => {
+      const move =
+        row.subjectType === "user" ? moveByUser.get(row.subjectId) : null;
+      return move
+        ? {
+            ...row,
+            ladderStep: move.toStep,
+            previousStep: move.fromStep,
+            stepDelta: move.delta,
+          }
+        : row;
+    }),
+    args.source
+  );
+};
+
+/**
+ * Builds `league_ladder_step_history` insert rows for a session's moves.
+ * Pass `includeHeldMoves: false` to omit delta-0 held-pod moves that update
+ * standings metadata without a history row.
+ */
+export const buildLadderHistoryRows = (args: {
+  actorUserId: string | null;
+  includeHeldMoves?: boolean;
+  ladderMoves: LadderMove[];
+  leagueId: string;
+  now: Date;
+  rows: ComputedStanding[];
+  sessionDivisionId: string | null;
+  sessionId: string;
+}): (typeof leagueLadderStepHistory.$inferInsert)[] => {
+  const moves =
+    args.includeHeldMoves === false
+      ? args.ladderMoves.filter(
+          (move) => !(move.delta === 0 && move.reason === "hold_incomplete")
+        )
+      : args.ladderMoves;
+  const divisionByUser = new Map(
+    args.rows
+      .filter((row) => row.subjectType === "user")
+      .map((row) => [row.subjectId, row.divisionId])
+  );
+  return moves.map((move) => ({
+    createdAt: args.now,
+    createdByUserId: args.actorUserId,
+    delta: move.delta,
+    divisionId:
+      divisionByUser.get(move.userId) ?? args.sessionDivisionId ?? null,
+    fromStep: move.fromStep,
+    id: createId(),
+    leagueId: args.leagueId,
+    reason: move.reason,
+    sessionId: args.sessionId,
+    toStep: move.toStep,
+    userId: move.userId,
+  }));
 };
 
 export type CompleteSessionResult =
@@ -614,44 +691,27 @@ const persistSessionEnd = async (
     sessionStatus: new Map([[session.id, "completed"]]),
     voidMatchupIds: new Set(pending.map((row) => row.id)),
   });
-  let rows = computeSeasonStandings(source);
-  const ladderMoves = ladderMovesFor({ record, rows, session, source });
-  if (ladderMoves.length > 0) {
-    const moveByUser = new Map(ladderMoves.map((move) => [move.userId, move]));
-    rows = rerank(
-      rows.map((row) => {
-        const move =
-          row.subjectType === "user" ? moveByUser.get(row.subjectId) : null;
-        return move
-          ? {
-              ...row,
-              ladderStep: move.toStep,
-              previousStep: move.fromStep,
-              stepDelta: move.delta,
-            }
-          : row;
-      }),
-      source
-    );
-  }
-  const divisionByUser = new Map(
-    rows
-      .filter((row) => row.subjectType === "user")
-      .map((row) => [row.subjectId, row.divisionId])
-  );
-  const historyRows = ladderMoves.map((move) => ({
-    createdAt: now,
-    createdByUserId: args.actorUserId,
-    delta: move.delta,
-    divisionId: divisionByUser.get(move.userId) ?? session.divisionId ?? null,
-    fromStep: move.fromStep,
-    id: createId(),
+  const computedRows = computeSeasonStandings(source);
+  const ladderMoves = computeSessionLadderMoves({
+    record,
+    rows: computedRows,
+    session,
+    source,
+  });
+  const rows = applyLadderMovesToStandings({
+    ladderMoves,
+    rows: computedRows,
+    source,
+  });
+  const historyRows = buildLadderHistoryRows({
+    actorUserId: args.actorUserId,
+    ladderMoves,
     leagueId: record.id,
-    reason: move.reason,
+    now,
+    rows,
+    sessionDivisionId: session.divisionId ?? null,
     sessionId: session.id,
-    toStep: move.toStep,
-    userId: move.userId,
-  }));
+  });
 
   const otherOpenSessions = source.sessions.filter(
     (row) =>
