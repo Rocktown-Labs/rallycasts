@@ -198,6 +198,18 @@ export const HandsOffFields = ({
   );
 };
 
+/** The wizard's start date is "First night" on step 2, so point there. */
+const wizardOperationsErrors = (state: LeagueWizardState) => {
+  const errors = operationsErrors(state);
+  return errors.seasonStartDate
+    ? {
+        ...errors,
+        seasonStartDate:
+          "Set First night on the previous step to start on a schedule.",
+      }
+    : errors;
+};
+
 export const StepOperations = ({
   onChange,
   state,
@@ -214,7 +226,7 @@ export const StepOperations = ({
     </WizardSection>
     <WizardSection title="How it runs">
       <HandsOffFields
-        errors={operationsErrors(state)}
+        errors={wizardOperationsErrors(state)}
         idPrefix="league"
         onChange={onChange}
         values={state}

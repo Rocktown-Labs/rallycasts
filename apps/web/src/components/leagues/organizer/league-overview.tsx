@@ -88,18 +88,24 @@ const StandingsPreviewCard = ({
 };
 
 const GameDayCard = ({
+  handsOff,
   id,
   nextSessionId,
   playoffEventId,
 }: {
+  handsOff: boolean;
   id: string;
   nextSessionId: string | null;
   playoffEventId: string | null;
 }) => (
   <section className="border-border bg-card space-y-3 rounded-lg border p-5">
-    <h2 className="text-base font-bold">Game Day</h2>
+    <h2 className="text-base font-bold">
+      {handsOff ? "Weekly matches" : "Game Day"}
+    </h2>
     <p className="text-muted-foreground text-sm">
-      Check players in, pair rounds, enter scores and wrap up the night.
+      {handsOff
+        ? "Players set their own times and send scores. Step in on disputes or fix a score."
+        : "Check players in, pair rounds, enter scores and wrap up the night."}
     </p>
     <div className="flex flex-wrap gap-2">
       <Link
@@ -110,14 +116,16 @@ const GameDayCard = ({
       >
         Open matchups
       </Link>
-      <Link
-        className={buttonVariants({ size: "sm", variant: "outline" })}
-        params={{ id }}
-        search={nextSessionId ? { sessionId: nextSessionId } : {}}
-        to="/u/organizer/leagues/$id/check-in"
-      >
-        Check-in desk
-      </Link>
+      {handsOff ? null : (
+        <Link
+          className={buttonVariants({ size: "sm", variant: "outline" })}
+          params={{ id }}
+          search={nextSessionId ? { sessionId: nextSessionId } : {}}
+          to="/u/organizer/leagues/$id/check-in"
+        >
+          Check-in desk
+        </Link>
+      )}
       <Link
         className={buttonVariants({ size: "sm", variant: "outline" })}
         params={{ id }}
@@ -163,6 +171,7 @@ export const OrganizerLeagueOverview = ({ id }: { id: string }) => {
       </div>
 
       <GameDayCard
+        handsOff={league.operationMode === "autonomous"}
         id={league.id}
         nextSessionId={next?.id ?? null}
         playoffEventId={league.playoffEventId}

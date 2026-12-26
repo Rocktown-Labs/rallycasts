@@ -176,14 +176,18 @@ export const PublicLeagueView = ({
           </li>
           <li className="flex items-center gap-1.5">
             <MapPin aria-hidden className="size-4" />
-            <a
-              className="hover:text-primary underline-offset-2 hover:underline"
-              href={parkMapUrl(league.locationLabel)}
-              rel="noopener noreferrer"
-              target="_blank"
-            >
-              {league.locationLabel}
-            </a>
+            {league.locationLabel.trim() ? (
+              <a
+                className="hover:text-primary underline-offset-2 hover:underline"
+                href={parkMapUrl(league.locationLabel)}
+                rel="noopener noreferrer"
+                target="_blank"
+              >
+                {league.locationLabel}
+              </a>
+            ) : (
+              "Location to be announced"
+            )}
           </li>
           <li className="flex items-center gap-1.5">
             <Users aria-hidden className="size-4" />

@@ -213,6 +213,24 @@ describe("hands-off park settings", () => {
         timeZone: "Nope/Zone",
       })
     ).toBe("Use a time zone like America/Chicago.");
+    expect(
+      buildSettingsPatch(league, { ...settingsFormFor(league), timeZone: "" })
+    ).toEqual({});
+  });
+
+  it("anchors the wizard start date to noon in the league zone", () => {
+    expect(
+      buildCreatePayload({ ...ready(), seasonStartDate: "2027-03-01" })
+        ?.seasonStartAt
+    ).toEqual(new Date("2027-03-01T18:00:00.000Z"));
+    expect(
+      operationsErrors({
+        ...ready(),
+        operationMode: "autonomous",
+        seasonStartDate: "2027-02-31",
+        startTrigger: "scheduled",
+      })
+    ).toHaveProperty("seasonStartDate");
   });
 });
 

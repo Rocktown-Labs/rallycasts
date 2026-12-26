@@ -76,6 +76,15 @@ describe("checkScore", () => {
       ])
     ).toEqual([{ a: 11, b: 4 }]);
     expect(formatGames([{ a: 11, b: 4 }])).toBe("11-4");
+    const gap = parseGameInputs([
+      { a: "11", b: "4" },
+      { a: "", b: "" },
+      { a: "11", b: "6" },
+    ]);
+    expect(gap).toHaveLength(3);
+    expect(checkScore(gap, rules).error).toBe(
+      "Game 2 needs a score for both sides."
+    );
   });
 });
 

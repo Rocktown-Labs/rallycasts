@@ -22,6 +22,7 @@ import {
 } from "@/lib/hooks/use-game-day";
 import type { ManagedLeagueDetail } from "@/lib/hooks/use-leagues";
 import {
+  DEFAULT_SESSION_TIME,
   formatSessionWhen,
   isLeagueApiCode,
   leagueOpsErrorMessage,
@@ -38,6 +39,13 @@ import {
   PlayerAvatar,
 } from "../ops-ui";
 import { selectClassName, WizardField } from "../wizard/field";
+
+const PLAYOFF_STATUS_LABELS: Record<string, string> = {
+  cancelled: "Cancelled",
+  completed: "Completed",
+  draft: "Draft",
+  published: "Published",
+};
 
 type League = ManagedLeagueDetail["league"];
 type Playoff = NonNullable<PlayoffResponse["playoff"]>;
@@ -89,7 +97,7 @@ export const PlayoffSummaryCard = ({
     >
       <div className="flex flex-wrap items-center gap-2">
         <LeaguePill tone={draft ? "neutral" : "primary"}>
-          {draft ? "Draft" : "Published"}
+          {PLAYOFF_STATUS_LABELS[playoff.event.status] ?? playoff.event.status}
         </LeaguePill>
         {playoff.seededAt ? (
           <span className="text-muted-foreground text-xs">
@@ -197,21 +205,26 @@ const SeedForm = ({
       league.timeZone
     )
   );
-  const [time, setTime] = useState(league.startTime ?? "18:30");
+  const [time, setTime] = useState(league.startTime ?? DEFAULT_SESSION_TIME);
   const [venue, setVenue] = useState<{ id: string; name: string } | null>(null);
   const [courts, setCourts] = useState(league.courtLabels.join(", "));
   const [publish, setPublish] = useState(false);
 
   const qualifiers = preset === "custom" ? parseQualifiers(custom) : preset;
   const scopedDivision = divisions.length > 1 ? divisionId || null : null;
-  const preview = previewSeeds(standings.data?.standings ?? [], {
-    divisionId: scopedDivision,
-    includeIneligible,
-    qualifiers: qualifiers ?? 0,
-  });
-  const startAt = zonedDateTimeToIso(date, time, league.timeZone);
   const needsDivision = divisions.length > 1 && !divisionId;
-  const short = qualifiers !== null && preview.poolSize < qualifiers;
+  // No mixed-division preview: wait until a division is picked.
+  const preview = previewSeeds(
+    needsDivision ? [] : (standings.data?.standings ?? []),
+    {
+      divisionId: scopedDivision,
+      includeIneligible,
+      qualifiers: qualifiers ?? 0,
+    }
+  );
+  const startAt = zonedDateTimeToIso(date, time, league.timeZone);
+  const short =
+    !needsDivision && qualifiers !== null && preview.poolSize < qualifiers;
   const blocked =
     qualifiers === null || !startAt || needsDivision || short || seed.isPending;
 
@@ -329,7 +342,7 @@ const SeedForm = ({
           {short ? (
             <p className="text-destructive text-xs" role="alert">
               Only {preview.poolSize} can qualify. Lower the number
-              {preview.ineligibleCount > 0
+              {preview.ineligibleCount > 0 && !includeIneligible
                 ? " or include ineligible players"
                 : ""}
               .
@@ -337,7 +350,11 @@ const SeedForm = ({
           ) : null}
         </fieldset>
         <div className="grid gap-4 sm:grid-cols-2">
-          <WizardField htmlFor="playoff-date" label="Date">
+          <WizardField
+            error={startAt ? undefined : "Pick a valid date and time."}
+            htmlFor="playoff-date"
+            label="Date"
+          >
             <Input
               id="playoff-date"
               onChange={(event) => setDate(event.target.value)}

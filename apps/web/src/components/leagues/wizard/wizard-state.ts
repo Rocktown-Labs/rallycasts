@@ -1,4 +1,5 @@
 import {
+  MATCH_WINDOW_DEFAULT,
   MATCH_WINDOW_MAX,
   MATCH_WINDOW_MIN,
   browserTimeZone,
@@ -17,6 +18,7 @@ import {
   dollarsToCents,
   parseLeagueCapacity,
 } from "@/lib/league-labels";
+import { isRealDateKey, zonedDateTimeToIso } from "@/lib/league-ops";
 
 /** Mirrors the server create schema limits so errors show inline. */
 export const LEAGUE_NAME_MAX = 120;
@@ -110,8 +112,6 @@ export interface OperationsErrors {
   timeZone?: string;
 }
 
-const DATE_KEY_RE = /^\d{4}-\d{2}-\d{2}$/u;
-
 /** Hands-off and time zone checks, shared by the wizard and settings. */
 export const operationsErrors = (fields: {
   matchWindowDays: string;
@@ -132,7 +132,7 @@ export const operationsErrors = (fields: {
   }
   if (
     fields.startTrigger === "scheduled" &&
-    !DATE_KEY_RE.test(fields.seasonStartDate)
+    !isRealDateKey(fields.seasonStartDate)
   ) {
     errors.seasonStartDate = "Pick a season start date to start on a schedule.";
   }
@@ -215,7 +215,8 @@ export const buildCreatePayload = (
   };
   if (state.operationMode === "autonomous") {
     payload.operationMode = "autonomous";
-    payload.matchWindowDays = parseMatchWindow(state.matchWindowDays) ?? 7;
+    payload.matchWindowDays =
+      parseMatchWindow(state.matchWindowDays) ?? MATCH_WINDOW_DEFAULT;
     payload.startTrigger = state.startTrigger;
   }
   if (state.description.trim()) {
@@ -227,8 +228,14 @@ export const buildCreatePayload = (
   if (/^\d{2}:\d{2}$/u.test(state.startTime)) {
     payload.startTime = state.startTime;
   }
-  if (DATE_KEY_RE.test(state.seasonStartDate)) {
-    payload.seasonStartAt = new Date(`${state.seasonStartDate}T12:00:00`);
+  // Noon in the league's own zone, matching settings and schedule forms.
+  const seasonStartIso = zonedDateTimeToIso(
+    state.seasonStartDate,
+    "12:00",
+    state.timeZone.trim()
+  );
+  if (seasonStartIso) {
+    payload.seasonStartAt = new Date(seasonStartIso);
   }
   return payload;
 };

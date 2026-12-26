@@ -27,6 +27,11 @@ type League = ManagedLeagueDetail["league"];
 const divisionTab =
   "rounded-md border px-3 py-1 text-xs font-semibold whitespace-nowrap";
 
+const emptyStandingsCopy = (filtered: boolean) =>
+  filtered
+    ? "No standings match these filters."
+    : "No standings yet. They fill in after the first scored match.";
+
 /** Standings & ladder steps for organizers (spec §7.8, 2A-11). */
 export const StandingsPanel = ({ league }: { league: League }) => {
   const [divisionId, setDivisionId] = useState<string | null>(null);
@@ -76,7 +81,7 @@ export const StandingsPanel = ({ league }: { league: League }) => {
       description={
         isLadder
           ? "Players climb steps by finishing high in their pod. Step 1 is the top."
-          : `The green edge marks the top ${CUT_LINE_ROWS} eligible rows, the playoff line.`
+          : `The green edge marks the top ${CUT_LINE_ROWS} eligible rows, the usual playoff cut.`
       }
       title={isLadder ? "Ladder" : "Standings"}
     >
@@ -110,7 +115,7 @@ export const StandingsPanel = ({ league }: { league: League }) => {
       ) : null}
       {standings.data?.live ? (
         <LeaguePill tone="primary">
-          Live · includes tonight&apos;s scores
+          Live · updated with the latest results
         </LeaguePill>
       ) : null}
       {standings.isPending ? <OpsLoading rows={5} /> : null}
@@ -119,7 +124,7 @@ export const StandingsPanel = ({ league }: { league: League }) => {
       ) : null}
       {standings.data && standings.data.standings.length === 0 ? (
         <OpsEmpty>
-          No standings yet. They fill in after the first scored match.
+          {emptyStandingsCopy(divisionId !== null || eligibleOnly)}
         </OpsEmpty>
       ) : null}
       {standings.data && standings.data.standings.length > 0 && isLadder ? (

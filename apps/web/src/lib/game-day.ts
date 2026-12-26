@@ -25,6 +25,7 @@ const inRange = (value: number) =>
 export type GameProblem =
   | "GAME_NOT_FINISHED"
   | "IMPOSSIBLE_SCORE"
+  | "MISSING_SCORE"
   | "OUT_OF_RANGE"
   | "TIE";
 
@@ -32,6 +33,9 @@ export const checkGame = (
   game: GameScore,
   rules: Pick<ScoreRules, "pointTarget" | "winBy">
 ): { problem?: GameProblem; winner?: "a" | "b" } => {
+  if (Number.isNaN(game.a) || Number.isNaN(game.b)) {
+    return { problem: "MISSING_SCORE" };
+  }
   if (!(inRange(game.a) && inRange(game.b))) {
     return { problem: "OUT_OF_RANGE" };
   }
@@ -55,7 +59,8 @@ export const checkGame = (
 const PROBLEM_COPY: Record<GameProblem, string> = {
   GAME_NOT_FINISHED: "isn't finished yet",
   IMPOSSIBLE_SCORE: "can't end that way",
-  OUT_OF_RANGE: "needs scores from 0 to 99",
+  MISSING_SCORE: "needs a score for both sides",
+  OUT_OF_RANGE: `needs scores from 0 to ${MAX_GAME_POINTS}`,
   TIE: "can't end in a tie",
 };
 
@@ -67,21 +72,23 @@ export interface ScoreCheck {
   winner: "a" | "b" | null;
 }
 
-/** Parses raw inputs ("11", "") into games, ignoring trailing empty rows. */
+const isBlankRow = (row: { a: string; b: string }) =>
+  row.a.trim() === "" && row.b.trim() === "";
+
+/**
+ * Parses raw inputs ("11", "") into games. Only blank rows after the last
+ * filled one are dropped, so "Game N" in messages matches the row on screen.
+ */
 export const parseGameInputs = (rows: { a: string; b: string }[]) => {
-  const games: GameScore[] = [];
-  for (const row of rows) {
+  const lastFilled = rows.findLastIndex((row) => !isBlankRow(row));
+  return rows.slice(0, lastFilled + 1).map((row): GameScore => {
     const a = row.a.trim();
     const b = row.b.trim();
-    if (a === "" && b === "") {
-      continue;
-    }
-    games.push({
+    return {
       a: /^\d+$/u.test(a) ? Number(a) : Number.NaN,
       b: /^\d+$/u.test(b) ? Number(b) : Number.NaN,
-    });
-  }
-  return games;
+    };
+  });
 };
 
 export const checkScore = (
@@ -192,12 +199,6 @@ export const pickGameDaySession = <T extends SessionLike>(
 // ---------------------------------------------------------------------------
 // Matchups
 // ---------------------------------------------------------------------------
-
-export const PENDING_MATCHUP_STATUSES = new Set([
-  "disputed",
-  "in_progress",
-  "scheduled",
-]);
 
 export const MATCHUP_STATUS_LABELS: Record<string, string> = {
   completed: "Final",
@@ -418,6 +419,7 @@ export const isValidTimeZone = (value: string) => {
 
 export const MATCH_WINDOW_MIN = 3;
 export const MATCH_WINDOW_MAX = 14;
+export const MATCH_WINDOW_DEFAULT = 7;
 
 export const parseMatchWindow = (value: string) => {
   if (!/^\d+$/u.test(value.trim())) {

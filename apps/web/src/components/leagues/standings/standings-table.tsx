@@ -81,7 +81,6 @@ export const LeagueStandingsTable = ({
                 "border-border border-b last:border-b-0",
                 above.has(row.id) && "border-l-primary border-l-2"
               )}
-              data-cut={above.has(row.id) ? "above" : undefined}
               key={row.id}
             >
               <td className="py-2 pl-2 font-semibold tabular-nums">

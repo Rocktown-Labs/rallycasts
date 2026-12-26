@@ -191,7 +191,7 @@ export const useStandings = (
       const args = { param: { id }, query };
       return readLeagueJson(leagueApi.standings.$get(args));
     },
-    queryKey: gameDayKeys.standings(id, filter),
+    queryKey: [...gameDayKeys.standings(id, filter), code ?? null],
     refetchOnWindowFocus: true,
     retry: noRetryOnClientError,
     staleTime: 5000,

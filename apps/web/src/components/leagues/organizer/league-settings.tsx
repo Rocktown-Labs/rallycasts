@@ -23,7 +23,7 @@ import {
   WEEKDAY_NAMES,
 } from "@/lib/league-labels";
 import {
-  isLeagueApiCode,
+  leagueOpsErrorMessage,
   zonedDateKey,
   zonedDateTimeToIso,
 } from "@/lib/league-ops";
@@ -102,7 +102,8 @@ const applyModePatch = (
   if (first) {
     return first;
   }
-  const timeZone = form.timeZone.trim() || null;
+  // Clearing the field keeps the current zone rather than falling back to UTC.
+  const timeZone = form.timeZone.trim() || league.timeZone || null;
   if (timeZone !== (league.timeZone ?? null)) {
     patch.timeZone = timeZone;
   }
@@ -119,12 +120,12 @@ const applyModePatch = (
   if (form.startTrigger !== league.startTrigger) {
     patch.startTrigger = form.startTrigger;
   }
-  if (form.seasonStartDate && form.seasonStartDate !== seasonStartKey(league)) {
-    const iso = zonedDateTimeToIso(
-      form.seasonStartDate,
-      "12:00",
-      timeZone ?? league.timeZone
-    );
+  // Compare in the zone being saved, so a zone fix re-anchors the same date.
+  const currentStartKey = league.seasonStartAt
+    ? zonedDateKey(String(league.seasonStartAt), timeZone)
+    : "";
+  if (form.seasonStartDate && form.seasonStartDate !== currentStartKey) {
+    const iso = zonedDateTimeToIso(form.seasonStartDate, "12:00", timeZone);
     if (!iso) {
       return "Pick a real season start date.";
     }
@@ -242,12 +243,7 @@ const SettingsFormView = ({ league }: { league: League }) => {
       return;
     }
     update.mutate(patch, {
-      onError: (error) =>
-        toast.error(
-          isLeagueApiCode(error, "MODE_LOCKED")
-            ? "Hands-off mode can't change after recruiting ends."
-            : error.message
-        ),
+      onError: (error) => toast.error(leagueOpsErrorMessage(error)),
       onSuccess: () => toast.success("Settings saved"),
     });
   };
