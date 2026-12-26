@@ -471,3 +471,159 @@ export const buildSessionBody = (
   const title = values.title.trim();
   return { scheduledAt, title: title || null };
 };
+
+export interface StepDeltaInfo {
+  direction: "down" | "held" | "top" | "up";
+  text: string;
+}
+
+export const formatStepDelta = (args: {
+  ladderStep: number | null;
+  previousStep: number | null;
+  stepDelta: number | null;
+}): StepDeltaInfo | null => {
+  if (args.ladderStep === null) {
+    return null;
+  }
+  if (args.previousStep === null || args.stepDelta === null) {
+    if (args.ladderStep === 1) {
+      return { direction: "top", text: "Step 1 · Top" };
+    }
+    return { direction: "held", text: `Step ${args.ladderStep}` };
+  }
+  if (args.stepDelta > 0) {
+    return {
+      direction: "up",
+      text: `Step ${args.previousStep} → Step ${args.ladderStep} (+${args.stepDelta})`,
+    };
+  }
+  if (args.stepDelta < 0) {
+    return {
+      direction: "down",
+      text: `Step ${args.previousStep} → Step ${args.ladderStep} (${args.stepDelta})`,
+    };
+  }
+  if (args.ladderStep === 1) {
+    return { direction: "top", text: "Step 1 · Top" };
+  }
+  return { direction: "held", text: `Step ${args.ladderStep} (held)` };
+};
+
+export interface ScoreRules {
+  bestOf: 1 | 3 | 5;
+  pointTarget: number;
+  winBy: number;
+}
+
+export const MAX_GAME_SCORE = 99;
+
+export const sideDisplay = (
+  side: { label: string | null; players: { displayName: string }[] },
+  fallback: string
+) =>
+  side.label || side.players.map((p) => p.displayName).join(" / ") || fallback;
+
+export const validateGameScore = (
+  a: number,
+  b: number,
+  rules: Pick<ScoreRules, "pointTarget" | "winBy">
+): { reason?: string; valid: boolean; winner?: "a" | "b" } => {
+  if (
+    !Number.isInteger(a) ||
+    !Number.isInteger(b) ||
+    a < 0 ||
+    b < 0 ||
+    a > MAX_GAME_SCORE ||
+    b > MAX_GAME_SCORE
+  ) {
+    return {
+      reason: `Scores must be whole numbers between 0 and ${MAX_GAME_SCORE}.`,
+      valid: false,
+    };
+  }
+  if (a === b) {
+    return { reason: "Games cannot end in a tie.", valid: false };
+  }
+  const high = Math.max(a, b);
+  const low = Math.min(a, b);
+  if (high < rules.pointTarget) {
+    return {
+      reason: `Winner must reach at least ${rules.pointTarget}.`,
+      valid: false,
+    };
+  }
+  if (high - low < rules.winBy) {
+    return {
+      reason: `Must win by ${rules.winBy} (e.g. ${high}-${high - rules.winBy}).`,
+      valid: false,
+    };
+  }
+  // A deuce game ends immediately when a side leads by `winBy` (when winBy >= 2).
+  if (
+    high > rules.pointTarget &&
+    (rules.winBy < 2 || high - low !== rules.winBy)
+  ) {
+    return {
+      reason: `Deuce games finish as soon as a side leads by ${rules.winBy}.`,
+      valid: false,
+    };
+  }
+  return { valid: true, winner: a > b ? "a" : "b" };
+};
+
+export const validateMatchGames = (
+  games: { a: number; b: number }[],
+  rules: ScoreRules
+): { message: string | null; valid: boolean } => {
+  const winsNeeded = Math.ceil(rules.bestOf / 2);
+  if (games.length < winsNeeded) {
+    return { message: `Enter at least ${winsNeeded} game(s).`, valid: false };
+  }
+  if (games.length > rules.bestOf) {
+    return { message: `Best of ${rules.bestOf} allows at most ${rules.bestOf} games.`, valid: false };
+  }
+  let winsA = 0;
+  let winsB = 0;
+  for (let i = 0; i < games.length; i += 1) {
+    const game = games[i];
+    if (!game) {
+      return { message: `Game ${i + 1} is missing.`, valid: false };
+    }
+    if (winsA >= winsNeeded || winsB >= winsNeeded) {
+      return { message: `Remove extra games after the match is clinched.`, valid: false };
+    }
+    const check = validateGameScore(game.a, game.b, rules);
+    if (!check.valid) {
+      return { message: `Game ${i + 1}: ${check.reason}`, valid: false };
+    }
+    if (check.winner === "a") {
+      winsA += 1;
+    } else {
+      winsB += 1;
+    }
+  }
+  if (winsA < winsNeeded && winsB < winsNeeded) {
+    return { message: `One side needs ${winsNeeded} game wins to finish.`, valid: false };
+  }
+  return { message: null, valid: true };
+};
+
+export const formatDueCountdown = (dueAtIso: string | null, nowMs = Date.now()): string | null => {
+  if (!dueAtIso) {
+    return null;
+  }
+  const dueMs = Date.parse(dueAtIso);
+  if (!Number.isFinite(dueMs)) {
+    return null;
+  }
+  const diffMs = dueMs - nowMs;
+  if (diffMs < 0) {
+    return "Overdue";
+  }
+  const hours = Math.floor(diffMs / 3_600_000);
+  if (hours < 24) {
+    return hours < 1 ? "Due in <1h" : `Due in ${hours}h`;
+  }
+  const days = Math.ceil(diffMs / 86_400_000);
+  return days === 1 ? "Due tomorrow" : `Due in ${days}d`;
+};
