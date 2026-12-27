@@ -12,6 +12,7 @@ import {
 import type { LeaguePostView } from "@/lib/hooks/use-league-posts";
 import { LeagueApiError } from "@/lib/hooks/use-leagues";
 import { ANNOUNCEMENT_MAX_LENGTH } from "@/lib/league-wave5";
+import { formatDateAndTime } from "@/lib/time-format";
 
 import { LeaguePill } from "../league-badges";
 import {
@@ -36,12 +37,7 @@ const postedAt = (iso: string) => {
   const date = new Date(iso);
   return Number.isNaN(date.getTime())
     ? ""
-    : date.toLocaleString("en-US", {
-        day: "numeric",
-        hour: "numeric",
-        minute: "2-digit",
-        month: "short",
-      });
+    : formatDateAndTime(date, { weekday: false });
 };
 
 const authorName = (post: LeaguePostView) =>

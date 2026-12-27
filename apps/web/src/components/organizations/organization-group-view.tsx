@@ -26,6 +26,7 @@ import {
   useJoinOrganization,
   useLeaveOrganization,
 } from "@/lib/hooks/use-organizations";
+import { formatTimeOfDay } from "@/lib/time-format";
 
 import { OrganizationComposer } from "./organization-composer";
 import type { LightboxPostItem } from "./organization-media-lightbox";
@@ -424,11 +425,7 @@ function OrganizationEventsTab({
                     month: "short",
                     year: "numeric",
                   })}{" "}
-                  at{" "}
-                  {new Date(eventItem.startsAt).toLocaleTimeString([], {
-                    hour: "numeric",
-                    minute: "2-digit",
-                  })}
+                  at {formatTimeOfDay(eventItem.startsAt)}
                 </p>
               </div>
 

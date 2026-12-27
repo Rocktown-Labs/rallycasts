@@ -27,6 +27,7 @@ import {
   useProfile,
   useRunSearchBackfill,
 } from "@/lib/hooks";
+import { formatDateAndTime } from "@/lib/time-format";
 
 export const Route = createFileRoute("/_auth/u/admin")({
   component: AdminDashboardPage,
@@ -40,12 +41,7 @@ const formatDateTime = (value: Date | string | null | undefined) => {
     return "Unknown";
   }
 
-  return new Intl.DateTimeFormat("en", {
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    month: "short",
-  }).format(new Date(value));
+  return formatDateAndTime(value, { weekday: false });
 };
 
 function AdminSkeleton() {

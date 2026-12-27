@@ -1,3 +1,5 @@
+import { formatDateAndTime, formatTimeOfDay } from "@/lib/time-format";
+
 const IMAGE_MARKDOWN_REGEX =
   /!\[(?<alt>[^\]]*)\]\((?<url>https?:\/\/[^\s)]+)\)/gu;
 const URL_IMAGE_REGEX =
@@ -83,16 +85,11 @@ export function formatTimeAgo(
     return `${diffHours}h ago`;
   }
   if (diffDays === 1) {
-    return `Yesterday at ${date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
+    return `Yesterday at ${formatTimeOfDay(date)}`;
   }
   if (diffDays < 7) {
     return `${diffDays}d ago`;
   }
 
-  return date.toLocaleDateString([], {
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    month: "short",
-  });
+  return formatDateAndTime(date, { weekday: false });
 }

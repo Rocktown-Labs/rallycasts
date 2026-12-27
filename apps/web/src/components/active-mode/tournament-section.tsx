@@ -11,6 +11,7 @@ import {
 } from "@/lib/active-mode";
 import type { ActiveModeEvent, ActiveModeNextMatch } from "@/lib/active-mode";
 import type { useActiveMode } from "@/lib/hooks/use-active-mode";
+import { formatTimeOfDay } from "@/lib/time-format";
 
 type ActiveMode = ReturnType<typeof useActiveMode>;
 
@@ -23,8 +24,7 @@ export const actionClass = (primary = false) =>
       : "border-border bg-background text-foreground hover:bg-muted"
   );
 
-const timeLabel = (iso: string) =>
-  new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const timeLabel = (iso: string) => formatTimeOfDay(iso);
 
 const Stepper = ({
   label,

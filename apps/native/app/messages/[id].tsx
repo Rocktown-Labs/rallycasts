@@ -22,6 +22,7 @@ import {
   type ThreadMessage,
 } from "@/lib/hooks";
 import { useQueryClient } from "@tanstack/react-query";
+import { formatTimeOfDay } from "@/lib/time-format";
 
 function formatMessageTime(value?: string | number | null) {
   if (!value) {
@@ -32,10 +33,7 @@ function formatMessageTime(value?: string | number | null) {
     return "";
   }
 
-  return date.toLocaleTimeString(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  });
+  return formatTimeOfDay(date);
 }
 
 function MessageBubble({ isMine, item }: { isMine: boolean; item: ThreadMessage }) {

@@ -17,6 +17,7 @@ import { ScreenHeader } from "@/components/header";
 import { authClient } from "@/lib/auth-client";
 import { useConversations, type ConversationSummary } from "@/lib/hooks";
 import { useTabContentInset } from "@/lib/tab-bar-inset";
+import { formatTimeOfDay } from "@/lib/time-format";
 
 function formatMessageTime(value?: string | number | null) {
   if (!value) {
@@ -30,7 +31,7 @@ function formatMessageTime(value?: string | number | null) {
   const sameDay = date.toDateString() === now.toDateString();
 
   return sameDay
-    ? date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
+    ? formatTimeOfDay(date)
     : date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 

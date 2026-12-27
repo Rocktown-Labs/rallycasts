@@ -44,6 +44,7 @@ import type {
   MatchMode,
 } from "@/lib/active-mode";
 import type { useActiveMode } from "@/lib/hooks/use-active-mode";
+import { formatDateAndTime, formatTimeOfDay } from "@/lib/time-format";
 
 import { actionClass } from "./tournament-section";
 
@@ -54,8 +55,7 @@ export type SheetView = "home" | "challenge" | "caster";
 const LEVEL_OPACITY = [0.1, 0.3, 0.5, 0.75, 1] as const;
 const PARK_GREEN = "#005c23";
 
-const timeLabel = (iso: string) =>
-  new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const timeLabel = (iso: string) => formatTimeOfDay(iso);
 
 const Avatar = ({ player }: { player: ActiveModePlayer }) =>
   player.image ? (
@@ -626,7 +626,7 @@ export const AtThisPark = ({
         id: item.id,
         kind: "event" as const,
         name: item.name,
-        sub: `${new Date(item.startsAt).toLocaleString([], { day: "numeric", hour: "numeric", minute: "2-digit", month: "short", weekday: "short" })} · ${feeLabel(item.entryFeeCents)}`,
+        sub: `${formatDateAndTime(item.startsAt)} · ${feeLabel(item.entryFeeCents)}`,
       })),
   ].slice(0, 2);
   return (

@@ -1,4 +1,5 @@
 import { ApiError } from "@/lib/api";
+import { formatTimeOfDay } from "@/lib/time-format";
 
 /**
  * Pure helpers for the organizer roster, schedule and check-in screens
@@ -149,10 +150,7 @@ export const formatSessionWhen = (
     month: "short",
     weekday: "short",
   }).format(date);
-  const time = formatter(zone, {
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(date);
+  const time = formatTimeOfDay(date, { timeZone: zone });
   return `${day} · ${time}`;
 };
 

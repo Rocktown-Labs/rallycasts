@@ -45,6 +45,7 @@ import {
 } from "@/lib/event-wizard";
 import { useMyOrganizations, useProfile } from "@/lib/hooks";
 import { readApiJson } from "@/lib/hooks/api";
+import { formatDateAndTime } from "@/lib/time-format";
 
 import { CapacityPicker } from "./capacity-picker";
 import { CourtChips } from "./court-chips";
@@ -67,13 +68,7 @@ const stepIntro: Record<WizardStep, string> = {
 
 const DEFAULT_COURTS = ["Court 1", "Court 2", "Center Court"];
 
-const dateFormatter = new Intl.DateTimeFormat("en-US", {
-  day: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
-  month: "short",
-  weekday: "short",
-});
+const dateFormatter = { format: (date: Date) => formatDateAndTime(date) };
 
 const formatStart = (startsAt: string) => {
   const date = startsAt ? new Date(startsAt) : null;
