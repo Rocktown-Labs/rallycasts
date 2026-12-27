@@ -1147,6 +1147,46 @@ const setupPoolLeague = async (overrides: Record<string, unknown> = {}) => {
   return { ...setup, planJson, session, teamIds };
 };
 
+const makeDivision = async (
+  owner: TestUser,
+  leagueId: string,
+  name: string
+) => {
+  const body = await json<{ division: DivisionRow }>(
+    await api(`/api/v1/leagues/${leagueId}/divisions`, {
+      body: { name },
+      cookie: owner.cookie,
+      method: "POST",
+    }),
+    201
+  );
+  return body.division;
+};
+
+const assignDivision = async (
+  owner: TestUser,
+  leagueId: string,
+  teamId: string,
+  divisionId: string
+) => {
+  const response = await api(`/api/v1/leagues/${leagueId}/teams/${teamId}`, {
+    body: { divisionId },
+    cookie: owner.cookie,
+    method: "PATCH",
+  });
+  expect(response.status).toBe(200);
+};
+
+const poolOnlyPlanJson = (poolLabel: string, teamIds: string[]) =>
+  JSON.stringify({
+    matchupType: "doubles",
+    pools: [{ poolLabel, teamIds }],
+    preset: "pool_play",
+    seedOrder: teamIds,
+    seedSource: "standing",
+    version: 1,
+  });
+
 describe("League playoffs handoff", () => {
   // oxlint-disable-next-line complexity -- one flow covers seeding, validation, and replacement errors.
   it("seeds a linked draft event, rejects duplicates and publish-without-venue, and replaces a draft", async () => {
@@ -2059,6 +2099,213 @@ describe("League playoffs handoff", () => {
         .from(leaguePost)
         .where(eq(leaguePost.leagueId, second.record.id))
     ).toHaveLength(0);
+  });
+
+  // oxlint-disable-next-line complexity -- covers missing-division guards for preview and seeding across division layouts.
+  it("requires a division for pool qualifiers across divisions and keeps single-division behavior", async () => {
+    const startAt = new Date(Date.now() + 7 * 86_400_000).toISOString();
+    const multi = await setupPoolLeague();
+    const multiBase = `/api/v1/leagues/${multi.record.id}`;
+    const divA = await makeDivision(multi.owner, multi.record.id, "A");
+    const divB = await makeDivision(multi.owner, multi.record.id, "B");
+    await assignDivision(
+      multi.owner,
+      multi.record.id,
+      multi.teamIds[0],
+      divA.id
+    );
+    await assignDivision(
+      multi.owner,
+      multi.record.id,
+      multi.teamIds[1],
+      divA.id
+    );
+    await assignDivision(
+      multi.owner,
+      multi.record.id,
+      multi.teamIds[2],
+      divB.id
+    );
+    await assignDivision(
+      multi.owner,
+      multi.record.id,
+      multi.teamIds[3],
+      divB.id
+    );
+
+    const multiPreview = await json<ErrorBody>(
+      await api(
+        `${multiBase}/playoffs/qualifiers-preview?qualifierMode=pool_top_n`,
+        { cookie: multi.owner.cookie }
+      ),
+      422
+    );
+    expect(multiPreview.code).toBe("DIVISION_REQUIRED");
+    const multiSeed = await json<ErrorBody>(
+      await api(`${multiBase}/playoffs`, {
+        body: { qualifierMode: "pool_top_n", startAt },
+        cookie: multi.owner.cookie,
+        method: "POST",
+      }),
+      422
+    );
+    expect(multiSeed.code).toBe("DIVISION_REQUIRED");
+    expect(await leagueField(multi.record.id, "playoffEventId")).toBeNull();
+    expect(
+      await testDb()
+        .select()
+        .from(leaguePost)
+        .where(eq(leaguePost.leagueId, multi.record.id))
+    ).toHaveLength(0);
+
+    const chosenPreview = await json<QualifiersPreviewResponse>(
+      await api(
+        `${multiBase}/playoffs/qualifiers-preview?qualifierMode=pool_top_n&divisionId=${divB.id}&perPool=2`,
+        { cookie: multi.owner.cookie }
+      ),
+      200
+    );
+    expect(chosenPreview.session?.poolCount).toBe(1);
+    expect(chosenPreview.pools.map((pool) => pool.poolLabel)).toEqual([
+      "Pool B",
+    ]);
+    expect(chosenPreview.qualifiers.map((row) => row.subjectId)).toEqual([
+      multi.teamIds[2],
+      multi.teamIds[3],
+    ]);
+
+    const chosenSeed = await json<PlayoffSeedResponse>(
+      await api(`${multiBase}/playoffs`, {
+        body: {
+          divisionId: divA.id,
+          perPool: 2,
+          qualifierMode: "pool_top_n",
+          startAt,
+        },
+        cookie: multi.owner.cookie,
+        method: "POST",
+      }),
+      201
+    );
+    expect(chosenSeed.qualifiers).toBe(2);
+    expect(chosenSeed.seeded.map((row) => row.subjectId)).toEqual([
+      multi.teamIds[0],
+      multi.teamIds[1],
+    ]);
+
+    const single = await setupPoolLeague();
+    const singleBase = `/api/v1/leagues/${single.record.id}`;
+    const openDivision = await makeDivision(
+      single.owner,
+      single.record.id,
+      "Open"
+    );
+    await Promise.all(
+      single.teamIds.map((teamId) =>
+        assignDivision(single.owner, single.record.id, teamId, openDivision.id)
+      )
+    );
+    const singlePreview = await json<QualifiersPreviewResponse>(
+      await api(
+        `${singleBase}/playoffs/qualifiers-preview?qualifierMode=pool_top_n`,
+        { cookie: single.owner.cookie }
+      ),
+      200
+    );
+    expect(singlePreview.session?.poolCount).toBe(2);
+    expect(singlePreview.qualifiers.map((row) => row.subjectId)).toEqual([
+      single.teamIds[0],
+      single.teamIds[2],
+      single.teamIds[1],
+      single.teamIds[3],
+    ]);
+    const singleSeed = await json<PlayoffSeedResponse>(
+      await api(`${singleBase}/playoffs`, {
+        body: { perPool: 2, qualifierMode: "pool_top_n", startAt },
+        cookie: single.owner.cookie,
+        method: "POST",
+      }),
+      201
+    );
+    expect(singleSeed.qualifiers).toBe(4);
+    expect(singleSeed.seeded.map((row) => row.subjectId)).toEqual([
+      single.teamIds[0],
+      single.teamIds[2],
+      single.teamIds[1],
+      single.teamIds[3],
+    ]);
+
+    const scoped = await setupPoolLeague();
+    const scopedBase = `/api/v1/leagues/${scoped.record.id}`;
+    const scopeA = await makeDivision(scoped.owner, scoped.record.id, "A");
+    const scopeB = await makeDivision(scoped.owner, scoped.record.id, "B");
+    await assignDivision(
+      scoped.owner,
+      scoped.record.id,
+      scoped.teamIds[0],
+      scopeA.id
+    );
+    await assignDivision(
+      scoped.owner,
+      scoped.record.id,
+      scoped.teamIds[1],
+      scopeA.id
+    );
+    await assignDivision(
+      scoped.owner,
+      scoped.record.id,
+      scoped.teamIds[2],
+      scopeB.id
+    );
+    await assignDivision(
+      scoped.owner,
+      scoped.record.id,
+      scoped.teamIds[3],
+      scopeB.id
+    );
+    await setSession(scoped.session.id, {
+      divisionId: scopeA.id,
+      planJson: poolOnlyPlanJson("Pool A", [
+        scoped.teamIds[0],
+        scoped.teamIds[1],
+      ]),
+    });
+    const scopedB = await createSession(
+      scoped.owner,
+      scoped.record.id,
+      new Date(Date.now() + 120_000)
+    );
+    await setSession(scopedB.id, {
+      divisionId: scopeB.id,
+      planJson: poolOnlyPlanJson("Pool B", [
+        scoped.teamIds[2],
+        scoped.teamIds[3],
+      ]),
+      sessionFormat: "pool_play",
+      status: "completed",
+    });
+    const scopedPreview = await json<ErrorBody>(
+      await api(
+        `${scopedBase}/playoffs/qualifiers-preview?qualifierMode=pool_top_n`,
+        { cookie: scoped.owner.cookie }
+      ),
+      422
+    );
+    expect(scopedPreview.code).toBe("DIVISION_REQUIRED");
+    const scopedPreviewB = await json<QualifiersPreviewResponse>(
+      await api(
+        `${scopedBase}/playoffs/qualifiers-preview?qualifierMode=pool_top_n&divisionId=${scopeB.id}`,
+        { cookie: scoped.owner.cookie }
+      ),
+      200
+    );
+    expect(scopedPreviewB.pools.map((pool) => pool.poolLabel)).toEqual([
+      "Pool B",
+    ]);
+    expect(scopedPreviewB.qualifiers.map((row) => row.subjectId)).toEqual([
+      scoped.teamIds[2],
+      scoped.teamIds[3],
+    ]);
   });
 
   // oxlint-disable-next-line complexity -- covers overall preview, division scoping, and mode errors.
