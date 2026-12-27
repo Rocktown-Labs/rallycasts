@@ -116,6 +116,8 @@ export interface StandingsOptions {
 
 const PCT_EPSILON = 1e-9;
 const FULL_PCT = 100;
+const MIN_POOL_QUALIFIERS = 2;
+const MAX_PLAYOFF_QUALIFIERS = 64;
 
 export const clampStep = (step: number, floor: number) =>
   Math.min(Math.max(1, Math.round(step)), Math.max(1, floor));
@@ -553,6 +555,181 @@ export const computeSeasonStandings = (
   });
 
   return rankByDivision(rows, source);
+};
+
+export interface PoolStandingRow {
+  poolLabel: string;
+  subjectId: string;
+  displayName: string;
+  rankInPool: number;
+  wins: number;
+  losses: number;
+  winPct: number;
+  avgPointDiff: number;
+  pointsFor: number;
+  eligible: boolean;
+}
+
+interface PoolGroup {
+  poolLabel: string;
+  teamIds: string[];
+}
+
+const seedOrderMap = (seedOrder: readonly string[]) => {
+  const order = new Map<string, number>();
+  for (const [index, id] of seedOrder.entries()) {
+    if (!order.has(id)) {
+      order.set(id, index);
+    }
+  }
+  return order;
+};
+
+const comparePoolRows = (
+  a: PoolStandingRow,
+  b: PoolStandingRow,
+  order: Map<string, number>,
+  compareWins = true
+): number =>
+  (compareWins ? b.wins - a.wins : 0) ||
+  b.winPct - a.winPct ||
+  b.avgPointDiff - a.avgPointDiff ||
+  b.pointsFor - a.pointsFor ||
+  (order.get(a.subjectId) ?? Number.MAX_SAFE_INTEGER) -
+    (order.get(b.subjectId) ?? Number.MAX_SAFE_INTEGER) ||
+  a.subjectId.localeCompare(b.subjectId);
+
+/**
+ * Ranks every team inside its pool using only the supplied standings rows
+ * (callers pass a session-scoped source for pool play). Ineligible teams keep
+ * their ranked position but are omitted unless `includeIneligible` is true.
+ */
+export const computePoolStandings = (args: {
+  pools: PoolGroup[];
+  standings: ComputedStanding[];
+  includeIneligible: boolean;
+  /** Plan seed order, used as the deterministic tiebreaker after points. */
+  seedOrder?: string[];
+}): { poolLabel: string; rows: PoolStandingRow[] }[] => {
+  const bySubject = new Map(args.standings.map((row) => [row.subjectId, row]));
+  const order = seedOrderMap(
+    args.seedOrder ?? args.pools.flatMap((pool) => pool.teamIds)
+  );
+  return args.pools.map((pool) => {
+    const seen = new Set<string>();
+    const ranked: PoolStandingRow[] = [];
+    for (const subjectId of pool.teamIds) {
+      if (seen.has(subjectId)) {
+        continue;
+      }
+      seen.add(subjectId);
+      const standing = bySubject.get(subjectId);
+      if (!standing) {
+        continue;
+      }
+      ranked.push({
+        avgPointDiff: standing.avgPointDiff,
+        displayName: standing.displayName,
+        eligible: standing.eligible,
+        losses: standing.matchesLost,
+        pointsFor: standing.pointsFor,
+        poolLabel: pool.poolLabel,
+        rankInPool: 0,
+        subjectId,
+        winPct: standing.winPct,
+        wins: standing.matchesWon,
+      });
+    }
+    ranked.sort((a, b) => comparePoolRows(a, b, order));
+    const rows = ranked
+      .map((row, index) => ({ ...row, rankInPool: index + 1 }))
+      .filter((row) => args.includeIneligible || row.eligible);
+    return { poolLabel: pool.poolLabel, rows };
+  });
+};
+
+export type PoolQualifierResult =
+  | {
+      ok: true;
+      pools: { poolLabel: string; rows: PoolStandingRow[] }[];
+      qualifiers: {
+        subjectId: string;
+        poolLabel: string;
+        rankInPool: number;
+      }[];
+      totalQualifiers: number;
+    }
+  | {
+      ok: false;
+      code: "NOT_ENOUGH_ELIGIBLE" | "PER_POOL_INVALID" | "TOO_MANY_QUALIFIERS";
+      message: string;
+      details?: Record<string, unknown>;
+    };
+
+/**
+ * Selects the top `perPool` from each pool in rank tiers: every winner first,
+ * then every runner-up, and so on. Within a tier the pools are ordered by the
+ * pool comparator so the bracket seed order is deterministic.
+ */
+export const poolQualifiers = (args: {
+  pools: PoolGroup[];
+  standings: ComputedStanding[];
+  perPool: number;
+  includeIneligible: boolean;
+  seedOrder: string[];
+}): PoolQualifierResult => {
+  if (!Number.isInteger(args.perPool) || args.perPool < 1 || args.perPool > 8) {
+    return {
+      code: "PER_POOL_INVALID",
+      details: { perPool: args.perPool },
+      message: "perPool must be an integer between 1 and 8.",
+      ok: false,
+    };
+  }
+  const pools = computePoolStandings({
+    includeIneligible: args.includeIneligible,
+    pools: args.pools,
+    seedOrder: args.seedOrder,
+    standings: args.standings,
+  });
+  const order = seedOrderMap(args.seedOrder);
+  const qualifiers: {
+    subjectId: string;
+    poolLabel: string;
+    rankInPool: number;
+  }[] = [];
+  for (let rank = 1; rank <= args.perPool; rank += 1) {
+    // Cross-pool tiers use winPct/avgPointDiff/pointsFor/seedOrder/subjectId
+    // (A.5 step 5); win counts can differ when pools have unequal sizes.
+    const tier = pools
+      .flatMap((pool) => pool.rows.filter((row) => row.rankInPool === rank))
+      .toSorted((a, b) => comparePoolRows(a, b, order, false));
+    for (const row of tier) {
+      qualifiers.push({
+        poolLabel: row.poolLabel,
+        rankInPool: rank,
+        subjectId: row.subjectId,
+      });
+    }
+  }
+  const totalQualifiers = qualifiers.length;
+  if (totalQualifiers < MIN_POOL_QUALIFIERS) {
+    return {
+      code: "NOT_ENOUGH_ELIGIBLE",
+      details: { totalQualifiers },
+      message: `Only ${totalQualifiers} eligible for the playoff field.`,
+      ok: false,
+    };
+  }
+  if (totalQualifiers > MAX_PLAYOFF_QUALIFIERS) {
+    return {
+      code: "TOO_MANY_QUALIFIERS",
+      details: { maximum: MAX_PLAYOFF_QUALIFIERS, totalQualifiers },
+      message: `Pool qualifiers produce ${totalQualifiers} entrants; the maximum is ${MAX_PLAYOFF_QUALIFIERS}.`,
+      ok: false,
+    };
+  }
+  return { ok: true, pools, qualifiers, totalQualifiers };
 };
 
 export interface LadderMove {

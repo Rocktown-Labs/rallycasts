@@ -3,13 +3,16 @@ import { describe, expect, it } from "vitest";
 import { LADDER_DEFAULT_SORT, LEAGUE_DEFAULT_SORT } from "./presets";
 import {
   computeLadderMoves,
+  computePoolStandings,
   computeSeasonStandings,
   formatStepDelta,
   initialLadderStep,
   participationFor,
   placeNewcomerStep,
+  poolQualifiers,
 } from "./standings";
 import type {
+  ComputedStanding,
   LadderSessionMatchup,
   StandingsMatchup,
   StandingsSource,
@@ -75,6 +78,36 @@ const user = (subjectId: string, extra: object = {}) => ({
   subjectId,
   subjectType: "user" as const,
   ...extra,
+});
+
+const standingRow = (
+  subjectId: string,
+  overrides: Partial<ComputedStanding> = {}
+): ComputedStanding => ({
+  avgPointDiff: 0,
+  displayName: subjectId.toUpperCase(),
+  divisionId: null,
+  eligible: true,
+  gamesLost: 0,
+  gamesWon: 0,
+  ladderStep: null,
+  lastPlayedAt: null,
+  matchesLost: 0,
+  matchesTied: 0,
+  matchesWon: 0,
+  participationPct: 100,
+  pointDiff: 0,
+  pointsAgainst: 0,
+  pointsFor: 0,
+  previousStep: null,
+  rank: 1,
+  sessionsEligible: 1,
+  sessionsPlayed: 1,
+  stepDelta: null,
+  subjectId,
+  subjectType: "team",
+  winPct: 0,
+  ...overrides,
 });
 
 describe("participationFor", () => {
@@ -296,6 +329,214 @@ describe("computeSeasonStandings (league)", () => {
       ["t1", 1],
       ["t2", 0],
     ]);
+  });
+});
+
+const poolStats = (overrides: Partial<ComputedStanding> = {}) => ({
+  avgPointDiff: 0,
+  matchesWon: 0,
+  pointsFor: 0,
+  winPct: 0,
+  ...overrides,
+});
+
+describe("pool standings", () => {
+  it("ranks by wins, winPct, avg point diff, points for, seed order, then id", () => {
+    const standings = [
+      standingRow("wins", poolStats({ matchesWon: 2, winPct: 0.5 })),
+      standingRow("pct", poolStats({ matchesWon: 1, winPct: 0.75 })),
+      standingRow(
+        "diff",
+        poolStats({ avgPointDiff: 5, matchesWon: 1, winPct: 0.5 })
+      ),
+      standingRow(
+        "points",
+        poolStats({
+          avgPointDiff: 3,
+          matchesWon: 1,
+          pointsFor: 18,
+          winPct: 0.5,
+        })
+      ),
+      standingRow(
+        "seed-late",
+        poolStats({
+          avgPointDiff: 3,
+          matchesWon: 1,
+          pointsFor: 15,
+          winPct: 0.5,
+        })
+      ),
+      standingRow(
+        "seed-early",
+        poolStats({
+          avgPointDiff: 3,
+          matchesWon: 1,
+          pointsFor: 15,
+          winPct: 0.5,
+        })
+      ),
+    ];
+    const pools = computePoolStandings({
+      includeIneligible: false,
+      pools: [
+        { poolLabel: "Pool A", teamIds: standings.map((row) => row.subjectId) },
+      ],
+      seedOrder: ["seed-early", "pct", "wins", "diff", "points", "seed-late"],
+      standings,
+    });
+    expect(
+      pools[0]?.rows.map((row) => [row.subjectId, row.rankInPool])
+    ).toEqual([
+      ["wins", 1],
+      ["pct", 2],
+      ["diff", 3],
+      ["points", 4],
+      ["seed-early", 5],
+      ["seed-late", 6],
+    ]);
+  });
+
+  it("excludes ineligible teams without promoting lower teams", () => {
+    const standings = [
+      standingRow("a", poolStats({ matchesWon: 3 })),
+      standingRow("b", poolStats({ matchesWon: 2 })),
+      standingRow("c", poolStats({ matchesWon: 1 })),
+      standingRow("d", poolStats({ matchesWon: 0 })),
+    ];
+    const pools = [{ poolLabel: "Pool A", teamIds: ["a", "b", "c", "d"] }];
+    const ineligible = [
+      ...standings.slice(0, 1).map((row) => ({ ...row, eligible: false })),
+      ...standings.slice(1),
+    ];
+    const rows = computePoolStandings({
+      includeIneligible: false,
+      pools,
+      seedOrder: ["a", "b", "c", "d"],
+      standings: ineligible,
+    });
+    expect(rows[0]?.rows.map((row) => [row.subjectId, row.rankInPool])).toEqual(
+      [
+        ["b", 2],
+        ["c", 3],
+        ["d", 4],
+      ]
+    );
+    const included = computePoolStandings({
+      includeIneligible: true,
+      pools,
+      seedOrder: ["a", "b", "c", "d"],
+      standings: ineligible,
+    });
+    expect(included[0]?.rows[0]).toMatchObject({
+      eligible: false,
+      rankInPool: 1,
+      subjectId: "a",
+    });
+    const qualified = poolQualifiers({
+      includeIneligible: false,
+      perPool: 2,
+      pools,
+      seedOrder: ["a", "b", "c", "d"],
+      standings: ineligible,
+    });
+    expect(!qualified.ok && qualified.code).toBe("NOT_ENOUGH_ELIGIBLE");
+    const smaller = poolQualifiers({
+      includeIneligible: false,
+      perPool: 3,
+      pools,
+      seedOrder: ["a", "b", "c", "d"],
+      standings: ineligible,
+    });
+    expect(smaller.ok && smaller.qualifiers).toEqual([
+      { poolLabel: "Pool A", rankInPool: 2, subjectId: "b" },
+      { poolLabel: "Pool A", rankInPool: 3, subjectId: "c" },
+    ]);
+  });
+
+  it("orders all pool winners first, then runners-up, ties across pools deterministically", () => {
+    const standings = [
+      standingRow(
+        "a1",
+        poolStats({ avgPointDiff: 4, matchesWon: 2, pointsFor: 20, winPct: 1 })
+      ),
+      standingRow(
+        "a2",
+        poolStats({
+          avgPointDiff: 2,
+          matchesWon: 1,
+          pointsFor: 12,
+          winPct: 0.5,
+        })
+      ),
+      // Fewer wins than a1, but cross-pool tiers sort by winPct first.
+      standingRow(
+        "b1",
+        poolStats({ avgPointDiff: 4, matchesWon: 1, pointsFor: 20, winPct: 1 })
+      ),
+      standingRow(
+        "b2",
+        poolStats({
+          avgPointDiff: 3,
+          matchesWon: 1,
+          pointsFor: 15,
+          winPct: 0.5,
+        })
+      ),
+    ];
+    const result = poolQualifiers({
+      includeIneligible: false,
+      perPool: 2,
+      pools: [
+        { poolLabel: "Pool A", teamIds: ["a1", "a2"] },
+        { poolLabel: "Pool B", teamIds: ["b1", "b2"] },
+      ],
+      seedOrder: ["b1", "a1", "a2", "b2"],
+      standings,
+    });
+    expect(result.ok && result.qualifiers).toEqual([
+      { poolLabel: "Pool B", rankInPool: 1, subjectId: "b1" },
+      { poolLabel: "Pool A", rankInPool: 1, subjectId: "a1" },
+      { poolLabel: "Pool B", rankInPool: 2, subjectId: "b2" },
+      { poolLabel: "Pool A", rankInPool: 2, subjectId: "a2" },
+    ]);
+    expect(result.ok && result.totalQualifiers).toBe(4);
+  });
+
+  it("rejects invalid perPool and fields over 64 qualifiers", () => {
+    const standings = [
+      standingRow("a", poolStats({ matchesWon: 1 })),
+      standingRow("b", poolStats({ matchesWon: 0 })),
+    ];
+    const pools = [{ poolLabel: "Pool A", teamIds: ["a", "b"] }];
+    const invalid = poolQualifiers({
+      includeIneligible: false,
+      perPool: 9,
+      pools,
+      seedOrder: ["a", "b"],
+      standings,
+    });
+    expect(!invalid.ok && invalid.code).toBe("PER_POOL_INVALID");
+    const bigPools = Array.from({ length: 9 }, (_pool, poolIndex) => ({
+      poolLabel: `Pool ${poolIndex + 1}`,
+      teamIds: Array.from(
+        { length: 8 },
+        (_team, teamIndex) => `p${poolIndex}t${teamIndex}`
+      ),
+    }));
+    const bigStandings = bigPools.flatMap((pool) =>
+      pool.teamIds.map((subjectId, index) =>
+        standingRow(subjectId, poolStats({ matchesWon: 8 - index }))
+      )
+    );
+    const tooMany = poolQualifiers({
+      includeIneligible: false,
+      perPool: 8,
+      pools: bigPools,
+      seedOrder: bigStandings.map((row) => row.subjectId),
+      standings: bigStandings,
+    });
+    expect(!tooMany.ok && tooMany.code).toBe("TOO_MANY_QUALIFIERS");
   });
 });
 
