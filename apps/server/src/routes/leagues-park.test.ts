@@ -69,6 +69,7 @@ interface AutonomousMatchupsResponse {
     matchups: PlayerMatchupView[];
     sessionId: string | null;
     status: string | null;
+    viewerSkipped: boolean;
     weekNumber: number;
   }[];
 }
@@ -383,7 +384,7 @@ afterEach(() => vi.restoreAllMocks());
 
 describe("Park player matchups", () => {
   it("lists my open and done matchups with league metadata and player flags", async () => {
-    const { ana, context, matchup } = await loadAnaMatchup(
+    const { ana, context, matchup, record } = await loadAnaMatchup(
       await setupAutonomousPark()
     );
 
@@ -392,7 +393,9 @@ describe("Park player matchups", () => {
     const [item] = open;
     expect(item).toMatchObject({
       id: matchup?.id,
+      joinCode: record.joinCode,
       leagueId: matchup?.leagueId,
+      sessionId: matchup.sessionId,
       status: "scheduled",
       weekNumber: 1,
     });
@@ -1017,6 +1020,23 @@ describe("Park player matchups", () => {
       weekNumber: 1,
     });
 
+    const skippedBoard = await json<AutonomousMatchupsResponse>(
+      await api(`${base}/matchups`, { cookie: ana.cookie }),
+      200
+    );
+    expect(
+      skippedBoard.weeks.find((week) => week.sessionId === matchup.sessionId)
+        ?.viewerSkipped
+    ).toBe(true);
+    const anonymousBoard = await json<AutonomousMatchupsResponse>(
+      await api(`${base}/matchups`),
+      200
+    );
+    expect(
+      anonymousBoard.weeks.find((week) => week.sessionId === matchup.sessionId)
+        ?.viewerSkipped
+    ).toBe(false);
+
     const checkIns = await testDb()
       .select()
       .from(leagueCheckIn)
@@ -1067,6 +1087,14 @@ describe("Park player matchups", () => {
       undid: true,
       weekNumber: 1,
     });
+    const restoredBoard = await json<AutonomousMatchupsResponse>(
+      await api(`${base}/matchups`, { cookie: ana.cookie }),
+      200
+    );
+    expect(
+      restoredBoard.weeks.find((week) => week.sessionId === matchup.sessionId)
+        ?.viewerSkipped
+    ).toBe(false);
     const restored = await testDb()
       .select()
       .from(leagueCheckIn)

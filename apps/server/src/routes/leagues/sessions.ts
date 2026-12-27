@@ -627,10 +627,16 @@ export const sessionsRouter = new Hono<AppEnv>()
       {
         expiresAt: session.checkInTokenExpiresAt?.toISOString() ?? null,
         league: {
+          bestOf: record.bestOf,
+          containerType: record.containerType,
           id: record.id,
+          matchupType: record.matchupType,
           name: record.name,
           organizationSlug: org[0]?.slug ?? null,
+          pointTarget: record.pointTarget,
+          sessionFormat: session.sessionFormat ?? record.sessionFormat ?? null,
           timeZone: record.timeZone,
+          winBy: record.winBy,
         },
         opensAt: session.checkInOpensAt?.toISOString() ?? null,
         session: {

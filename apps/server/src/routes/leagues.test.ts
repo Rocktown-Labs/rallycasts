@@ -4,13 +4,14 @@ import {
   league as leagueTable,
   leagueDivision,
   leagueMatchup,
+  leaguePost,
   leagueRosterMember,
   leagueSession,
   leagueStanding,
   leagueTeam,
 } from "@rallycaststv/db/schema/leagues";
 import { env } from "cloudflare:workers";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 
 import app from "../index";
@@ -58,7 +59,12 @@ interface PublicLeagueResponse {
   playoff: { eventId: string; seededAt: string | null } | null;
   standings: StandingRow[];
   upcomingSessions: SessionSummary[];
-  viewer: { authenticated: boolean; onRoster: boolean; teamId: string | null };
+  viewer: {
+    authenticated: boolean;
+    onRoster: boolean;
+    paymentStatus: "pending" | "paid" | "free" | null;
+    teamId: string | null;
+  };
 }
 
 interface JoinResponse {
@@ -1624,6 +1630,7 @@ describe("public league detail", () => {
     expect(body.viewer).toEqual({
       authenticated: false,
       onRoster: false,
+      paymentStatus: null,
       teamId: null,
     });
     expect(body.playoff).toEqual({ eventId, seededAt: seededAt.toISOString() });
@@ -1689,11 +1696,21 @@ describe("public league detail", () => {
     });
 
     const serialized = JSON.stringify(body);
-    expect(serialized).not.toContain("paymentStatus");
+    expect(body.viewer.paymentStatus).toBeNull();
     expect(serialized).not.toContain("checkInToken");
     expect(serialized).not.toContain("stripe");
 
     await joinOk(created.joinCode as string, player.cookie);
+    await testDb()
+      .update(leagueRosterMember)
+      .set({ paymentStatus: "paid" })
+      .where(
+        and(
+          eq(leagueRosterMember.leagueId, created.id),
+          eq(leagueRosterMember.userId, player.id),
+          eq(leagueRosterMember.active, true)
+        )
+      );
     const viewerResponse = await publicDetail(created.id, {
       cookie: player.cookie,
     });
@@ -1701,6 +1718,7 @@ describe("public league detail", () => {
     expect(viewerBody.viewer).toEqual({
       authenticated: true,
       onRoster: true,
+      paymentStatus: "paid",
       teamId: null,
     });
     expect(viewerBody.canJoin).toBe(false);
@@ -1807,6 +1825,172 @@ describe("public league detail", () => {
 
     const missing = await publicDetail("league_missing");
     expect(missing.status).toBe(404);
+  });
+
+  it("exports only accessible non-cancelled sessions as a private-safe calendar", async () => {
+    const { club, owner } = await setupClub({ ownerName: "Calendar Host" });
+    const league = await createLeagueOk(owner.cookie, club.id, {
+      name: "Calendar League",
+      visibility: "private",
+    });
+    await addSession(league.id, {
+      scheduledAt: new Date("2027-01-07T23:30:00.000Z"),
+      sessionNumber: 1,
+      status: "scheduled",
+      title: "Opening Night",
+      weekNumber: 1,
+    });
+    await addSession(league.id, {
+      scheduledAt: new Date("2027-01-14T23:30:00.000Z"),
+      sessionNumber: 2,
+      status: "cancelled",
+      title: "Cancelled Night",
+      weekNumber: 2,
+    });
+
+    const denied = await api(`/api/v1/leagues/${league.id}/calendar.ics`);
+    expect(denied.status).toBe(404);
+    expect(await denied.json()).toMatchObject({ code: "LEAGUE_NOT_FOUND" });
+
+    const response = await api(
+      `/api/v1/leagues/${league.id}/calendar.ics?code=${encodeURIComponent(league.joinCode ?? "")}`
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toContain(
+      "text/calendar; charset=utf-8"
+    );
+    expect(response.headers.get("content-disposition")).toBe(
+      `attachment; filename="league-${league.id}.ics"`
+    );
+    expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+    const calendar = await response.text();
+    expect(calendar.match(/BEGIN:VEVENT/gu)).toHaveLength(1);
+    expect(calendar).toContain("Opening Night");
+    expect(calendar).toContain(`?code=${league.joinCode}`);
+    expect(calendar).not.toContain("Cancelled Night");
+  });
+});
+
+describe("league announcements", () => {
+  it("limits writes to managers and hides draft recaps from non-managers", async () => {
+    const { club, owner } = await setupClub({ ownerName: "Announcement Host" });
+    const outsider = await signUp("Announcement Viewer");
+    const league = await createLeagueOk(owner.cookie, club.id, {
+      name: "Announcement League",
+    });
+    const base = `/api/v1/leagues/${league.id}/posts`;
+    const createdResponse = await api(base, {
+      body: { bodyCopy: "Court 2 starts at six." },
+      cookie: owner.cookie,
+      method: "POST",
+    });
+    expect(createdResponse.status).toBe(201);
+    const created = (await createdResponse.json()) as {
+      post: {
+        authorDisplayName: string;
+        bodyCopy: string;
+        id: string;
+        postType: string;
+      };
+    };
+    expect(created.post).toMatchObject({
+      authorDisplayName: owner.name,
+      bodyCopy: "Court 2 starts at six.",
+      postType: "announcement",
+    });
+
+    const rejectedSystemCreate = await api(base, {
+      body: { bodyCopy: "Draft", postType: "draft_recap" },
+      cookie: owner.cookie,
+      method: "POST",
+    });
+    expect(rejectedSystemCreate.status).toBe(400);
+    expect(await rejectedSystemCreate.json()).toMatchObject({
+      code: "POST_TYPE_NOT_ALLOWED",
+    });
+    const rejectedOutsiderCreate = await api(base, {
+      body: { bodyCopy: "Not a manager." },
+      cookie: outsider.cookie,
+      method: "POST",
+    });
+    expect(rejectedOutsiderCreate.status).toBe(403);
+    expect(await rejectedOutsiderCreate.json()).toMatchObject({
+      code: "ORG_MANAGER_REQUIRED",
+    });
+
+    const draftRecapId = createId();
+    await testDb().insert(leaguePost).values({
+      authorUserId: null,
+      bodyCopy: "Internal draft recap.",
+      createdAt: new Date(),
+      id: draftRecapId,
+      leagueId: league.id,
+      matchupId: null,
+      postType: "draft_recap",
+      videoPlaybackUrl: null,
+    });
+    const publicFeedResponse = await api(base, { cookie: outsider.cookie });
+    const publicFeed = (await publicFeedResponse.json()) as {
+      nextOffset: number | null;
+      posts: { id: string }[];
+    };
+    expect(publicFeed.posts.map((post) => post.id)).toEqual([created.post.id]);
+    expect(publicFeed.nextOffset).toBeNull();
+    const draftFilteredResponse = await api(`${base}?type=draft_recap`);
+    const draftFiltered = (await draftFilteredResponse.json()) as {
+      posts: unknown[];
+    };
+    expect(draftFiltered.posts).toEqual([]);
+    const managerFeedResponse = await api(base, { cookie: owner.cookie });
+    const managerFeed = (await managerFeedResponse.json()) as {
+      posts: { id: string; postType: string }[];
+    };
+    expect(managerFeed.posts.map((post) => post.postType).toSorted()).toEqual([
+      "announcement",
+      "draft_recap",
+    ]);
+
+    const updatedResponse = await api(`${base}/${created.post.id}`, {
+      body: { bodyCopy: "Court 2 starts at seven." },
+      cookie: owner.cookie,
+      method: "PATCH",
+    });
+    expect(updatedResponse.status).toBe(200);
+    expect(await updatedResponse.json()).toMatchObject({
+      post: { bodyCopy: "Court 2 starts at seven." },
+    });
+    const missingUpdate = await api(`${base}/missing`, {
+      body: { bodyCopy: "Missing." },
+      cookie: owner.cookie,
+      method: "PATCH",
+    });
+    expect(missingUpdate.status).toBe(404);
+    expect(await missingUpdate.json()).toMatchObject({
+      code: "LEAGUE_POST_NOT_FOUND",
+    });
+    const deleted = await api(`${base}/${created.post.id}`, {
+      cookie: owner.cookie,
+      method: "DELETE",
+    });
+    expect(deleted.status).toBe(200);
+    expect(await deleted.json()).toMatchObject({
+      deleted: true,
+      id: created.post.id,
+    });
+    const missingDelete = await api(`${base}/missing`, {
+      cookie: owner.cookie,
+      method: "DELETE",
+    });
+    expect(missingDelete.status).toBe(404);
+    expect(await missingDelete.json()).toMatchObject({
+      code: "LEAGUE_POST_NOT_FOUND",
+    });
+
+    await setLeague(league.id, { visibility: "hidden" });
+    const hiddenPublicRead = await api(base);
+    expect(hiddenPublicRead.status).toBe(404);
+    const hiddenManagerRead = await api(base, { cookie: owner.cookie });
+    expect(hiddenManagerRead.status).toBe(200);
   });
 });
 
@@ -2101,6 +2285,7 @@ describe("league join flow", () => {
     expect(callerView.viewer).toEqual({
       authenticated: true,
       onRoster: true,
+      paymentStatus: "free",
       teamId: team?.id,
     });
     expect(callerView.canJoin).toBe(false);
@@ -2111,6 +2296,7 @@ describe("league join flow", () => {
     expect(partnerView.viewer).toEqual({
       authenticated: true,
       onRoster: true,
+      paymentStatus: "free",
       teamId: team?.id,
     });
     const anonResponse = await publicDetail(league.id);
@@ -2118,6 +2304,7 @@ describe("league join flow", () => {
     expect(anonView.viewer).toEqual({
       authenticated: false,
       onRoster: false,
+      paymentStatus: null,
       teamId: null,
     });
     expect(anonView.canJoin).toBe(true);
