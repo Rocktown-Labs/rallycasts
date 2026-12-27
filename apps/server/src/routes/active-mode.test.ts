@@ -1,11 +1,15 @@
 import { createDb } from "@rallycaststv/db";
 import {
+  casterProfile,
+  castingJobOffer,
   event,
   eventMatch,
   eventRegistration,
+  friendship,
   venue,
 } from "@rallycaststv/db/schema/domain";
 import { env } from "cloudflare:workers";
+import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 
 import app from "../index";
@@ -35,6 +39,44 @@ const get = (path: string, cookie: string) =>
 
 const post = (path: string, cookie: string) =>
   app.request(path, { headers: { Cookie: cookie }, method: "POST" }, env);
+
+const postJson = (path: string, cookie: string, body: unknown) =>
+  app.request(
+    path,
+    {
+      body: JSON.stringify(body),
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      method: "POST",
+    },
+    env
+  );
+
+const createPark = async () => {
+  const db = createDb(env.DB);
+  const latitude = 10 + Math.random() * 40;
+  const longitude = -120 + Math.random() * 40;
+  const venueId = `venue-active-${crypto.randomUUID()}`;
+  await db.insert(venue).values({
+    courtCount: 4,
+    id: venueId,
+    latitude,
+    longitude,
+    name: "State Park Courts",
+    venueType: "park",
+  });
+  return {
+    at: (cookie: string) =>
+      get(`/api/v1/active-mode?lat=${latitude}&lng=${longitude}`, cookie).then(
+        // oxlint-disable-next-line typescript/no-explicit-any -- Tests read loose JSON.
+        (response) => response.json() as Promise<Record<string, any>>
+      ),
+    away: { lat: latitude + 0.02, lng: longitude },
+    here: { lat: latitude, lng: longitude },
+    latitude,
+    longitude,
+    venueId,
+  };
+};
 
 describe("active mode route", () => {
   it("requires sign-in and valid coordinates", async () => {
@@ -118,10 +160,11 @@ describe("active mode route", () => {
           round: 1,
         },
         phase: "upcoming",
-        viewer: { checkedIn: false, registered: true },
+        viewer: { checkedIn: false, registered: true, state: "registered" },
       },
       league: null,
-      playersHere: [{ id: rival.id, name: "Rival Player" }],
+      // Strangers count toward the total but are not named.
+      playersHere: [],
       playersHereCount: 1,
       venue: { id: venueId, name: "Active Mode Park" },
       viewerHere: false,
@@ -162,6 +205,261 @@ describe("active mode route", () => {
       playersHere: [],
       playersHereCount: 0,
       viewerHere: true,
+    });
+  });
+
+  it("walks a player through check-in, score report and confirmation", async () => {
+    const db = createDb(env.DB);
+    const park = await createPark();
+    const organizer = await signUp("Org Runner");
+    const viewer = await signUp("Court Viewer");
+    const rival = await signUp("Court Rival");
+    const eventId = `event-active-${crypto.randomUUID()}`;
+    await db.insert(event).values({
+      checkInMinutes: 30,
+      eventType: "tournament",
+      id: eventId,
+      name: "Live Open",
+      organizerUserId: organizer.id,
+      startsAt: new Date(Date.now() - 10 * 60_000),
+      status: "published",
+      venueId: park.venueId,
+    });
+    await db.insert(eventRegistration).values([
+      { eventId, id: crypto.randomUUID(), userId: viewer.id },
+      { eventId, id: crypto.randomUUID(), userId: rival.id },
+    ]);
+    const matchId = crypto.randomUUID();
+    await db.insert(eventMatch).values({
+      courtLabel: "Court 2",
+      eventId,
+      id: matchId,
+      playerOneUserId: viewer.id,
+      playerTwoUserId: rival.id,
+      round: 1,
+    });
+
+    const before = await park.at(viewer.cookie);
+    expect(before.event).toMatchObject({
+      courts: [{ courtLabel: "Court 2", mine: true, sideTwo: "Court Rival" }],
+      nextMatch: { courtLabel: "Court 2", viewerSide: "one" },
+      phase: "live",
+      schedule: [{ id: matchId, opponentLabel: "Court Rival" }],
+      viewer: { state: "check_in_open" },
+    });
+
+    const tooFar = await postJson(
+      `/api/v1/active-mode/events/${eventId}/check-in`,
+      viewer.cookie,
+      park.away
+    );
+    expect(tooFar.status).toBe(403);
+    const checkIn = await postJson(
+      `/api/v1/active-mode/events/${eventId}/check-in`,
+      viewer.cookie,
+      park.here
+    );
+    expect(checkIn.status).toBe(200);
+    const again = await postJson(
+      `/api/v1/active-mode/events/${eventId}/check-in`,
+      viewer.cookie,
+      park.here
+    );
+    expect(again.status).toBe(200);
+    const spectator = await signUp("Just Watching");
+    const notRegistered = await postJson(
+      `/api/v1/active-mode/events/${eventId}/check-in`,
+      spectator.cookie,
+      park.here
+    );
+    expect(notRegistered.status).toBe(404);
+    const seen1 = await park.at(spectator.cookie);
+    expect(seen1.event.viewer.state).toBe("spectating");
+
+    const seen2 = await park.at(viewer.cookie);
+    expect(seen2.event.viewer).toMatchObject({
+      checkedIn: true,
+      state: "match_ready",
+    });
+
+    const score = {
+      playerOneScore: 11,
+      playerTwoScore: 7,
+      winnerUserId: viewer.id,
+    };
+    const sent = await postJson(
+      `/api/v1/events/${eventId}/matches/${matchId}/scores`,
+      viewer.cookie,
+      score
+    );
+    expect(sent.status).toBe(200);
+    const seen3 = await park.at(viewer.cookie);
+    expect(seen3.event).toMatchObject({
+      nextMatch: { pendingScore: { byViewer: true, playerOneScore: 11 } },
+      viewer: { state: "score_sent" },
+    });
+    const seen4 = await park.at(rival.cookie);
+    expect(seen4.event).toMatchObject({
+      nextMatch: {
+        pendingScore: { byViewer: false, playerTwoScore: 7 },
+        viewerSide: "two",
+      },
+      viewer: { state: "confirm_score" },
+    });
+
+    const confirmed = await postJson(
+      `/api/v1/events/${eventId}/matches/${matchId}/scores`,
+      rival.cookie,
+      score
+    );
+    expect(confirmed.status).toBe(200);
+    const after = await park.at(viewer.cookie);
+    expect(after.event).toMatchObject({
+      lastResult: {
+        opponentLabel: "Court Rival",
+        score: { playerOne: 11, playerTwo: 7 },
+        won: true,
+      },
+      viewer: { record: { losses: 0, wins: 1 } },
+    });
+    const seen5 = await park.at(rival.cookie);
+    expect(seen5.event.lastResult).toMatchObject({
+      won: false,
+    });
+  });
+
+  it("names friends and players looking for a game, and only counts strangers", async () => {
+    const db = createDb(env.DB);
+    const park = await createPark();
+    const viewer = await signUp("Privacy Viewer");
+    const friend = await signUp("Old Friend");
+    const stranger = await signUp("Quiet Stranger");
+    await db.insert(friendship).values([
+      { requesterUserId: friend.id, userId: viewer.id },
+      { requesterUserId: viewer.id, userId: friend.id },
+    ]);
+    for (const player of [viewer, friend, stranger]) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- check-ins in order
+      await post(`/api/v1/venues/${park.venueId}/check-in`, player.cookie);
+    }
+
+    const first = await park.at(viewer.cookie);
+    expect(first.playersHereCount).toBe(2);
+    expect(first.playersHere).toMatchObject([
+      { friend: true, id: friend.id, lookingFor: null },
+    ]);
+
+    const away = await postJson(
+      "/api/v1/active-mode/looking",
+      stranger.cookie,
+      {
+        ...park.away,
+        on: true,
+        venueId: park.venueId,
+      }
+    );
+    expect(away.status).toBe(403);
+    const looking = await postJson(
+      "/api/v1/active-mode/looking",
+      stranger.cookie,
+      { ...park.here, matchMode: "singles", on: true, venueId: park.venueId }
+    );
+    expect(looking.status).toBe(200);
+    const shown = await park.at(viewer.cookie);
+    expect(shown.playersHere).toHaveLength(2);
+    expect(
+      shown.playersHere.find((row: { id: string }) => row.id === stranger.id)
+    ).toMatchObject({ friend: false, lookingFor: "singles" });
+    const seen6 = await park.at(stranger.cookie);
+    expect(seen6.viewerLookingUntil).toEqual(expect.any(String));
+
+    await postJson("/api/v1/active-mode/looking", stranger.cookie, {
+      ...park.here,
+      on: false,
+      venueId: park.venueId,
+    });
+    const hidden = await park.at(viewer.cookie);
+    expect(hidden.playersHere).toHaveLength(1);
+    expect(hidden.playersHereCount).toBe(2);
+  });
+
+  it("lists what is coming up at the park", async () => {
+    const db = createDb(env.DB);
+    const park = await createPark();
+    const viewer = await signUp("Planner");
+    const eventId = `event-active-${crypto.randomUUID()}`;
+    await db.insert(event).values({
+      eventType: "clinic",
+      id: eventId,
+      name: "Saturday Clinic",
+      organizerUserId: viewer.id,
+      startsAt: new Date(Date.now() + 5 * 24 * 3_600_000),
+      status: "published",
+      venueId: park.venueId,
+    });
+    await post(`/api/v1/venues/${park.venueId}/check-in`, viewer.cookie);
+    const body = await park.at(viewer.cookie);
+    expect(body.event).toBeNull();
+    expect(body.place.upcoming).toMatchObject([
+      { id: eventId, name: "Saturday Clinic" },
+    ]);
+    expect(body.place.leagues).toEqual([]);
+    expect(body.place.busyByHour).toHaveLength(24);
+    expect(Math.max(...body.place.busyByHour)).toBe(100);
+  });
+
+  it("requests a caster in one call and does not double book", async () => {
+    const db = createDb(env.DB);
+    const park = await createPark();
+    const viewer = await signUp("Wants Video");
+    const caster = await signUp("Nearby Caster");
+    await db.insert(casterProfile).values({
+      baseLatitude: park.latitude + 0.05,
+      baseLongitude: park.longitude,
+      hourlyRateCents: 4000,
+      serviceRadiusMiles: 20,
+      status: "active",
+      userId: caster.id,
+    });
+
+    const quote = await park.at(viewer.cookie);
+    expect(quote).toMatchObject({
+      caster: null,
+      casterQuote: { hourlyRateCents: 4000, nearbyCount: 1 },
+    });
+
+    const request = {
+      ...park.here,
+      package: "two_hours",
+      venueId: park.venueId,
+    };
+    const created = await postJson(
+      "/api/v1/active-mode/caster-requests",
+      viewer.cookie,
+      request
+    );
+    expect(created.status).toBe(201);
+    const { job } = (await created.json()) as {
+      job: { id: string; priceCents: number; requestedHours: number };
+    };
+    expect(job).toMatchObject({ priceCents: 8000, requestedHours: 2 });
+    const offers = await db
+      .select()
+      .from(castingJobOffer)
+      .where(eq(castingJobOffer.jobId, job.id));
+    expect(offers).toMatchObject([{ casterUserId: caster.id }]);
+
+    const repeat = await postJson(
+      "/api/v1/active-mode/caster-requests",
+      viewer.cookie,
+      request
+    );
+    expect(repeat.status).toBe(200);
+    await expect(repeat.json()).resolves.toMatchObject({ job: { id: job.id } });
+    const seen7 = await park.at(viewer.cookie);
+    expect(seen7.caster).toMatchObject({
+      id: job.id,
+      status: "requested",
     });
   });
 });

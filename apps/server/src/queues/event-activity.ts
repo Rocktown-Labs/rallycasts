@@ -2,7 +2,9 @@ import { createDb } from "@rallycaststv/db";
 import { user } from "@rallycaststv/db/schema/auth";
 import {
   event,
+  eventMatch,
   eventRegistration,
+  eventScoreSubmission,
   notification,
   organizationMember,
   userProfile,
@@ -21,7 +23,11 @@ import {
   sendTransactionalEmail,
 } from "../lib/email";
 import type { EventActivityMessage } from "../lib/event-activity";
-import { LEAGUE_START_BLOCKED_TITLE } from "../lib/event-activity";
+import {
+  enqueueEventActivity,
+  getDelaySeconds,
+  LEAGUE_START_BLOCKED_TITLE,
+} from "../lib/event-activity";
 import {
   buildLeagueUnsubscribeHeaders,
   renderLeagueEmailHtml,
@@ -649,6 +655,130 @@ const handleLeagueSeasonCompleted = async (
   }
 };
 
+type ScoreMessage = Extract<
+  EventActivityMessage,
+  {
+    type:
+      | "event.score.confirmed"
+      | "event.score.disputed"
+      | "event.score.submitted";
+  }
+>;
+
+/** Creates each notification unless a redelivered message already did. */
+const sendOnce = async (
+  db: Db,
+  env: Env,
+  inputs: (CreateNotificationInput & { id: string })[]
+) => {
+  const existingIds = await loadExistingNotificationIds(
+    db,
+    inputs.map((input) => input.id)
+  );
+  for (const input of inputs) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- two or three notes per score
+    await createLeagueNotificationOnce(db, env, existingIds, input);
+  }
+};
+
+const scoreLine = (match: {
+  playerOneScore: number | null;
+  playerTwoScore: number | null;
+}) =>
+  match.playerOneScore === null || match.playerTwoScore === null
+    ? ""
+    : ` ${match.playerOneScore}-${match.playerTwoScore}`;
+
+/**
+ * Score notifications reach the players on court, not just the organizer:
+ * the opponent is asked to confirm, both players hear the final, and a
+ * mismatch tells everyone the organizer will settle it.
+ */
+const handleScoreActivity = async (
+  db: Db,
+  env: Env,
+  record: typeof event.$inferSelect,
+  message: ScoreMessage
+) => {
+  const [match] = await db
+    .select()
+    .from(eventMatch)
+    .where(eq(eventMatch.id, message.matchId))
+    .limit(1);
+  if (!match) {
+    return;
+  }
+  const players = [match.playerOneUserId, match.playerTwoUserId].filter(
+    (id): id is string => Boolean(id)
+  );
+  const href = `/events/${record.id}`;
+  const base = {
+    entityId: match.id,
+    entityType: "event" as const,
+    type: "event" as const,
+  };
+
+  if (message.type === "event.score.submitted") {
+    const [submission] = await db
+      .select()
+      .from(eventScoreSubmission)
+      .where(eq(eventScoreSubmission.id, message.submissionId))
+      .limit(1);
+    if (!submission || submission.status !== "pending") {
+      return;
+    }
+    const [sender] = await db
+      .select({ name: user.name })
+      .from(user)
+      .where(eq(user.id, message.submittedByUserId))
+      .limit(1);
+    const line = scoreLine(submission);
+    const recipients = players.filter((id) => id !== message.submittedByUserId);
+    await sendOnce(
+      db,
+      env,
+      recipients.map((userId) => ({
+        ...base,
+        actorUserId: message.submittedByUserId,
+        body: `${sender?.name ?? "Your opponent"} reported${line} for round ${match.round}. Confirm it or send the right score.`,
+        href,
+        id: `event-score-submitted:${submission.id}:${userId}`,
+        title: "Confirm your score",
+        userId,
+      }))
+    );
+    return;
+  }
+
+  const confirmed = message.type === "event.score.confirmed";
+  const playerNotes = players.map((userId) => ({
+    ...base,
+    body: confirmed
+      ? `${match.winnerUserId === userId ? "You won" : "Final"}${scoreLine(match)} in round ${match.round} of ${record.name}. Check Active Mode for what's next.`
+      : `The scores for round ${match.round} don't match. The organizer will sort it out.`,
+    href,
+    id: `event-score-${confirmed ? "confirmed" : "disputed"}:${match.id}:${userId}`,
+    title: confirmed ? "Score confirmed" : "Scores don't match",
+    userId,
+  }));
+  const organizerNote = players.includes(record.organizerUserId)
+    ? []
+    : [
+        {
+          ...base,
+          body: confirmed
+            ? `Round ${match.round}${match.courtLabel ? ` on ${match.courtLabel}` : ""} is final${scoreLine(match)}.`
+            : `Round ${match.round}${match.courtLabel ? ` on ${match.courtLabel}` : ""} has a score dispute to review.`,
+          href: `/events/${record.id}/matches`,
+          id: `event-score-${confirmed ? "confirmed" : "disputed"}:${match.id}:${record.organizerUserId}`,
+          title: confirmed ? "Score confirmed" : "Score dispute",
+          userId: record.organizerUserId,
+        },
+      ];
+  await sendOnce(db, env, [...playerNotes, ...organizerNote]);
+};
+
+// oxlint-disable-next-line complexity -- One branch per message type.
 const processEventActivity = async (
   message: EventActivityMessage,
   env: Env
@@ -706,13 +836,35 @@ const processEventActivity = async (
     return;
   }
 
+  if (message.type === "event.reminder" || message.type === "event.started") {
+    // Queue delays cap at 12 hours, so a far-off reminder arrives early.
+    // Send it back until its time, and drop it if the event moved or ended.
+    if (message.deliverAt && getDelaySeconds(message.deliverAt)) {
+      await enqueueEventActivity(env.EVENT_ACTIVITY_QUEUE, message);
+      return;
+    }
+    if (record.status !== "published") {
+      return;
+    }
+    const expectedAt =
+      record.startsAt.getTime() -
+      (message.type === "event.reminder" ? record.checkInMinutes * 60_000 : 0);
+    if (
+      message.deliverAt &&
+      Math.abs(Date.parse(message.deliverAt) - expectedAt) > 5 * 60_000
+    ) {
+      // The event was rescheduled; the newer message covers it.
+      return;
+    }
+  }
+
   if (message.type === "event.reminder") {
     await notifyParticipants(db, env, message.eventId, {
-      body: `${record.name} starts soon. Check in and watch your match assignments.`,
+      body: `Check-in is open for ${record.name}. Open Active Mode at the courts to check in and see your court.`,
       entityId: message.eventId,
       entityType: "event",
       href: `/events/${message.eventId}`,
-      title: "Event starts soon",
+      title: "Check-in is open",
       type: "event",
     });
     return;
@@ -743,27 +895,10 @@ const processEventActivity = async (
 
   if (
     message.type === "event.score.confirmed" ||
-    message.type === "event.score.disputed"
+    message.type === "event.score.disputed" ||
+    message.type === "event.score.submitted"
   ) {
-    await createNotification(
-      db,
-      {
-        body:
-          message.type === "event.score.confirmed"
-            ? "A match score was confirmed."
-            : "A score dispute needs review.",
-        entityId: message.matchId,
-        entityType: "event",
-        href: `/events/${message.eventId}/matches`,
-        title:
-          message.type === "event.score.confirmed"
-            ? "Score confirmed"
-            : "Score dispute",
-        type: "event",
-        userId: record.organizerUserId,
-      },
-      env
-    );
+    await handleScoreActivity(db, env, record, message);
   }
 };
 

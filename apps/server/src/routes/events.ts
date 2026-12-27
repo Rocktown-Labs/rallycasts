@@ -1971,7 +1971,14 @@ export const eventsRouter = new Hono<AppEnv>()
         );
       }
 
-      if (data.status === "published") {
+      // Publishing, or moving a published event, queues fresh reminders.
+      // The queue drops the old ones because their time no longer matches.
+      const timingChanged =
+        data.startsAt !== undefined || data.checkInMinutes !== undefined;
+      if (
+        data.status === "published" ||
+        (updated.status === "published" && timingChanged)
+      ) {
         waitUntil(
           c,
           scheduleEventLifecycle(c.env.EVENT_ACTIVITY_QUEUE, updated)

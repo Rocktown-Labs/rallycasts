@@ -12,6 +12,7 @@ import * as HttpStatusCodes from "stoker/http-status-codes";
 import { z } from "zod";
 
 import { createId } from "../lib/ids";
+import { createNotification } from "../lib/notifications";
 import type { AppEnv } from "../lib/types";
 import { requireAuth } from "../middleware/auth";
 import { stripeForm } from "../routes/stripe";
@@ -367,8 +368,10 @@ export const castingJobsRouter = new Hono<AppEnv>()
         // when the job completes.
         const [job] = await db
           .select({
+            notes: castingJob.notes,
             paymentStatus: castingJob.paymentStatus,
             priceCents: castingJob.priceCents,
+            requesterUserId: castingJob.requesterUserId,
           })
           .from(castingJob)
           .where(eq(castingJob.id, id))
@@ -407,6 +410,25 @@ export const castingJobsRouter = new Hono<AppEnv>()
             updatedAt: now,
           })
           .where(eq(castingJob.id, id));
+        if (job) {
+          await createNotification(
+            db,
+            {
+              actorUserId: user.id,
+              body: `${user.name} accepted${job.notes ? `: ${job.notes}` : " your request"}.`,
+              entityId: id,
+              entityType: "casting_job",
+              href: "/u/casts",
+              id: `caster-accepted:${id}`,
+              title: "Caster on the way",
+              type: "casting_job",
+              userId: job.requesterUserId,
+            },
+            c.env
+          ).catch((error: unknown) =>
+            console.warn("Caster accepted notification failed:", error)
+          );
+        }
       }
 
       return c.json({ id: offerId, status }, HttpStatusCodes.OK);

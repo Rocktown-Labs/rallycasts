@@ -13,7 +13,10 @@ import {
   isHiddenToday,
   localDayKey,
   roundCoordinate,
+  type ActiveModeCasterJob,
   type ActiveModeResponse,
+  type CasterPackage,
+  type MatchMode,
 } from "@/lib/active-mode";
 import { readApiJson } from "@/lib/api";
 import { fetchWithSessionCookies } from "@/lib/api-client";
@@ -151,6 +154,10 @@ export const useActiveMode = () => {
       const url = new URL(`${leagueApiBase()}/api/v1/active-mode`);
       url.searchParams.set("lat", String(coords?.lat));
       url.searchParams.set("lng", String(coords?.lng));
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (tz) {
+        url.searchParams.set("tz", tz);
+      }
       return readApiJson<ActiveModeResponse>(
         fetchWithSessionCookies(url.toString())
       );
@@ -202,13 +209,14 @@ export const useActiveMode = () => {
   const challenge = useMutation({
     mutationFn: (input: {
       challengedUserId: string;
+      matchMode?: MatchMode;
       minutesFromNow: number;
       venueId: string;
       venueLabel: string;
     }) =>
       postJson(`${leagueApiBase()}/api/v1/challenges`, {
         challengedUserId: input.challengedUserId,
-        matchMode: "singles",
+        matchMode: input.matchMode ?? "singles",
         scheduledAt: new Date(
           Date.now() + input.minutesFromNow * 60_000
         ).toISOString(),
@@ -217,13 +225,96 @@ export const useActiveMode = () => {
       }),
   });
 
+
+  const here = () => {
+    if (!coords) {
+      throw new Error("We can't see your location yet.");
+    }
+    return coords;
+  };
+
+  /** Tournament check-in. Also marks the player at the park if needed. */
+  const eventCheckIn = useMutation({
+    mutationFn: async (eventId: string) => {
+      const result = await postJson(
+        `${leagueApiBase()}/api/v1/active-mode/events/${encodeURIComponent(eventId)}/check-in`,
+        here()
+      );
+      const data = query.data;
+      if (venueId && !(data && "viewerHere" in data && data.viewerHere)) {
+        await postJson(`${leagueApiBase()}/api/v1/venues/${encodeURIComponent(venueId)}/check-in`).catch(
+          () => null
+        );
+      }
+      return result;
+    },
+    onSettled: invalidate,
+  });
+
+  /** Report or confirm a match score; the opponent confirms the same score. */
+  const reportScore = useMutation({
+    mutationFn: (input: {
+      eventId: string;
+      matchId: string;
+      score: {
+        playerOneScore: number;
+        playerTwoScore: number;
+        winnerUserId: string;
+      };
+    }) =>
+      postJson(
+        `${leagueApiBase()}/api/v1/events/${encodeURIComponent(input.eventId)}/matches/${encodeURIComponent(input.matchId)}/scores`,
+        input.score
+      ),
+    onSettled: invalidate,
+  });
+
+  /** "Looking for a game": shows the player by name to others for 45 min. */
+  const setLooking = useMutation({
+    mutationFn: (input: { matchMode: MatchMode; on: boolean }) =>
+      postJson(`${leagueApiBase()}/api/v1/active-mode/looking`, {
+        ...here(),
+        matchMode: input.matchMode,
+        on: input.on,
+        venueId,
+      }),
+    onSettled: invalidate,
+  });
+
+  const requestCaster = useMutation({
+    mutationFn: (input: {
+      eventId?: string;
+      matchId?: string;
+      package: CasterPackage;
+    }) =>
+      postJson(`${leagueApiBase()}/api/v1/active-mode/caster-requests`, {
+        ...here(),
+        ...input,
+        venueId,
+      }) as Promise<{ job: ActiveModeCasterJob; nearbyCount: number }>,
+    onSettled: invalidate,
+  });
+
+  /** Stripe Checkout for the request. Returns the page to open. */
+  const payCaster = useMutation({
+    mutationFn: async (jobId: string) =>
+      ((await postJson(
+        `${leagueApiBase()}/api/v1/stripe/casting-jobs/${encodeURIComponent(jobId)}/pay`
+      )) as { url?: string }).url ?? null,
+  });
+
   return {
     challenge,
     checkIn,
     checkOut,
     data: query.data,
+    eventCheckIn,
     hidden,
     hideForToday,
+    payCaster,
+    reportScore,
+    requestCaster,
+    setLooking,
     viewerId: session?.user?.id ?? null,
   };
 };

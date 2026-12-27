@@ -1,13 +1,18 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  busyByHour,
+  casterPackageHours,
   distanceMeters,
   eventPhase,
   freshPresence,
   geofenceRadiusMeters,
   latestVenueByUser,
+  matchRecord,
+  medianRateCents,
   pickActiveEvent,
   pickVenueInside,
+  tournamentState,
 } from "./active-mode";
 
 const HOUR = 3_600_000;
@@ -91,5 +96,149 @@ describe("active mode helpers", () => {
     expect(latest.get("a")?.venueId).toBe("riverside");
     expect(latest.get("b")?.venueId).toBe("park");
     expect(latest.size).toBe(2);
+  });
+});
+
+describe("tournament state", () => {
+  const me = "me";
+  const match = (
+    status: string,
+    extra: Partial<{
+      playerTwoUserId: string | null;
+      round: number;
+      winnerUserId: string | null;
+    }> = {}
+  ) => ({
+    playerOneUserId: me,
+    playerTwoUserId: "them",
+    round: 1,
+    status,
+    winnerUserId: null,
+    ...extra,
+  });
+  const state = (input: Partial<Parameters<typeof tournamentState>[0]>) =>
+    tournamentState({
+      bracketType: "single_elimination",
+      eventStatus: "published",
+      matches: [],
+      phase: "live",
+      registrationStatus: "registered",
+      submissions: [],
+      viewerId: me,
+      ...input,
+    });
+
+  it("covers players who are not in the draw", () => {
+    expect(state({ registrationStatus: null })).toBe("spectating");
+    expect(state({ registrationStatus: "pending_payment" })).toBe("spectating");
+    expect(state({ registrationStatus: "waitlisted" })).toBe("waitlisted");
+    expect(state({ eventStatus: "completed", registrationStatus: null })).toBe(
+      "finished"
+    );
+  });
+
+  it("moves from registered to check-in to the match", () => {
+    const matches = [match("scheduled")];
+    expect(state({ matches, phase: "upcoming" })).toBe("registered");
+    expect(state({ matches, phase: "check_in" })).toBe("check_in_open");
+    expect(
+      state({ matches, phase: "check_in", registrationStatus: "checked_in" })
+    ).toBe("checked_in");
+    expect(state({ matches, registrationStatus: "checked_in" })).toBe(
+      "match_ready"
+    );
+    expect(
+      state({
+        matches: [match("in_progress")],
+        registrationStatus: "checked_in",
+      })
+    ).toBe("playing");
+    expect(
+      state({
+        matches: [match("scheduled", { playerTwoUserId: null })],
+        registrationStatus: "checked_in",
+      })
+    ).toBe("between_matches");
+  });
+
+  it("follows the score from report to confirm to dispute", () => {
+    const matches = [match("in_progress")];
+    const base = { matches, registrationStatus: "checked_in" };
+    expect(
+      state({
+        ...base,
+        submissions: [{ status: "pending", submittedByUserId: me }],
+      })
+    ).toBe("score_sent");
+    expect(
+      state({
+        ...base,
+        submissions: [{ status: "pending", submittedByUserId: "them" }],
+      })
+    ).toBe("confirm_score");
+    expect(
+      state({
+        ...base,
+        submissions: [{ status: "disputed", submittedByUserId: "them" }],
+      })
+    ).toBe("score_disputed");
+  });
+
+  it("knows when a player is out or waiting on the next round", () => {
+    const lost = [match("completed", { winnerUserId: "them" })];
+    expect(state({ matches: lost })).toBe("eliminated");
+    expect(state({ bracketType: "round_robin", matches: lost })).toBe(
+      "between_matches"
+    );
+    expect(state({ matches: [match("completed", { winnerUserId: me })] })).toBe(
+      "between_matches"
+    );
+    expect(state({ eventStatus: "completed", matches: lost })).toBe("finished");
+    expect(
+      matchRecord(
+        [
+          ...lost,
+          match("completed", { round: 2, winnerUserId: me }),
+          match("scheduled", { round: 3 }),
+        ],
+        me
+      )
+    ).toEqual({ losses: 1, wins: 1 });
+  });
+});
+
+describe("park and caster helpers", () => {
+  it("scales busy hours to the busiest hour on this weekday", () => {
+    const now = new Date("2026-12-26T18:00:00Z");
+    const visits = [
+      new Date("2026-12-19T18:10:00Z"),
+      new Date("2026-12-19T18:40:00Z"),
+      new Date("2026-12-12T09:00:00Z"),
+      new Date("2026-12-18T18:00:00Z"),
+    ].map((enteredAt) => ({ enteredAt }));
+    const hours = busyByHour(visits, now, "UTC");
+    expect(hours).toHaveLength(24);
+    expect(hours[18]).toBe(100);
+    expect(hours[9]).toBe(50);
+    expect(hours.reduce((sum, value) => sum + value, 0)).toBe(150);
+    // Chicago is UTC-6, so the same visits land at 12 and 3 local time.
+    const local = busyByHour(visits, now, "America/Chicago");
+    expect(local[12]).toBe(100);
+    expect(busyByHour(visits, now, "Not/AZone")).toHaveLength(24);
+  });
+
+  it("prices caster packages from the event length", () => {
+    const now = new Date("2026-12-26T15:00:00Z");
+    const event = {
+      endsAt: new Date("2026-12-26T21:00:00Z"),
+      startsAt: new Date("2026-12-26T14:00:00Z"),
+    };
+    expect(casterPackageHours("match", event, now)).toBe(1);
+    expect(casterPackageHours("two_hours", event, now)).toBe(2);
+    expect(casterPackageHours("event", event, now)).toBe(6);
+    expect(casterPackageHours("event", null, now)).toBe(2);
+    expect(medianRateCents([])).toBeNull();
+    expect(medianRateCents([0, 3000, 5000, 4000])).toBe(4000);
+    expect(medianRateCents([3000, 5000])).toBe(4000);
   });
 });

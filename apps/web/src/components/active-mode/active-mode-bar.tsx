@@ -6,7 +6,6 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@rallycaststv/ui/components/sheet";
-import { cn } from "@rallycaststv/ui/lib/utils";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -22,7 +21,8 @@ import {
   isInsideVenue,
   leagueIsOn,
   livePhase,
-  registrationLabel,
+  playersHereSummary,
+  playerTag,
   sheetKicker,
   venueLine,
   startsLine,
@@ -34,6 +34,19 @@ import type {
   ActiveModePlayer,
 } from "@/lib/active-mode";
 import { useActiveMode } from "@/lib/hooks/use-active-mode";
+
+import {
+  BusyHours,
+  CasterSection,
+  HereAtThisPark,
+  HiddenPlayersNote,
+  LookingToggle,
+} from "./park-section";
+import {
+  actionClass,
+  TournamentCard,
+  TournamentDetails,
+} from "./tournament-section";
 
 type ActiveMode = ReturnType<typeof useActiveMode>;
 
@@ -56,14 +69,6 @@ const useServerNow = (serverTime: string | undefined, tick: boolean) => {
 
 const timeLabel = (iso: string) =>
   new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-
-const actionClass = (primary = false) =>
-  cn(
-    "flex h-10 items-center justify-center border px-3 text-sm font-semibold",
-    primary
-      ? "border-primary bg-primary text-primary-foreground"
-      : "border-border bg-background text-foreground hover:bg-muted"
-  );
 
 const Countdown = ({ ms }: { ms: number }) => {
   const parts = countdownParts(ms);
@@ -100,15 +105,20 @@ const LiveDot = () => (
   </p>
 );
 
-const EventCard = ({ event, now }: { event: ActiveModeEvent; now: number }) => {
+/** Countdown before the start, then a live marker. */
+const EventClock = ({
+  event,
+  now,
+}: {
+  event: ActiveModeEvent;
+  now: number;
+}) => {
   const phase = livePhase(event, now);
-  const registration = registrationLabel(event.viewer);
-  const match = event.nextMatch;
+  if (event.viewer.state === "finished") {
+    return null;
+  }
   return (
-    <section className="border-border bg-card border p-4">
-      {registration ? (
-        <p className="text-xs font-semibold">{registration}</p>
-      ) : null}
+    <section className="border-border bg-card mb-3 border p-4">
       {phase === "live" ? (
         <LiveDot />
       ) : (
@@ -121,20 +131,6 @@ const EventCard = ({ event, now }: { event: ActiveModeEvent; now: number }) => {
           timeLabel(event.checkInOpensAt)
         )}
       </p>
-      {match ? (
-        <div className="border-border bg-background mt-3 border p-3">
-          <p className="text-muted-foreground text-xs">
-            {phase === "live" ? "Your next match" : "Your first match"}
-          </p>
-          <p className="mt-0.5 text-sm font-semibold">
-            vs {match.opponentLabel ?? "TBD"}
-          </p>
-          <p className="text-muted-foreground text-xs">
-            Round {match.round}
-            {match.courtLabel ? ` · ${match.courtLabel}` : ""}
-          </p>
-        </div>
-      ) : null}
     </section>
   );
 };
@@ -169,26 +165,14 @@ const ContextLinks = ({
   const { event, league } = data;
   if (event) {
     return (
-      <>
-        {event.eventType === "tournament" ? (
-          <Link
-            className={actionClass()}
-            onClick={onClose}
-            params={{ id: event.id }}
-            to="/events/$id/bracket"
-          >
-            Bracket
-          </Link>
-        ) : null}
-        <Link
-          className={actionClass()}
-          onClick={onClose}
-          params={{ id: event.id }}
-          to="/events/$id"
-        >
-          Event
-        </Link>
-      </>
+      <Link
+        className={actionClass()}
+        onClick={onClose}
+        params={{ id: event.id }}
+        to="/events/$id"
+      >
+        Event page
+      </Link>
     );
   }
   if (league) {
@@ -268,6 +252,7 @@ const PlayerRow = ({
     mode.challenge.mutate(
       {
         challengedUserId: player.id,
+        matchMode: player.lookingFor ?? "singles",
         minutesFromNow,
         venueId: data.venue.id,
         venueLabel: data.venue.name,
@@ -309,7 +294,9 @@ const PlayerRow = ({
             <p className="truncate text-sm font-semibold">{player.name}</p>
           )}
           <p className="text-muted-foreground text-xs">
-            {hereFor(player.enteredAt, now)}
+            {[playerTag(player), hereFor(player.enteredAt, now)]
+              .filter(Boolean)
+              .join(" · ")}
           </p>
         </div>
         <Button onClick={() => setPicking(true)} size="sm">
@@ -319,7 +306,7 @@ const PlayerRow = ({
       {picking ? (
         <div className="border-border bg-card mt-2 border p-3">
           <p className="text-muted-foreground text-xs">
-            Play {player.name} here, singles:
+            Play {player.name} here, {player.lookingFor ?? "singles"}:
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
             {CHALLENGE_DELAYS.map((option) => (
@@ -369,16 +356,29 @@ const ActiveModePanel = ({
     </SheetHeader>
 
     <div className="flex-1 overflow-y-auto p-4">
-      {data.event ? <EventCard event={data.event} now={now} /> : null}
+      {data.event ? (
+        <>
+          <EventClock event={data.event} now={now} />
+          <TournamentCard event={data.event} mode={mode} onClose={onClose} />
+        </>
+      ) : null}
       {!data.event && data.league ? (
         <LeagueCard league={data.league} now={now} />
       ) : null}
       <QuickActions data={data} mode={mode} onClose={onClose} />
+      {!data.event || data.event.viewer.state === "spectating" ? (
+        <LookingToggle data={data} mode={mode} />
+      ) : null}
+      <CasterSection data={data} mode={mode} now={now} />
+      {data.event ? (
+        <TournamentDetails event={data.event} onClose={onClose} />
+      ) : null}
 
       <h3 className="mt-6 text-sm font-bold">
-        Players here · {data.playersHereCount}
+        {playersHereSummary(data.playersHereCount, data.playersHere)}
       </h3>
-      {data.playersHere.length === 0 ? (
+      <HiddenPlayersNote data={data} />
+      {data.playersHereCount === 0 ? (
         <p className="text-muted-foreground mt-2 text-xs">
           {EMPTY_PLAYERS_HINT}
         </p>
@@ -396,6 +396,14 @@ const ActiveModePanel = ({
           ))}
         </ul>
       )}
+
+      {data.event ? null : (
+        <BusyHours
+          busy={data.place.busyByHour}
+          hour={new Date(now).getHours()}
+        />
+      )}
+      <HereAtThisPark data={data} onClose={onClose} />
 
       <button
         className="text-muted-foreground mt-6 w-full py-2 text-center text-xs hover:underline"

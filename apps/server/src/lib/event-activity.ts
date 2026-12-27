@@ -46,6 +46,13 @@ export type EventActivityMessage =
       eventId: string;
       matchId: string;
       type: "event.score.confirmed" | "event.score.disputed";
+    }
+  | {
+      eventId: string;
+      matchId: string;
+      submissionId: string;
+      submittedByUserId: string;
+      type: "event.score.submitted";
     };
 
 const MAX_DELAY_SECONDS = 43_200;

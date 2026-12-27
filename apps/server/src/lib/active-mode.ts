@@ -159,3 +159,212 @@ export const latestVenueByUser = <
   }
   return latest;
 };
+
+/**
+ * Where a player stands in the tournament happening at this park. The app
+ * picks its main card and its primary button from this one value.
+ */
+export type TournamentState =
+  | "spectating"
+  | "waitlisted"
+  | "registered"
+  | "check_in_open"
+  | "checked_in"
+  | "match_ready"
+  | "playing"
+  | "score_sent"
+  | "confirm_score"
+  | "score_disputed"
+  | "between_matches"
+  | "eliminated"
+  | "finished";
+
+export interface StateMatch {
+  playerOneUserId: string | null;
+  playerTwoUserId: string | null;
+  round: number;
+  status: string;
+  winnerUserId: string | null;
+}
+
+export interface StateSubmission {
+  status: string;
+  submittedByUserId: string;
+}
+
+// oxlint-disable-next-line complexity -- One branch per tournament state.
+export const tournamentState = (input: {
+  bracketType: string;
+  eventStatus: string;
+  matches: StateMatch[];
+  phase: ActiveEventPhase;
+  /** Submissions on the current match only. */
+  submissions: StateSubmission[];
+  registrationStatus: string | null;
+  viewerId: string;
+}): TournamentState => {
+  const { registrationStatus: status, viewerId } = input;
+  if (!status || status === "cancelled" || status === "pending_payment") {
+    return input.eventStatus === "completed" ? "finished" : "spectating";
+  }
+  if (status === "waitlisted") {
+    return "waitlisted";
+  }
+  if (input.eventStatus === "completed") {
+    return "finished";
+  }
+  const checkedIn = status === "checked_in";
+  const ordered = input.matches.toSorted((a, b) => a.round - b.round);
+  const current = ordered.find(
+    (match) => match.status === "scheduled" || match.status === "in_progress"
+  );
+  if (current) {
+    const mine = input.submissions.some(
+      (row) => row.submittedByUserId === viewerId && row.status === "pending"
+    );
+    const theirs = input.submissions.some(
+      (row) => row.submittedByUserId !== viewerId && row.status === "pending"
+    );
+    if (input.submissions.some((row) => row.status === "disputed")) {
+      return "score_disputed";
+    }
+    if (mine) {
+      return "score_sent";
+    }
+    if (theirs) {
+      return "confirm_score";
+    }
+    if (current.status === "in_progress") {
+      return "playing";
+    }
+    if (!checkedIn && input.phase !== "upcoming") {
+      return "check_in_open";
+    }
+    if (current.playerOneUserId && current.playerTwoUserId) {
+      if (input.phase === "live") {
+        return "match_ready";
+      }
+      return checkedIn ? "checked_in" : "registered";
+    }
+    return "between_matches";
+  }
+  const played = ordered.filter((match) => match.status === "completed");
+  const last = played.at(-1);
+  if (last) {
+    const lost = last.winnerUserId !== null && last.winnerUserId !== viewerId;
+    if (lost && input.bracketType === "single_elimination") {
+      return "eliminated";
+    }
+    return "between_matches";
+  }
+  if (input.phase === "upcoming") {
+    return "registered";
+  }
+  return checkedIn ? "checked_in" : "check_in_open";
+};
+
+/** Wins and losses from the viewer's completed matches. */
+export const matchRecord = (matches: StateMatch[], viewerId: string) => {
+  let wins = 0;
+  let losses = 0;
+  for (const match of matches) {
+    if (match.status !== "completed" || !match.winnerUserId) {
+      continue;
+    }
+    if (match.winnerUserId === viewerId) {
+      wins += 1;
+    } else {
+      losses += 1;
+    }
+  }
+  return { losses, wins };
+};
+
+/** Hour of day (0-23) in a time zone, falling back to UTC. */
+export const hourIn = (date: Date, timeZone: string | null | undefined) => {
+  try {
+    const hour = new Intl.DateTimeFormat("en-US", {
+      hour: "numeric",
+      hourCycle: "h23",
+      timeZone: timeZone ?? "UTC",
+    }).format(date);
+    return Number(hour) % 24;
+  } catch {
+    return date.getUTCHours();
+  }
+};
+
+const weekdayIn = (date: Date, timeZone: string | null | undefined) => {
+  try {
+    return new Intl.DateTimeFormat("en-US", {
+      timeZone: timeZone ?? "UTC",
+      weekday: "short",
+    }).format(date);
+  } catch {
+    return String(date.getUTCDay());
+  }
+};
+
+/**
+ * How busy the park usually is on this weekday, hour by hour: the share of
+ * the busiest hour (0-100) from past check-ins. Anonymous by design, so it
+ * can show strangers' activity without saying who they are.
+ */
+export const busyByHour = (
+  visits: { enteredAt: Date }[],
+  now: Date,
+  timeZone: string | null | undefined
+) => {
+  const counts = Array.from({ length: 24 }, () => 0);
+  const today = weekdayIn(now, timeZone);
+  for (const visit of visits) {
+    if (weekdayIn(visit.enteredAt, timeZone) !== today) {
+      continue;
+    }
+    const hour = hourIn(visit.enteredAt, timeZone);
+    counts[hour] = (counts[hour] ?? 0) + 1;
+  }
+  const peak = Math.max(...counts);
+  return peak === 0
+    ? counts
+    : counts.map((count) => Math.round((count / peak) * 100));
+};
+
+/** Caster packages a player can book from Active Mode. */
+export type CasterPackage = "match" | "two_hours" | "event";
+
+const MIN_EVENT_CAST_HOURS = 2;
+const MAX_EVENT_CAST_HOURS = 10;
+
+export const casterPackageHours = (
+  pkg: CasterPackage,
+  event: { endsAt: Date | null; startsAt: Date } | null,
+  now: Date
+) => {
+  if (pkg === "match") {
+    return 1;
+  }
+  if (pkg === "two_hours" || !event) {
+    return 2;
+  }
+  const start = Math.max(event.startsAt.getTime(), now.getTime());
+  const end =
+    event.endsAt?.getTime() ??
+    event.startsAt.getTime() + DEFAULT_EVENT_LENGTH_MS;
+  const hours = Math.ceil((end - start) / HOUR_MS);
+  return Math.min(MAX_EVENT_CAST_HOURS, Math.max(MIN_EVENT_CAST_HOURS, hours));
+};
+
+/** Middle hourly rate of the casters who can reach this park. */
+export const medianRateCents = (rates: number[]) => {
+  const paid = rates.filter((rate) => rate > 0).toSorted((a, b) => a - b);
+  if (paid.length === 0) {
+    return null;
+  }
+  const middle = Math.floor(paid.length / 2);
+  return paid.length % 2 === 1
+    ? (paid[middle] ?? null)
+    : Math.round(((paid[middle - 1] ?? 0) + (paid[middle] ?? 0)) / 2);
+};
+
+export const METERS_PER_MILE = 1609.344;
