@@ -36,6 +36,11 @@ type SessionRecord = typeof leagueSession.$inferSelect;
 type TeamRecord = typeof leagueTeam.$inferSelect;
 type DivisionRecord = typeof leagueDivision.$inferSelect;
 
+interface PoolRosterRow {
+  member: typeof leagueRosterMember.$inferSelect;
+  name: string;
+}
+
 export interface PoolGroup {
   poolLabel: string;
   teamIds: string[];
@@ -53,6 +58,7 @@ export interface SelectedPoolSession {
 }
 
 export type PoolErrorCode =
+  | "DIVISION_REQUIRED"
   | "NO_COMPLETED_POOL_SESSION"
   | "NOT_ENOUGH_ELIGIBLE"
   | "PER_POOL_INVALID"
@@ -290,6 +296,70 @@ const notSupported = (): PoolResolution => ({
   ok: false,
 });
 
+const divisionRequired = (): PoolResolution => ({
+  code: "DIVISION_REQUIRED",
+  message: "This league has divisions. Pick one to seed its playoffs.",
+  ok: false,
+});
+
+const buildActiveSubjectIds = (args: {
+  rosterRows: PoolRosterRow[];
+  subjectType: SubjectType;
+  teams: TeamRecord[];
+}): Set<string> => {
+  if (args.subjectType === "team") {
+    return new Set(
+      args.teams.filter((team) => team.active).map((team) => team.id)
+    );
+  }
+  return new Set(
+    args.rosterRows
+      .filter(({ member }) => member.active)
+      .map(({ member }) => member.userId)
+  );
+};
+
+const isMultiDivisionLeague = (args: {
+  activeSubjectIds: Set<string>;
+  candidates: SelectedPoolSession[];
+  subjectDivision: Map<string, string | null>;
+}): boolean => {
+  const pooledSubjectIds = new Set(
+    args.candidates.flatMap((candidate) =>
+      candidate.pools.flatMap((pool) => pool.teamIds)
+    )
+  );
+  const divisions = new Set<string | null>();
+  for (const [subjectId, divisionId] of args.subjectDivision) {
+    if (
+      args.activeSubjectIds.has(subjectId) ||
+      pooledSubjectIds.has(subjectId)
+    ) {
+      divisions.add(divisionId);
+    }
+  }
+  if (divisions.size > 1) {
+    return true;
+  }
+  const sessionDivisions = new Set<string>();
+  for (const candidate of args.candidates) {
+    if (candidate.session.divisionId) {
+      sessionDivisions.add(candidate.session.divisionId);
+    }
+  }
+  return sessionDivisions.size > 1;
+};
+
+const requiresDivision = (args: {
+  activeSubjectIds: Set<string>;
+  candidates: SelectedPoolSession[];
+  divisionId: string | null;
+  subjectDivision: Map<string, string | null>;
+}): boolean =>
+  args.divisionId === null &&
+  args.candidates.length > 0 &&
+  isMultiDivisionLeague(args);
+
 const buildSubjectDivisions = (args: {
   members: Map<string, PoolMemberInfo>;
   subjectType: SubjectType;
@@ -398,12 +468,7 @@ export const resolvePoolQualifiers = async (args: {
           .from(leagueRosterMember)
           .innerJoin(user, eq(leagueRosterMember.userId, user.id))
           .where(eq(leagueRosterMember.leagueId, args.record.id))
-      : Promise.resolve(
-          [] as {
-            member: typeof leagueRosterMember.$inferSelect;
-            name: string;
-          }[]
-        ),
+      : Promise.resolve([] as PoolRosterRow[]),
   ]);
   const members = new Map<string, PoolMemberInfo>(
     rosterRows.map(({ member, name }) => [
@@ -427,10 +492,30 @@ export const resolvePoolQualifiers = async (args: {
     }
   }
 
+  const subjectDivision = buildSubjectDivisions({
+    members,
+    subjectType,
+    teams,
+  });
+  const activeSubjectIds = buildActiveSubjectIds({
+    rosterRows,
+    subjectType,
+    teams,
+  });
+  if (
+    requiresDivision({
+      activeSubjectIds,
+      candidates,
+      divisionId: args.divisionId,
+      subjectDivision,
+    })
+  ) {
+    return divisionRequired();
+  }
   const selected = selectPoolSession({
     candidates,
     divisionId: args.divisionId,
-    subjectDivision: buildSubjectDivisions({ members, subjectType, teams }),
+    subjectDivision,
   });
 
   if (!selected) {
