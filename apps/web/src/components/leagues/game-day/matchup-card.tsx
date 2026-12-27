@@ -156,7 +156,7 @@ export const MatchupCard = ({
         </span>
         {matchup.poolLabel ? (
           <span className="text-muted-foreground text-xs">
-            Pool {matchup.poolLabel}
+            {matchup.poolLabel}
           </span>
         ) : null}
         <div className="ml-auto">

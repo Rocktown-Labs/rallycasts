@@ -87,7 +87,7 @@ const formatPct = (winPct: number) => `${Math.round(winPct * 100)}%`;
 
 const PoolTable = ({ pool }: { pool: QualifiersPreview["pools"][number] }) => (
   <div className="space-y-1">
-    <h3 className="text-sm font-bold">Pool {pool.poolLabel}</h3>
+    <h3 className="text-sm font-bold">{pool.poolLabel}</h3>
     <ol className="divide-border divide-y text-sm">
       {pool.rows.map((row) => (
         <li
