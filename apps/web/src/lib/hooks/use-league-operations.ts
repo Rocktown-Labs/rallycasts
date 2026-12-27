@@ -3,7 +3,13 @@ import type { InferRequestType } from "hono/client";
 
 import { apiClient } from "@/lib/api-client";
 
-import { LeagueApiError, leagueKeys, readLeagueJson } from "./use-leagues";
+import {
+  LeagueApiError,
+  leagueApiUrl,
+  leagueKeys,
+  readLeagueJson,
+  toLeagueApiError,
+} from "./use-leagues";
 
 /**
  * Organizer roster, schedule and check-in hooks (spec §7.8, slices 2A-09 and
@@ -125,6 +131,35 @@ export const useLeagueRoster = (id: string, includeInactive = false) =>
       ),
     queryKey: leagueOpsKeys.roster(id, includeInactive),
     staleTime: 30_000,
+  });
+
+export const rosterCsvPath = (id: string, includeInactive: boolean) =>
+  `/${encodeURIComponent(id)}/roster.csv${includeInactive ? "?includeInactive=1" : ""}`;
+
+const saveBlob = (blob: Blob, filename: string) => {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  // A detached anchor still downloads in current browsers.
+  link.click();
+  // Revoke after the click hands the URL to the download.
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+
+/** Manager-only roster export (A.7). Downloads the CSV the server builds. */
+export const useDownloadRosterCsv = (id: string) =>
+  useMutation({
+    mutationFn: async (includeInactive: boolean) => {
+      const response = await fetch(
+        leagueApiUrl(rosterCsvPath(id, includeInactive)),
+        { credentials: "include" }
+      );
+      if (!response.ok) {
+        throw await toLeagueApiError(response);
+      }
+      saveBlob(await response.blob(), `roster-${id}.csv`);
+    },
   });
 
 export const useAddRosterMember = (id: string) => {

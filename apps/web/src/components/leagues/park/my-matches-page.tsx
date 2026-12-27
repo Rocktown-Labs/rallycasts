@@ -6,6 +6,7 @@ import { authClient } from "@/lib/auth-client";
 import { formatDueCountdown, formatGames } from "@/lib/game-day";
 import type { MyMatchup } from "@/lib/hooks/use-game-day";
 import { useMyMatchups } from "@/lib/hooks/use-game-day";
+import { readJoinCode } from "@/lib/league-wave5";
 
 import { MatchupStatusPill, sideLabel } from "../game-day/matchup-card";
 import { viewerSide } from "../game-day/your-match-card";
@@ -34,11 +35,14 @@ const MyMatchRow = ({
       : matchup.games;
   const due = formatDueCountdown(matchup.dueAt);
   const overdue = due === "Overdue";
+  // Invite-only leagues need their code on the match link (A.1).
+  const code = readJoinCode(matchup);
   return (
     <li>
       <Link
         className="border-border hover:border-primary flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4 transition-colors"
         params={{ id: matchup.leagueId, matchupId: matchup.id }}
+        search={code ? { code } : {}}
         to="/leagues/$id/matches/$matchupId"
       >
         <div className="min-w-0 space-y-1">

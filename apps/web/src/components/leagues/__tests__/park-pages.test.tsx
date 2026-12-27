@@ -10,8 +10,16 @@ import { MyMatchesPage } from "../park/my-matches-page";
 import { makeDetail } from "./fixtures";
 
 vi.mock("@tanstack/react-router", () => ({
-  Link: ({ children, to }: { children: ReactNode; to: string }) => (
-    <a href={to}>{children}</a>
+  Link: ({
+    children,
+    search,
+    to,
+  }: {
+    children: ReactNode;
+    search?: { code?: string };
+    to: string;
+  }) => (
+    <a href={search?.code ? `${to}?code=${search.code}` : to}>{children}</a>
   ),
 }));
 
@@ -75,6 +83,7 @@ const loaded = (data: unknown) => ({
   data,
   error: null,
   isPending: false,
+  isSuccess: true,
   refetch: vi.fn(),
 });
 
@@ -136,7 +145,9 @@ beforeEach(() => {
   for (const mock of Object.values(hooks)) {
     mock.mockReset();
   }
-  hooks.publicLeague.mockReturnValue(loaded(makeDetail()));
+  hooks.publicLeague.mockReturnValue(
+    loaded(makeDetail({}, { operationMode: "autonomous" }))
+  );
 });
 
 afterEach(() => {
@@ -166,6 +177,52 @@ describe("My matches", () => {
   });
 });
 
+describe("My matches links", () => {
+  it("carries the league invite code onto the match link", () => {
+    hooks.myMatchups.mockImplementation((status: string) =>
+      loaded({
+        matchups:
+          status === "open"
+            ? [
+                {
+                  ...match(),
+                  joinCode: "JOIN42",
+                  leagueId: "lg-1",
+                  leagueName: "Park Ladder",
+                },
+              ]
+            : [],
+      })
+    );
+    render(<MyMatchesPage />);
+    expect(
+      screen.getByRole("link", { name: /Park Ladder/u }).getAttribute("href")
+    ).toBe("/leagues/$id/matches/$matchupId?code=JOIN42");
+  });
+
+  it("leaves public league links without a code", () => {
+    hooks.myMatchups.mockImplementation((status: string) =>
+      loaded({
+        matchups:
+          status === "open"
+            ? [
+                {
+                  ...match(),
+                  joinCode: null,
+                  leagueId: "lg-1",
+                  leagueName: "Park Ladder",
+                },
+              ]
+            : [],
+      })
+    );
+    render(<MyMatchesPage />);
+    expect(
+      screen.getByRole("link", { name: /Park Ladder/u }).getAttribute("href")
+    ).toBe("/leagues/$id/matches/$matchupId");
+  });
+});
+
 describe("Match detail", () => {
   it("shows the forfeit winner when no games were played", () => {
     hooks.board.mockReturnValue(
@@ -191,18 +248,26 @@ describe("Match detail", () => {
     expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
   });
 
-  it("points staffed-league matches back to Game Day", () => {
+  it("shows a Plays on Game Day card for staffed leagues without the board", () => {
+    hooks.publicLeague.mockReturnValue(loaded(makeDetail()));
+    hooks.board.mockReturnValue({ data: undefined, isPending: true });
+    render(<MatchDetailPage code="JOIN42" id="lg-1" matchupId="m-1" />);
+    expect(screen.getByText("Plays on Game Day")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Open the league" })).toBeTruthy();
+    expect(hooks.board).toHaveBeenLastCalledWith("lg-1", "JOIN42", false);
+  });
+
+  it("falls back to the Game Day card when the board has no weeks", () => {
     hooks.board.mockReturnValue(loaded({ matchups: [] }));
     render(<MatchDetailPage id="lg-1" matchupId="m-1" />);
-    expect(screen.getByText(/This league plays on Game Day/u)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Open the league" })).toBeTruthy();
+    expect(screen.getByText("Plays on Game Day")).toBeTruthy();
   });
 
   it("keeps the invite code for private leagues", () => {
     hooks.board.mockReturnValue(boardWith(match()));
     render(<MatchDetailPage code="JOIN42" id="lg-1" matchupId="m-1" />);
     expect(hooks.publicLeague).toHaveBeenLastCalledWith("lg-1", "JOIN42");
-    expect(hooks.board).toHaveBeenLastCalledWith("lg-1", "JOIN42");
+    expect(hooks.board).toHaveBeenLastCalledWith("lg-1", "JOIN42", true);
   });
 
   it("lets a player send a time, a score and a video", () => {

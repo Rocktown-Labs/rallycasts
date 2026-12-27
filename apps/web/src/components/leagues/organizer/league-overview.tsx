@@ -13,6 +13,7 @@ import {
 } from "@/lib/league-labels";
 import { formatSessionWhen } from "@/lib/league-ops";
 
+import { ManageLeagueAnnouncements } from "../announcements/league-announcements";
 import { ShareLeagueButton } from "../share-league-button";
 
 const Stat = ({ label, value }: { label: string; value: string }) => (
@@ -176,6 +177,8 @@ export const OrganizerLeagueOverview = ({ id }: { id: string }) => {
         nextSessionId={next?.id ?? null}
         playoffEventId={league.playoffEventId}
       />
+
+      <ManageLeagueAnnouncements leagueId={league.id} />
 
       <section className="border-border bg-card space-y-3 rounded-lg border p-5">
         <h2 className="text-base font-bold">Invite players</h2>

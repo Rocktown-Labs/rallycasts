@@ -12,6 +12,9 @@ import type { PublicLeagueDetail } from "@/lib/hooks/use-leagues";
 import { LeagueApiError, useJoinLeague } from "@/lib/hooks/use-leagues";
 import { formatEntryFee, leagueCapacityCopy } from "@/lib/league-labels";
 import { leagueOpsErrorMessage } from "@/lib/league-ops";
+import { readPaymentStatus } from "@/lib/league-wave5";
+
+import { LeaguePill } from "../league-badges";
 
 type JoinMode = "partner" | "solo";
 
@@ -231,6 +234,32 @@ const rosterCopy = (
     : "We'll show your matches here once the next session is set.";
 };
 
+/**
+ * What the roster view offers for the entry fee. Wave 5 servers report the
+ * viewer's payment status (A.3); older ones leave it out, so Pay stays
+ * available and the server answers ALREADY_PAID if it is done.
+ */
+export const rosterPayment = (
+  detail: PublicLeagueDetail,
+  checkout: CheckoutReturn | undefined,
+  pendingFee: boolean
+) => {
+  const { league, viewer } = detail;
+  const status = readPaymentStatus(viewer);
+  const settled = status === "paid" || status === "free";
+  const canPay =
+    isHandsOff(detail) &&
+    league.entryFeeCents > 0 &&
+    CHECKOUT_STATUSES.has(league.status) &&
+    checkout !== "success" &&
+    !settled;
+  return {
+    canPay,
+    paid: status === "paid",
+    payDue: pendingFee || checkout === "cancel" || status === "pending",
+  };
+};
+
 export const JoinLeaguePanel = ({
   checkout,
   detail,
@@ -248,20 +277,22 @@ export const JoinLeaguePanel = ({
   const startCheckout = useStartCheckout(league.id);
 
   if (!left && (viewer.onRoster || joined)) {
-    // The public detail has no payment status, so Pay stays available on
-    // paid hands-off leagues; the server answers ALREADY_PAID if it is done.
-    const canPay =
-      isHandsOff(detail) &&
-      league.entryFeeCents > 0 &&
-      CHECKOUT_STATUSES.has(league.status) &&
-      checkout !== "success";
-    const payDue = pendingFee || checkout === "cancel";
+    const { canPay, paid, payDue } = rosterPayment(
+      detail,
+      checkout,
+      pendingFee
+    );
     return (
       <PanelFrame>
         <div className="flex items-start gap-3">
           <CheckCircle2 aria-hidden className="text-primary size-6 shrink-0" />
           <div className="space-y-1">
-            <h2 className="text-base font-bold">You&apos;re on the roster</h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-base font-bold">You&apos;re on the roster</h2>
+              {paid && league.entryFeeCents > 0 ? (
+                <LeaguePill tone="primary">Paid</LeaguePill>
+              ) : null}
+            </div>
             <p className="text-muted-foreground text-sm">
               {rosterCopy(detail, pendingFee, checkout)}
             </p>
