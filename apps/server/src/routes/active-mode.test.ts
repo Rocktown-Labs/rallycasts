@@ -137,5 +137,31 @@ describe("active mode route", () => {
       viewerHere: boolean;
     };
     expect(after).toMatchObject({ playersHereCount: 1, viewerHere: true });
+
+    // Checking in at another park moves the rival out of this one.
+    const otherVenueId = `venue-active-${crypto.randomUUID()}`;
+    await db.insert(venue).values({
+      courtCount: 2,
+      id: otherVenueId,
+      latitude: latitude + 1,
+      longitude,
+      name: "Other Park",
+      venueType: "park",
+    });
+    const moved = await post(
+      `/api/v1/venues/${otherVenueId}/check-in`,
+      rival.cookie
+    );
+    expect(moved.status).toBe(200);
+    const movedResponse = await get(
+      `/api/v1/active-mode?lat=${latitude}&lng=${longitude}`,
+      viewer.cookie
+    );
+    const afterMove = (await movedResponse.json()) as Record<string, unknown>;
+    expect(afterMove).toMatchObject({
+      playersHere: [],
+      playersHereCount: 0,
+      viewerHere: true,
+    });
   });
 });

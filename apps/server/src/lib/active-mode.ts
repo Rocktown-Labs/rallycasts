@@ -144,3 +144,18 @@ export const freshPresence = <T extends { enteredAt: string }>(
       Number.isFinite(entered) && now.getTime() - entered <= PRESENCE_TTL_MS
     );
   });
+
+/** Most recent visit per player, from visits sorted newest first. */
+export const latestVenueByUser = <
+  T extends { exitedAt: Date | null; userId: string; venueId: string },
+>(
+  visitsNewestFirst: T[]
+) => {
+  const latest = new Map<string, T>();
+  for (const visit of visitsNewestFirst) {
+    if (!latest.has(visit.userId)) {
+      latest.set(visit.userId, visit);
+    }
+  }
+  return latest;
+};

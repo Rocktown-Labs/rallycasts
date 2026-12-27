@@ -6,13 +6,24 @@ import {
   eventMatch,
   eventRegistration,
   venue,
+  venueVisit,
 } from "@rallycaststv/db/schema/domain";
 import {
   league,
   leagueRosterMember,
   leagueSession,
 } from "@rallycaststv/db/schema/leagues";
-import { and, asc, between, eq, gte, inArray, lte, or } from "drizzle-orm";
+import {
+  and,
+  asc,
+  between,
+  desc,
+  eq,
+  gte,
+  inArray,
+  lte,
+  or,
+} from "drizzle-orm";
 import { Hono } from "hono";
 import * as HttpStatusCodes from "stoker/http-status-codes";
 import { z } from "zod";
@@ -21,6 +32,8 @@ import {
   boundingBox,
   eventPhase,
   freshPresence,
+  latestVenueByUser,
+  PRESENCE_TTL_MS,
   MAX_GEOFENCE_RADIUS_METERS,
   pickActiveEvent,
   pickVenueInside,
@@ -30,6 +43,7 @@ import { requireAuth } from "../middleware/auth";
 
 const HOUR_MS = 3_600_000;
 const PLAYERS_HERE_LIMIT = 12;
+const PRESENCE_SCAN_LIMIT = 100;
 
 const querySchema = z.object({
   lat: z.coerce.number().min(-90).max(90),
@@ -256,6 +270,36 @@ export const activeModeRouter = new Hono<AppEnv>().get(
       } catch (error) {
         console.warn("Active mode presence read failed:", error);
       }
+    }
+    // Checking in at another park does not clear this one, so keep only
+    // players whose latest visit is still at this park.
+    if (presence.length > 0) {
+      const visits = await db
+        .select({
+          enteredAt: venueVisit.enteredAt,
+          exitedAt: venueVisit.exitedAt,
+          userId: venueVisit.userId,
+          venueId: venueVisit.venueId,
+        })
+        .from(venueVisit)
+        .where(
+          and(
+            inArray(
+              venueVisit.userId,
+              presence
+                .slice(0, PRESENCE_SCAN_LIMIT)
+                .map((entry) => entry.userId)
+            ),
+            gte(venueVisit.enteredAt, new Date(now.getTime() - PRESENCE_TTL_MS))
+          )
+        )
+        .orderBy(desc(venueVisit.enteredAt))
+        .limit(PRESENCE_SCAN_LIMIT * 4);
+      const latest = latestVenueByUser(visits);
+      presence = presence.filter((entry) => {
+        const visit = latest.get(entry.userId);
+        return !visit || (visit.venueId === here.id && !visit.exitedAt);
+      });
     }
     const viewerHere = presence.some((entry) => entry.userId === viewerId);
     const others = presence

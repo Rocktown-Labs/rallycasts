@@ -5,6 +5,7 @@ import {
   eventPhase,
   freshPresence,
   geofenceRadiusMeters,
+  latestVenueByUser,
   pickActiveEvent,
   pickVenueInside,
 } from "./active-mode";
@@ -78,5 +79,17 @@ describe("active mode helpers", () => {
     expect(freshPresence(entries, now).map((entry) => entry.userId)).toEqual([
       "a",
     ]);
+  });
+
+  it("keeps each player's most recent visit", () => {
+    const visits = [
+      { exitedAt: null, userId: "a", venueId: "riverside" },
+      { exitedAt: null, userId: "b", venueId: "park" },
+      { exitedAt: null, userId: "a", venueId: "park" },
+    ];
+    const latest = latestVenueByUser(visits);
+    expect(latest.get("a")?.venueId).toBe("riverside");
+    expect(latest.get("b")?.venueId).toBe("park");
+    expect(latest.size).toBe(2);
   });
 });
