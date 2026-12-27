@@ -1,35 +1,80 @@
 import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
+import { useRouter } from "expo-router";
 import React, { useState } from "react";
-import { Alert, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import {
+  ActivityIndicator,
+  Alert,
+  Platform,
+  Pressable,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { CasterCard } from "@/components/cards";
 import { ScreenHeader } from "@/components/header";
-import { useCasters } from "@/lib/hooks";
+import { CASTER_HOURLY_CENTS } from "@/lib/active-mode";
+import { authClient } from "@/lib/auth-client";
+import { useApplyAsCaster, useCasters, useMyCasterProfile } from "@/lib/hooks";
 
 export default function CastersScreen() {
-  const { data: castersData } = useCasters();
+  const router = useRouter();
+  const { data: session } = authClient.useSession();
+  const signedIn = Boolean(session?.user);
+  const { data: castersData, isLoading: castersLoading } = useCasters();
   const casters = castersData?.casters || [];
+  const { data: myCaster } = useMyCasterProfile(signedIn);
+  const apply = useApplyAsCaster();
 
   // Caster application form state
   const [fullName, setFullName] = useState("");
-  const [email, setEmail] = useState("");
   const [homeCity, setHomeCity] = useState("");
   const [cameraGear, setCameraGear] = useState("");
-  const [isSubmitted, setIsSubmitted] = useState(false);
+  const applicationStatus = myCaster?.caster?.status ?? null;
+  const isSubmitted = apply.isSuccess || Boolean(applicationStatus);
 
   const handleApply = () => {
-    if (!fullName.trim() || !email.trim()) {
-      Alert.alert("Missing Information", "Please enter your full name and email.");
+    if (!signedIn) {
+      router.push("/sign-in" as never);
       return;
     }
-
-    if (Platform.OS === "ios") {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    const displayName = fullName.trim() || session?.user?.name?.trim() || "";
+    if (!displayName) {
+      Alert.alert("Missing information", "Add the name players will see.");
+      return;
     }
-    setIsSubmitted(true);
+    const bio = [
+      homeCity.trim() ? `Based in ${homeCity.trim()}.` : null,
+      cameraGear.trim() ? `Gear: ${cameraGear.trim()}.` : null,
+    ]
+      .filter(Boolean)
+      .join(" ");
+    apply.mutate(
+      {
+        bio: bio || undefined,
+        displayName,
+        hourlyRateCents: CASTER_HOURLY_CENTS,
+        serviceRadiusMiles: 25,
+      },
+      {
+        onError: (error) =>
+          Alert.alert(
+            "Could not send your application",
+            error instanceof Error ? error.message : "Try again in a moment."
+          ),
+        onSuccess: () => {
+          if (Platform.OS === "ios") {
+            void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          }
+        },
+      }
+    );
   };
+
+  const book = (userId: string) => router.push(`/casters/${userId}` as never);
 
   return (
     <SafeAreaView edges={["top"]} className="flex-1 bg-background">
@@ -45,7 +90,7 @@ export default function CastersScreen() {
       >
         {/* Hero banner */}
         <View className="p-4">
-          <View className="overflow-hidden rounded-3xl bg-[#005c23] p-5 shadow-md">
+          <View className="overflow-hidden rounded-2xl bg-[#005c23] p-5 shadow-md">
             <View className="flex-row items-center gap-1.5 self-start rounded-full bg-[#005c23]/20 px-2.5 py-1">
               <Ionicons name="videocam" size={13} color="#10b981" />
               <Text className="text-[11px] font-bold text-emerald-400">
@@ -99,23 +144,37 @@ export default function CastersScreen() {
             <Text className="text-xs text-muted">Available for dispatch</Text>
           </View>
 
-          {casters.map((caster) => (
-            <CasterCard
-              key={caster.id}
-              caster={caster}
-              onBook={() => {
-                Alert.alert(
-                  "Book Caster",
-                  `Booking request sent to ${caster.displayName || "Caster"}! They will coordinate arrival time.`
-                );
-              }}
-            />
-          ))}
+          <Pressable
+            onPress={() => router.push("/u/casts/new" as never)}
+            className="mb-3.5 flex-row items-center justify-center gap-2 rounded-lg bg-[#005c23] py-3 active:opacity-90"
+          >
+            <Ionicons name="flash-outline" size={16} color="#ffffff" />
+            <Text className="text-sm font-bold text-white">Request the next available caster</Text>
+          </Pressable>
+
+          {castersLoading ? (
+            <ActivityIndicator color="#10b981" />
+          ) : casters.length === 0 ? (
+            <View className="rounded-xl border border-border/60 bg-surface p-4">
+              <Text className="text-sm text-muted">
+                No featured casters near you yet. Your request still goes out to every
+                caster who covers your park.
+              </Text>
+            </View>
+          ) : (
+            casters.map((caster) => (
+              <CasterCard
+                key={caster.id}
+                caster={caster}
+                onBook={() => book(caster.userId)}
+              />
+            ))
+          )}
         </View>
 
         {/* Caster Sign Up Section */}
         <View className="mt-6 px-4">
-          <View className="rounded-3xl border border-[#005c23]/30 bg-surface p-5 shadow-sm">
+          <View className="rounded-xl border border-[#005c23]/30 bg-surface p-5 shadow-sm">
             <View className="flex-row items-center gap-1.5 self-start rounded-full bg-[#005c23]/15 px-2.5 py-1">
               <Ionicons name="sparkles" size={13} color="#005c23" />
               <Text className="text-[11px] font-bold text-[#005c23] dark:text-emerald-400">
@@ -128,40 +187,29 @@ export default function CastersScreen() {
             </Text>
 
             <Text className="mt-1 text-xs leading-relaxed text-muted">
-              Bring your camera gear, film local tournaments and matches, and get paid directly through the upcoming dedicated RallyCaster mobile app.
+              Bring your camera gear, film local tournaments and matches, and get paid after every job you finish.
             </Text>
 
             {isSubmitted ? (
               <View className="mt-4 items-center rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4">
                 <Ionicons name="checkmark-circle" size={32} color="#10b981" />
                 <Text className="mt-2 text-sm font-bold text-foreground">
-                  Application Submitted!
+                  {applicationStatus === "active" ? "You're a RallyCaster" : "Application sent"}
                 </Text>
                 <Text className="mt-1 text-center text-xs text-muted">
-                  We'll email you at {email} with credentials to access the RallyCaster app.
+                  {applicationStatus === "active"
+                    ? "You get requests from players near you."
+                    : "We review new casters and email you when you're approved."}
                 </Text>
               </View>
             ) : (
               <View className="mt-4 gap-3">
                 <View>
-                  <Text className="mb-1 text-xs font-semibold text-muted">Full Name</Text>
+                  <Text className="mb-1 text-xs font-semibold text-muted">Name players see</Text>
                   <TextInput
                     value={fullName}
                     onChangeText={setFullName}
-                    placeholder="e.g. Alex Rivera"
-                    placeholderTextColor="#888888"
-                    className="rounded-xl border border-border/60 bg-background px-3.5 py-2.5 text-sm text-foreground"
-                  />
-                </View>
-
-                <View>
-                  <Text className="mb-1 text-xs font-semibold text-muted">Email</Text>
-                  <TextInput
-                    value={email}
-                    onChangeText={setEmail}
-                    keyboardType="email-address"
-                    autoCapitalize="none"
-                    placeholder="alex@example.com"
+                    placeholder={session?.user?.name || "e.g. Alex Rivera"}
                     placeholderTextColor="#888888"
                     className="rounded-xl border border-border/60 bg-background px-3.5 py-2.5 text-sm text-foreground"
                   />
@@ -190,12 +238,17 @@ export default function CastersScreen() {
                 </View>
 
                 <Pressable
+                  disabled={apply.isPending}
                   onPress={handleApply}
-                  className="mt-2 flex-row items-center justify-center gap-2 rounded-xl bg-[#005c23] py-3 active:opacity-90"
+                  className="mt-2 flex-row items-center justify-center gap-2 rounded-lg bg-[#005c23] py-3 active:opacity-90"
                 >
-                  <Ionicons name="paper-plane-outline" size={16} color="#ffffff" />
+                  {apply.isPending ? (
+                    <ActivityIndicator color="#ffffff" />
+                  ) : (
+                    <Ionicons name="paper-plane-outline" size={16} color="#ffffff" />
+                  )}
                   <Text className="text-sm font-bold text-white">
-                    Submit Caster Application
+                    {signedIn ? "Submit Caster Application" : "Sign in to apply"}
                   </Text>
                 </Pressable>
               </View>

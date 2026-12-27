@@ -590,7 +590,7 @@ function VenueSidebar({
             variant="outline"
             className="border-primary/40 hover:bg-primary/10 w-full cursor-pointer rounded-lg text-xs font-semibold"
           >
-            Order Caster ($20/hr)
+            Order Caster ($25/hr)
           </Button>
         </Link>
       </Card>

@@ -84,7 +84,7 @@ const steps = [
 ] as const;
 
 const requesterFacts = [
-  { copy: "$20/hr standard rate", icon: DollarSign },
+  { copy: "$25/hr standard rate", icon: DollarSign },
   { copy: "Split the cost with your group", icon: Users },
   { copy: "Add a tip for great work", icon: HeartHandshake },
   { copy: "Verified casters near you", icon: ShieldCheck },
@@ -173,7 +173,7 @@ function CasterHero() {
             </Link>
             <Link className={heroOutlineCta} to="/u/casts/new">
               <Video className="size-4" />
-              Need a caster? Order hours ($20/hr)
+              Need a caster? Order hours ($25/hr)
             </Link>
           </div>
           <p className="mt-5 text-xs text-white/60">
@@ -234,7 +234,7 @@ function RequestSlip() {
           </div>
           <div className="flex items-center justify-between">
             <span className="text-white/60">Standard rate</span>
-            <span className="font-semibold">$20/hr</span>
+            <span className="font-semibold">$25/hr</span>
           </div>
           <div className="flex items-center justify-between">
             <span className="text-white/60">Caster tip</span>
@@ -433,7 +433,7 @@ function FinalCta() {
         </Link>
         <Link className={heroOutlineCta} to="/u/casts/new">
           <Video className="size-4" />
-          Need a caster? Order hours ($20/hr)
+          Need a caster? Order hours ($25/hr)
         </Link>
       </div>
       <p className="mt-5 text-xs text-white/60">

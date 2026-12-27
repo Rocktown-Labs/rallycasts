@@ -90,7 +90,7 @@ const UserMenu = ({ collapsed = false }: { collapsed?: boolean }) => {
             }}
           >
             <Video className="text-primary size-3.5" />
-            <span className="text-xs font-medium">Order a Caster ($20/hr)</span>
+            <span className="text-xs font-medium">Order a Caster ($25/hr)</span>
           </DropdownMenuItem>
           <DropdownMenuItem
             className="flex cursor-pointer items-center gap-2 px-2 py-1.5"

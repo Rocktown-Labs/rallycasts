@@ -102,6 +102,26 @@ export default function AccountScreen() {
               </Pressable>
 
               <Pressable
+                onPress={() => navigateTo("/u/settings")}
+                className="flex-row items-center justify-between border-b border-border/40 p-4 active:bg-surface-secondary"
+              >
+                <View className="flex-row items-center gap-3">
+                  <View className="size-9 items-center justify-center rounded-xl bg-[#005c23]/15">
+                    <Ionicons name="settings-outline" size={18} color="#10b981" />
+                  </View>
+                  <View>
+                    <Text className="text-sm font-bold text-foreground">
+                      Profile Settings
+                    </Text>
+                    <Text className="text-[11px] text-muted">
+                      Name, username, home court and roles
+                    </Text>
+                  </View>
+                </View>
+                <Ionicons name="chevron-forward" size={16} className="text-muted" />
+              </Pressable>
+
+              <Pressable
                 onPress={() => navigateTo("/u/organizer")}
                 className="flex-row items-center justify-between p-4 active:bg-surface-secondary"
               >

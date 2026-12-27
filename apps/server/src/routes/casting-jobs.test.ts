@@ -356,3 +356,60 @@ describe("Casting payouts", () => {
     expect(response.status).toBe(409);
   });
 });
+
+const createPricedJob = async (
+  cookie: string,
+  json: Record<string, unknown>
+) => {
+  const response = await app.request(
+    "/api/v1/casting-jobs",
+    {
+      body: JSON.stringify(json),
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      method: "POST",
+    },
+    env
+  );
+  expect(response.status).toBe(201);
+  return (
+    (await response.json()) as {
+      job: { endsAt: string; priceCents: number; requestedHours: number };
+    }
+  ).job;
+};
+
+describe("Casting request pricing", () => {
+  it("charges at least the RallyCasts hourly rate, keeping tips", async () => {
+    const requester = await signUp("Kim Pricing");
+    const startsAt = new Date(Date.now() + 86_400_000).toISOString();
+
+    const lowball = await createPricedJob(requester.cookie, {
+      priceCents: 100,
+      requestedHours: 2,
+      startsAt,
+    });
+    expect(lowball.priceCents).toBe(5000);
+    expect(lowball.requestedHours).toBe(2);
+    expect(new Date(lowball.endsAt).getTime()).toBe(
+      new Date(startsAt).getTime() + 2 * 3_600_000
+    );
+
+    const tipped = await createPricedJob(requester.cookie, {
+      priceCents: 3000,
+      requestedHours: 1,
+      startsAt,
+    });
+    expect(tipped.priceCents).toBe(3000);
+  });
+
+  it("books the tournament block as 4 hours for $80", async () => {
+    const requester = await signUp("Lee Pricing");
+    const job = await createPricedJob(requester.cookie, {
+      package: "tournament",
+      requestedHours: 1,
+      startsAt: new Date(Date.now() + 86_400_000).toISOString(),
+    });
+    expect(job.priceCents).toBe(8000);
+    expect(job.requestedHours).toBe(4);
+  });
+});
