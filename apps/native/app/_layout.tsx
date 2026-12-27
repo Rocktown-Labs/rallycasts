@@ -100,6 +100,12 @@ function StackLayout() {
         }}
       />
       <Stack.Screen
+        name="u/upload"
+        options={{
+          title: "Upload a video",
+        }}
+      />
+      <Stack.Screen
         name="u/matches"
         options={{
           title: "My Matches",

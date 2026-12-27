@@ -13,7 +13,7 @@ import { usePlayer } from "@/lib/hooks";
 
 export default function PlayerProfileScreen() {
   const { username } = useLocalSearchParams<{ username: string }>();
-  const { data: player } = usePlayer(username || "");
+  const { data: player, isError } = usePlayer(username || "");
 
   const handleChallenge = () => {
     if (Platform.OS === "ios") {
@@ -27,7 +27,9 @@ export default function PlayerProfileScreen() {
   if (!player) {
     return (
       <SafeAreaView edges={["bottom"]} className="flex-1 items-center justify-center bg-background">
-        <Text className="text-sm text-muted">Loading player profile...</Text>
+        <Text className="text-sm text-muted">
+          {isError ? "We couldn't find this player." : "Loading player profile..."}
+        </Text>
       </SafeAreaView>
     );
   }

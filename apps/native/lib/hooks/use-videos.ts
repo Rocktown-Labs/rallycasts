@@ -31,6 +31,16 @@ export function useVideos() {
   });
 }
 
+/** The signed-in player's own uploads, newest first. */
+export function useMyVideos(enabled = true) {
+  return useQuery({
+    enabled,
+    queryKey: ["videos", "me"],
+    queryFn: () =>
+      readApiJson<VideosResponse>(apiClient.api.v1.videos.me.$get()),
+  });
+}
+
 export function useClips() {
   return useQuery({
     queryKey: ["clips"],
