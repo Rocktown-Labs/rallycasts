@@ -782,9 +782,11 @@ export const CasterView = ({
           >
             <Text className="text-sm font-semibold text-foreground">
               {option.label}
-              <Text className="font-normal text-muted">
-                {` · ${hoursText(option.hours)}`}
-              </Text>
+              {option.id === "two_hours" ? null : (
+                <Text className="font-normal text-muted">
+                  {` · ${hoursText(option.hours)}`}
+                </Text>
+              )}
             </Text>
             <Text className="text-xs text-muted">{option.priceLabel}</Text>
           </Pressable>

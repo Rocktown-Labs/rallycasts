@@ -519,10 +519,12 @@ export const CasterView = ({
           >
             <span className="font-semibold">
               {option.label}
-              <span className="text-muted-foreground font-normal">
-                {" "}
-                · {option.hours} hr{option.hours === 1 ? "" : "s"}
-              </span>
+              {option.id === "two_hours" ? null : (
+                <span className="text-muted-foreground font-normal">
+                  {" "}
+                  · {option.hours} hr{option.hours === 1 ? "" : "s"}
+                </span>
+              )}
             </span>
             <span className="text-muted-foreground text-xs">
               {option.priceLabel}
