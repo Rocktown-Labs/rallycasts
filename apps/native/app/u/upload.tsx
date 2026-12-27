@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import * as ImagePicker from "expo-image-picker";
 import { useRouter } from "expo-router";
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -23,10 +23,13 @@ import {
   formatDuration,
   formatFileSize,
   MAX_TITLE_LENGTH,
-  putVideoFile,
   titleFromFileName,
-  type UploadHandle,
 } from "@/lib/video-upload";
+import {
+  putVideoFile,
+  UPLOAD_CANCELED,
+  type UploadHandle,
+} from "@/lib/video-upload-transfer";
 
 type Visibility = "public" | "friends" | "private";
 
@@ -68,6 +71,16 @@ export default function UploadVideoScreen() {
   const [visibility, setVisibility] = useState<Visibility>("public");
   const [stage, setStage] = useState<Stage>({ kind: "idle" });
   const upload = useRef<UploadHandle | null>(null);
+  const mounted = useRef(true);
+
+  // Leaving the screen stops the upload, so nothing updates a closed screen.
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      upload.current?.cancel();
+    };
+  }, []);
 
   const uploading = stage.kind === "uploading";
 
@@ -133,11 +146,15 @@ export default function UploadVideoScreen() {
           ),
         uploadUrl: draft.uploadUrl,
         uri: picked.uri,
+        videoId: draft.video.id,
       });
       upload.current = handle;
       await handle.done;
       upload.current = null;
       void queryClient.invalidateQueries({ queryKey: ["videos"] });
+      if (!mounted.current) {
+        return;
+      }
       if (Platform.OS === "ios") {
         void Haptics.notificationAsync(
           Haptics.NotificationFeedbackType.Success
@@ -146,10 +163,13 @@ export default function UploadVideoScreen() {
       setStage({ kind: "done", videoId: draft.video.id });
     } catch (error) {
       upload.current = null;
+      if (!mounted.current) {
+        return;
+      }
       setStage({ kind: "idle" });
       const message =
         error instanceof Error ? error.message : "Could not upload the video.";
-      if (message !== "Upload canceled.") {
+      if (message !== UPLOAD_CANCELED) {
         Alert.alert("Upload failed", message);
       }
     }
