@@ -18,6 +18,7 @@ import {
 } from "@/lib/hooks/use-game-day";
 import type { PublicLeagueDetail } from "@/lib/hooks/use-leagues";
 import { formatSessionWhen, leagueOpsErrorMessage } from "@/lib/league-ops";
+import { readViewerSkipped } from "@/lib/league-wave5";
 
 import { sideLabel, MatchupStatusPill } from "../game-day/matchup-card";
 import { LeaguePill } from "../league-badges";
@@ -130,9 +131,11 @@ const WeekCard = ({
   week: BoardWeek;
 }) => {
   const open = week.status !== null && OPEN_WEEK.has(week.status);
-  // A void matchup may be the viewer's skip or the opponent's; the server
-  // answers WEEK_NOT_SKIPPED with friendly copy when it was the opponent.
-  const skipped = viewerSkippedWeek(week.matchups, userId);
+  // Wave 5 servers say whether the viewer skipped (A.4). Older ones only
+  // show a void matchup, which may be the opponent's skip; the server then
+  // answers WEEK_NOT_SKIPPED with friendly copy.
+  const skipped =
+    readViewerSkipped(week) ?? viewerSkippedWeek(week.matchups, userId);
   // The server refuses a skip once the viewer's match has a score.
   const scored = week.matchups.some(
     (matchup) =>

@@ -27,8 +27,16 @@ const hooks = vi.hoisted(() => ({
   joinCode: undefined as string | null | undefined,
   leave: vi.fn(),
   mutate: vi.fn(),
+  posts: vi.fn(),
   publicLeague: vi.fn(),
   skip: vi.fn(),
+}));
+
+vi.mock("@/lib/hooks/use-league-posts", () => ({
+  useCreateLeaguePost: () => ({ isPending: false, mutate: vi.fn() }),
+  useDeleteLeaguePost: () => ({ isPending: false, mutate: vi.fn() }),
+  useLeaguePosts: (id: string, code?: string) => hooks.posts(id, code),
+  useUpdateLeaguePost: () => ({ isPending: false, mutate: vi.fn() }),
 }));
 
 vi.mock("@/lib/auth-client", () => ({
@@ -79,7 +87,33 @@ beforeEach(() => {
   hooks.skip.mockReset();
   hooks.leave.mockReset();
   hooks.board.mockReturnValue({ data: { matchups: [], weeks: [] } });
+  hooks.posts.mockReset();
+  hooks.posts.mockReturnValue(postsPage([]));
 });
+
+const postsPage = (posts: unknown[]) => ({
+  data: { pageParams: [0], pages: [{ nextOffset: null, posts }] },
+  error: null,
+  hasNextPage: false,
+  isError: false,
+  isPending: false,
+  isSuccess: true,
+});
+
+const announcement = {
+  authorDisplayName: "Coach Kim",
+  authorImage: null,
+  authorUserId: "u-org",
+  authorUsername: "kim",
+  bodyCopy: "Courts 3 and 4 are closed tonight.",
+  createdAt: "2026-12-20T18:00:00.000Z",
+  id: "lpost_1",
+  leagueId: "lg-1",
+  matchupId: null,
+  postType: "announcement",
+  system: false,
+  videoPlaybackUrl: null,
+};
 
 const player = (userId: string, displayName: string) => ({
   displayName,
@@ -330,5 +364,113 @@ describe("hands-off park league page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Leave league" }));
     fireEvent.click(screen.getByRole("button", { name: "Yes, leave" }));
     expect(hooks.leave).toHaveBeenCalledTimes(1);
+  });
+});
+
+const onRoster = (paymentStatus: string | null) =>
+  makeDetail(
+    {
+      viewer: {
+        authenticated: true,
+        onRoster: true,
+        paymentStatus,
+        teamId: null,
+      } as never,
+    },
+    { entryFeeCents: 2000, operationMode: "autonomous" }
+  );
+
+describe("Wave 5 league page", () => {
+  const park = { operationMode: "autonomous", status: "active" } as const;
+  it("shows Paid and hides Pay once the entry fee is paid", () => {
+    hooks.publicLeague.mockReturnValue(loaded(onRoster("paid")));
+    render(<PublicLeaguePage id="lg-1" />);
+    expect(screen.getByText("Paid")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Pay entry fee" })).toBeNull();
+  });
+
+  it("hides Pay for a free spot", () => {
+    hooks.publicLeague.mockReturnValue(loaded(onRoster("free")));
+    render(<PublicLeaguePage id="lg-1" />);
+    expect(screen.queryByText("Paid")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Pay entry fee" })).toBeNull();
+  });
+
+  it("makes Pay the main action while payment is pending", () => {
+    hooks.publicLeague.mockReturnValue(loaded(onRoster("pending")));
+    render(<PublicLeaguePage id="lg-1" />);
+    expect(screen.getByRole("button", { name: "Pay entry fee" })).toBeTruthy();
+    expect(screen.queryByText(/Already paid\?/u)).toBeNull();
+  });
+
+  it("keeps the old Pay hint when the server has no payment status", () => {
+    hooks.publicLeague.mockReturnValue(
+      loaded(
+        makeDetail(
+          { viewer: { authenticated: true, onRoster: true, teamId: null } },
+          { entryFeeCents: 2000, operationMode: "autonomous" }
+        )
+      )
+    );
+    render(<PublicLeaguePage id="lg-1" />);
+    expect(screen.getByText(/Already paid\?/u)).toBeTruthy();
+  });
+
+  it("trusts viewerSkipped over the void-matchup guess", () => {
+    hooks.publicLeague.mockReturnValue(
+      loaded(
+        makeDetail(
+          { viewer: { authenticated: true, onRoster: true, teamId: null } },
+          park
+        )
+      )
+    );
+    hooks.board.mockReturnValue({
+      data: {
+        matchups: [],
+        weeks: [
+          {
+            dueAt: null,
+            matchups: [parkMatch("void")],
+            sessionId: "s-2",
+            status: "active",
+            viewerSkipped: false,
+            weekNumber: 2,
+          },
+        ],
+      },
+    });
+    render(<PublicLeaguePage id="lg-1" />);
+    expect(screen.getByRole("button", { name: "Skip this week" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Undo my skip" })).toBeNull();
+  });
+
+  it("links the calendar and feed with the invite code", () => {
+    hooks.publicLeague.mockReturnValue(
+      loaded(makeDetail({ joinCode: "PRIV42" }, { visibility: "private" }))
+    );
+    hooks.posts.mockReturnValue(postsPage([announcement]));
+    render(<PublicLeaguePage code="PRIV42" id="lg-1" />);
+    const calendar = screen.getByRole("link", { name: /Add to calendar/u });
+    expect(calendar.getAttribute("href")).toMatch(
+      /\/api\/v1\/leagues\/lg-1\/calendar\.ics\?code=PRIV42$/u
+    );
+    expect(hooks.posts).toHaveBeenCalledWith("lg-1", "PRIV42");
+    expect(screen.getByText("Announcements")).toBeTruthy();
+    expect(screen.getByText(announcement.bodyCopy)).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Edit announcement" })
+    ).toBeNull();
+  });
+
+  it("hides the feed when there are no posts", () => {
+    hooks.publicLeague.mockReturnValue(loaded(makeDetail()));
+    render(<PublicLeaguePage id="lg-1" />);
+    expect(screen.queryByText("Announcements")).toBeNull();
+    expect(
+      screen
+        .getByRole("link", { name: /Add to calendar/u })
+        .getAttribute("href")
+    ).toMatch(/calendar\.ics$/u);
   });
 });

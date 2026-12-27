@@ -13,9 +13,14 @@ import {
   previewSeeds,
   QUALIFIER_PRESETS,
 } from "@/lib/game-day";
-import type { PlayoffResponse, StandingRow } from "@/lib/hooks/use-game-day";
+import type {
+  PlayoffResponse,
+  QualifierMode,
+  StandingRow,
+} from "@/lib/hooks/use-game-day";
 import {
   usePlayoff,
+  useQualifiersPreview,
   useSeedPlayoffs,
   useStandings,
   useVenueSearch,
@@ -40,6 +45,13 @@ import {
   PlayerAvatar,
 } from "../ops-ui";
 import { selectClassName, WizardField } from "../wizard/field";
+import {
+  PerPoolPicker,
+  poolPreviewSummary,
+  PoolQualifierPreview,
+  QualifierModeToggle,
+  supportsPoolQualifiers,
+} from "./pool-qualifiers";
 
 const PLAYOFF_STATUS_LABELS: Record<string, string> = {
   cancelled: "Cancelled",
@@ -50,6 +62,45 @@ const PLAYOFF_STATUS_LABELS: Record<string, string> = {
 
 type League = ManagedLeagueDetail["league"];
 type Playoff = NonNullable<PlayoffResponse["playoff"]>;
+
+/** Per-pool seeding state and the server preview it drives (A.5). */
+const usePoolSeeding = (
+  league: League,
+  filter: { divisionId: string | null; includeIneligible: boolean },
+  ready: boolean
+) => {
+  const available = supportsPoolQualifiers(league);
+  const [mode, setMode] = useState<QualifierMode>("overall");
+  const [perPool, setPerPool] = useState(2);
+  const active = available && mode === "pool_top_n";
+  const preview = useQualifiersPreview(
+    league.id,
+    { ...filter, perPool, qualifierMode: "pool_top_n" },
+    active && ready
+  );
+  const total = preview.data?.totalQualifiers ?? 0;
+  return {
+    active,
+    available,
+    // The server needs a bracket of at least two.
+    blocked: active && !(preview.isSuccess && total >= 2),
+    handleModeChange: setMode,
+    handlePerPoolChange: setPerPool,
+    mode,
+    perPool,
+    preview,
+  };
+};
+
+const seededToast = (data: {
+  announcementPostId?: string | null;
+  seeded: readonly unknown[];
+}) =>
+  toast.success(
+    `Bracket seeded · ${data.seeded.length} in the field${
+      data.announcementPostId ? " · Players were told" : ""
+    }`
+  );
 
 const presetClass =
   "rounded-md border px-3 py-1.5 text-sm font-semibold tabular-nums";
@@ -184,6 +235,19 @@ const VenuePicker = ({
   );
 };
 
+const seededFieldDescription = (
+  needsDivision: boolean,
+  pool: ReturnType<typeof usePoolSeeding>,
+  preview: ReturnType<typeof previewSeeds>
+) => {
+  if (needsDivision) {
+    return "Waiting for a division";
+  }
+  return pool.active
+    ? poolPreviewSummary(pool.preview.data)
+    : `${preview.seeds.length} of ${preview.poolSize} who can qualify`;
+};
+
 // oxlint-disable-next-line complexity -- One form with a field per seeding option; each adds a single default or guard.
 const SeedForm = ({
   existingStartsAt,
@@ -235,14 +299,27 @@ const SeedForm = ({
       qualifiers: qualifiers ?? 0,
     }
   );
+  const pool = usePoolSeeding(
+    league,
+    { divisionId: scopedDivision, includeIneligible },
+    !needsDivision
+  );
   const startAt = zonedDateTimeToIso(date, time, league.timeZone);
   const short =
-    !needsDivision && qualifiers !== null && preview.poolSize < qualifiers;
+    !pool.active &&
+    !needsDivision &&
+    qualifiers !== null &&
+    preview.poolSize < qualifiers;
   const blocked =
-    qualifiers === null || !startAt || needsDivision || short || seed.isPending;
+    (!pool.active && qualifiers === null) ||
+    pool.blocked ||
+    !startAt ||
+    needsDivision ||
+    short ||
+    seed.isPending;
 
   const submit = () => {
-    if (blocked || qualifiers === null || !startAt) {
+    if (blocked || !startAt) {
       return;
     }
     const courtLabels = parseCourtLabels(courts);
@@ -252,14 +329,16 @@ const SeedForm = ({
         ...(scopedDivision ? { divisionId: scopedDivision } : {}),
         includeIneligible,
         publish,
-        qualifiers,
+        ...(pool.active
+          ? { perPool: pool.perPool, qualifierMode: "pool_top_n" as const }
+          : { qualifiers: qualifiers ?? undefined }),
         replaceExisting,
         startAt,
         ...(venue ? { venueId: venue.id } : {}),
       },
       {
         onSuccess: (data) => {
-          toast.success(`Bracket seeded · ${data.seeded.length} in the field`);
+          seededToast(data);
           navigate({
             params: { id: data.event.id },
             to: "/events/$id/bracket",
@@ -305,63 +384,76 @@ const SeedForm = ({
             </select>
           </WizardField>
         ) : null}
-        <fieldset className="space-y-2">
-          <legend className="text-sm font-medium">Qualifiers</legend>
-          <div className="flex flex-wrap gap-2">
-            {QUALIFIER_PRESETS.map((value) => (
+        {pool.available ? (
+          <QualifierModeToggle
+            onChange={pool.handleModeChange}
+            value={pool.mode}
+          />
+        ) : null}
+        {pool.active ? (
+          <PerPoolPicker
+            onChange={pool.handlePerPoolChange}
+            value={pool.perPool}
+          />
+        ) : (
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-medium">Qualifiers</legend>
+            <div className="flex flex-wrap gap-2">
+              {QUALIFIER_PRESETS.map((value) => (
+                <button
+                  aria-pressed={preset === value}
+                  className={cn(
+                    presetClass,
+                    preset === value
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-border"
+                  )}
+                  key={value}
+                  onClick={() => setPreset(value)}
+                  type="button"
+                >
+                  {value}
+                </button>
+              ))}
               <button
-                aria-pressed={preset === value}
+                aria-pressed={preset === "custom"}
                 className={cn(
                   presetClass,
-                  preset === value
+                  preset === "custom"
                     ? "border-primary bg-primary text-primary-foreground"
                     : "border-border"
                 )}
-                key={value}
-                onClick={() => setPreset(value)}
+                onClick={() => setPreset("custom")}
                 type="button"
               >
-                {value}
+                Custom
               </button>
-            ))}
-            <button
-              aria-pressed={preset === "custom"}
-              className={cn(
-                presetClass,
-                preset === "custom"
-                  ? "border-primary bg-primary text-primary-foreground"
-                  : "border-border"
-              )}
-              onClick={() => setPreset("custom")}
-              type="button"
-            >
-              Custom
-            </button>
-            {preset === "custom" ? (
-              <Input
-                aria-label="Custom qualifiers"
-                className="h-9 w-24"
-                inputMode="numeric"
-                onChange={(event) => setCustom(event.target.value)}
-                value={custom}
-              />
+              {preset === "custom" ? (
+                <Input
+                  aria-label="Custom qualifiers"
+                  className="h-9 w-24"
+                  inputMode="numeric"
+                  onChange={(event) => setCustom(event.target.value)}
+                  value={custom}
+                />
+              ) : null}
+            </div>
+            {qualifiers === null ? (
+              <p className="text-destructive text-xs" role="alert">
+                Pick 2 to 64 qualifiers.
+              </p>
             ) : null}
-          </div>
-          {qualifiers === null ? (
-            <p className="text-destructive text-xs" role="alert">
-              Pick 2 to 64 qualifiers.
-            </p>
-          ) : null}
-          {short ? (
-            <p className="text-destructive text-xs" role="alert">
-              Only {preview.poolSize} can qualify. Lower the number
-              {preview.ineligibleCount > 0 && !includeIneligible
-                ? " or include ineligible players"
-                : ""}
-              .
-            </p>
-          ) : null}
-        </fieldset>
+            {short ? (
+              <p className="text-destructive text-xs" role="alert">
+                Only {preview.poolSize} can qualify. Lower the number
+                {preview.ineligibleCount > 0 && !includeIneligible
+                  ? " or include ineligible players"
+                  : ""}
+                .
+              </p>
+            ) : null}
+          </fieldset>
+        )}
         <div className="grid gap-4 sm:grid-cols-2">
           <WizardField
             error={startAt ? undefined : "Pick a valid date and time."}
@@ -442,18 +534,23 @@ const SeedForm = ({
         </Button>
       </OpsCard>
       <OpsCard
-        description={
-          needsDivision
-            ? "Waiting for a division"
-            : `${preview.seeds.length} of ${preview.poolSize} who can qualify`
-        }
+        description={seededFieldDescription(needsDivision, pool, preview)}
         title="Seeded field"
       >
         {needsDivision ? (
           <p className="text-muted-foreground text-sm">
             Pick a division to see who gets seeded.
           </p>
-        ) : (
+        ) : null}
+        {!needsDivision && pool.active ? (
+          <PoolQualifierPreview
+            error={pool.preview.error}
+            isPending={pool.preview.isPending}
+            onRetry={() => pool.preview.refetch()}
+            preview={pool.preview.data}
+          />
+        ) : null}
+        {needsDivision || pool.active ? null : (
           <SeedList seeds={preview.seeds} />
         )}
       </OpsCard>

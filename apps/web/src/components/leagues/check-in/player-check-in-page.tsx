@@ -15,6 +15,7 @@ import {
   isLeagueApiCode,
   leagueOpsErrorMessage,
 } from "@/lib/league-ops";
+import { readContainerType, readScoreRules } from "@/lib/league-wave5";
 
 import { MiniStandings, YourMatchCard } from "../game-day/your-match-card";
 
@@ -45,14 +46,18 @@ const Frame = ({
 
 const iconClass = "size-10";
 
-const PlayerMiniStandings = ({ leagueId }: { leagueId: string }) => {
-  const league = usePublicLeague(leagueId);
-  return (
-    <MiniStandings
-      isLadder={league.data?.league.containerType === "ladder"}
-      leagueId={leagueId}
-    />
-  );
+const PlayerMiniStandings = ({
+  containerType,
+  leagueId,
+}: {
+  containerType: "ladder" | "league" | undefined;
+  leagueId: string;
+}) => {
+  // Wave 5 check-in payloads carry the container type (A.2); only older
+  // servers need the public read, which fails on private leagues.
+  const league = usePublicLeague(containerType ? "" : leagueId);
+  const type = containerType ?? league.data?.league.containerType;
+  return <MiniStandings isLadder={type === "ladder"} leagueId={leagueId} />;
 };
 
 /** Session times always read in the league's zone, wherever the phone is. */
@@ -109,9 +114,13 @@ const CheckedIn = ({
         <>
           <YourMatchCard
             leagueId={detail.league.id}
+            rules={readScoreRules(detail.league)}
             sessionId={detail.session.id}
           />
-          <PlayerMiniStandings leagueId={detail.league.id} />
+          <PlayerMiniStandings
+            containerType={readContainerType(detail.league)}
+            leagueId={detail.league.id}
+          />
         </>
       ) : null}
     </Frame>

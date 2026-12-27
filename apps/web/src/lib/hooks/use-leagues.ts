@@ -1,3 +1,4 @@
+import { env } from "@rallycaststv/env/web";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { InferRequestType } from "hono/client";
 
@@ -99,6 +100,34 @@ export const readLeagueJson = async <R extends LeagueResponseLike>(
     throw await toLeagueApiError(response);
   }
   return readApiJson(Promise.resolve(response));
+};
+
+/** Absolute league API URL, e.g. `leagueApiUrl("/lg_1/posts")`. */
+export const leagueApiUrl = (path: string) =>
+  `${env.VITE_SERVER_URL.replace(/\/+$/u, "")}/api/v1/leagues${path}`;
+
+/**
+ * Wave 5 routes (spec Appendix A) ship in a separate server PR, so the typed
+ * RPC client can't see them yet. This plain request keeps the same cookies
+ * and error handling; `T` is the Appendix A response shape.
+ */
+export const leagueRest = async <T>(
+  path: string,
+  init: { body?: unknown; method?: "DELETE" | "GET" | "PATCH" | "POST" } = {}
+): Promise<T> => {
+  const response = await fetch(leagueApiUrl(path), {
+    body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    credentials: "include",
+    headers:
+      init.body === undefined
+        ? undefined
+        : { "Content-Type": "application/json" },
+    method: init.method ?? "GET",
+  });
+  if (!response.ok) {
+    throw await toLeagueApiError(response);
+  }
+  return (await response.json()) as T;
 };
 
 export const useMyLeagues = () =>

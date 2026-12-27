@@ -1,5 +1,13 @@
+import { env } from "@rallycaststv/env/web";
 import { Link } from "@tanstack/react-router";
-import { Building2, Calendar, MapPin, SearchX, Users } from "lucide-react";
+import {
+  Building2,
+  Calendar,
+  CalendarPlus,
+  MapPin,
+  SearchX,
+  Users,
+} from "lucide-react";
 
 import { parkMapUrl } from "@/lib/game-day";
 import type { PublicLeagueDetail } from "@/lib/hooks/use-leagues";
@@ -13,7 +21,9 @@ import {
   leagueJoinUrl,
 } from "@/lib/league-labels";
 import { formatSessionWhen } from "@/lib/league-ops";
+import { leagueCalendarUrl, leagueLinkCode } from "@/lib/league-wave5";
 
+import { LeagueAnnouncementsFeed } from "../announcements/league-announcements";
 import {
   isOfficialOrganization,
   LeagueFormatBadge,
@@ -133,6 +143,9 @@ export const PublicLeagueView = ({
     joinCode: detail.joinCode,
     visibility: league.visibility,
   });
+  // A code for every link out of this page (match detail, calendar, posts):
+  // the one the visitor arrived with, else the invite code managers see.
+  const linkCode = leagueLinkCode(league.visibility, code, detail.joinCode);
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 px-4 py-6">
@@ -197,10 +210,18 @@ export const PublicLeagueView = ({
             {formatEntryFee(league.entryFeeCents)}
           </li>
         </ul>
+        <a
+          className="text-primary inline-flex items-center gap-1.5 text-sm font-semibold"
+          href={leagueCalendarUrl(env.VITE_SERVER_URL, league.id, linkCode)}
+        >
+          <CalendarPlus aria-hidden className="size-4" />
+          Add to calendar
+        </a>
       </header>
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
+          <LeagueAnnouncementsFeed code={linkCode} leagueId={league.id} />
           {league.description ? (
             <section className="border-border bg-card rounded-lg border p-5">
               <h2 className="text-base font-bold">About</h2>
@@ -221,7 +242,7 @@ export const PublicLeagueView = ({
             </section>
           ) : null}
           {league.operationMode === "autonomous" ? (
-            <ParkWeekView code={code} detail={detail} />
+            <ParkWeekView code={linkCode} detail={detail} />
           ) : null}
           <StandingsPreview detail={detail} />
           <UpcomingSessions detail={detail} />

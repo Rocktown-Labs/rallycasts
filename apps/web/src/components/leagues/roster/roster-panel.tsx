@@ -3,7 +3,7 @@ import { Checkbox } from "@rallycaststv/ui/components/checkbox";
 import { Input } from "@rallycaststv/ui/components/input";
 import { Label } from "@rallycaststv/ui/components/label";
 import { cn } from "@rallycaststv/ui/lib/utils";
-import { UserPlus } from "lucide-react";
+import { Download, UserPlus } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -12,6 +12,7 @@ import type {
   RosterMember,
 } from "@/lib/hooks/use-league-operations";
 import {
+  useDownloadRosterCsv,
   useLeagueDivisions,
   useLeagueRoster,
   useRemoveRosterMember,
@@ -257,6 +258,28 @@ const RosterCounts = ({
   </div>
 );
 
+const ExportRosterButton = ({
+  includeInactive,
+  leagueId,
+}: {
+  includeInactive: boolean;
+  leagueId: string;
+}) => {
+  const download = useDownloadRosterCsv(leagueId);
+  return (
+    <Button
+      disabled={download.isPending}
+      onClick={() =>
+        download.mutate(includeInactive, { onError: toastOpsError })
+      }
+      variant="outline"
+    >
+      <Download aria-hidden className="size-4" />
+      {download.isPending ? "Exporting…" : "Export CSV"}
+    </Button>
+  );
+};
+
 const RosterList = ({ league }: { league: League }) => {
   const [includeInactive, setIncludeInactive] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -272,9 +295,15 @@ const RosterList = ({ league }: { league: League }) => {
     <OpsCard
       action={
         adding ? null : (
-          <Button onClick={() => setAdding(true)}>
-            <UserPlus aria-hidden className="size-4" /> Add players
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => setAdding(true)}>
+              <UserPlus aria-hidden className="size-4" /> Add players
+            </Button>
+            <ExportRosterButton
+              includeInactive={includeInactive}
+              leagueId={league.id}
+            />
+          </div>
         )
       }
       description={
