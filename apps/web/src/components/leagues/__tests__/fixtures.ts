@@ -66,8 +66,13 @@ export const makeLeague = (
     ...overrides,
   }) as PublicLeagueSummary;
 
+/** Viewer overrides may leave out Wave 5 fields such as paymentStatus. */
+type DetailOverrides = Omit<Partial<PublicLeagueDetail>, "viewer"> & {
+  viewer?: Partial<PublicLeagueDetail["viewer"]>;
+};
+
 export const makeDetail = (
-  overrides: Partial<PublicLeagueDetail> = {},
+  overrides: DetailOverrides = {},
   league: Partial<PublicLeagueSummary> = {}
 ): PublicLeagueDetail =>
   ({

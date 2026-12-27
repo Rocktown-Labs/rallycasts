@@ -354,6 +354,38 @@ describe("events API", () => {
     expect(eventRecord).toEqual({ status: "published" });
   });
 
+  it("keeps fields an edit leaves out", async () => {
+    const organizer = await signUp("Partial Edit Organizer");
+    await promoteToAdmin(organizer.id);
+    const eventId = `partial-edit-${crypto.randomUUID()}`;
+    await env.DB.prepare(
+      "insert into event (id, name, organizer_user_id, starts_at, status, event_type, entry_fee_cents, check_in_minutes, bracket_type) values (?, ?, ?, ?, 'published', 'tournament', 2500, 45, 'round_robin')"
+    )
+      .bind(eventId, "Partial edit test", organizer.id, Date.now() + 86_400_000)
+      .run();
+
+    const response = await jsonRequest(
+      `/api/v1/events/${eventId}`,
+      organizer.cookie,
+      { startsAt: new Date(Date.now() + 3_600_000).toISOString() },
+      "PATCH"
+    );
+
+    expect(response.status).toBe(200);
+    const row = await env.DB.prepare(
+      "select status, event_type, entry_fee_cents, check_in_minutes, bracket_type from event where id = ?"
+    )
+      .bind(eventId)
+      .first();
+    expect(row).toEqual({
+      bracket_type: "round_robin",
+      check_in_minutes: 45,
+      entry_fee_cents: 2500,
+      event_type: "tournament",
+      status: "published",
+    });
+  });
+
   it("rejects event creation until the user has organizer tools enabled", async () => {
     const player = await signUp("Plain Player");
     const response = await jsonRequest("/api/v1/events", player.cookie, {

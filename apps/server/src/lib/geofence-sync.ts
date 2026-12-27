@@ -1,3 +1,4 @@
+import { geofenceRadiusMeters } from "./active-mode";
 import { createRadarClient } from "./radar-client";
 
 export interface VenueGeofence {
@@ -14,7 +15,7 @@ export async function syncVenueGeofence(
 ): Promise<void> {
   const client = createRadarClient(secretKey);
 
-  const radius = venue.courtCount > 4 ? 300 : 200;
+  const radius = geofenceRadiusMeters(venue.courtCount);
 
   await client.upsertGeofence({
     coordinates: [venue.longitude, venue.latitude],

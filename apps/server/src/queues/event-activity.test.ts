@@ -1,6 +1,10 @@
 import { createDb } from "@rallycaststv/db";
 import { user } from "@rallycaststv/db/schema/auth";
 import {
+  event,
+  eventMatch,
+  eventRegistration,
+  eventScoreSubmission,
   notification,
   organization,
   organizationMember,
@@ -723,5 +727,152 @@ describe("rallycasts-event-activity league fan-out", () => {
     expect(result.outcome).toBe("ok");
     expect(result.explicitAcks).toHaveLength(4);
     expect(sent).toEqual([]);
+  });
+});
+
+const seedMatch = async () => {
+  const organizer = await seedUser({ name: "Organizer" });
+  const one = await seedUser({ name: "Ana" });
+  const two = await seedUser({ name: "Ben" });
+  const eventId = id("event");
+  await db()
+    .insert(event)
+    .values({
+      checkInMinutes: 45,
+      eventType: "tournament",
+      id: eventId,
+      name: "Harbor Open",
+      organizerUserId: organizer.id,
+      startsAt: new Date(Date.now() + 60_000),
+      status: "published",
+    });
+  await db()
+    .insert(eventRegistration)
+    .values(
+      [one, two].map((player) => ({
+        eventId,
+        id: id("reg"),
+        userId: player.id,
+      }))
+    );
+  const matchId = id("match");
+  await db().insert(eventMatch).values({
+    courtLabel: "Court 4",
+    eventId,
+    id: matchId,
+    playerOneUserId: one.id,
+    playerTwoUserId: two.id,
+    round: 2,
+  });
+  return { eventId, matchId, one, organizer, two };
+};
+const notesFor = (userId: string) =>
+  db().select().from(notification).where(eq(notification.userId, userId));
+
+describe("rallycasts-event-activity tournament play", () => {
+  it("asks the opponent to confirm a reported score, once", async () => {
+    const { eventId, matchId, one, organizer, two } = await seedMatch();
+    const submissionId = id("sub");
+    await db().insert(eventScoreSubmission).values({
+      eventId,
+      id: submissionId,
+      matchId,
+      playerOneScore: 11,
+      playerTwoScore: 6,
+      submittedByUserId: one.id,
+      winnerUserId: one.id,
+    });
+    const message: EventActivityMessage = {
+      eventId,
+      matchId,
+      submissionId,
+      submittedByUserId: one.id,
+      type: "event.score.submitted",
+    };
+    const { workerEnv } = makeEnv();
+    await runQueue([message, message], workerEnv);
+    const notes = await notesFor(two.id);
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toMatchObject({
+      body: "Ana reported you lost 6-11 in round 2. Confirm it or send the right score.",
+      href: `/events/${eventId}`,
+      title: "Confirm your score",
+    });
+    const seen1 = await notesFor(one.id);
+    expect(seen1).toHaveLength(0);
+    const seen2 = await notesFor(organizer.id);
+    expect(seen2).toHaveLength(0);
+  });
+
+  it("tells both players and the organizer about a final or a dispute", async () => {
+    const { eventId, matchId, one, organizer, two } = await seedMatch();
+    await db()
+      .update(eventMatch)
+      .set({
+        playerOneScore: 9,
+        playerTwoScore: 11,
+        status: "completed",
+        winnerUserId: two.id,
+      })
+      .where(eq(eventMatch.id, matchId));
+    const { workerEnv } = makeEnv();
+    await runQueue(
+      [{ eventId, matchId, type: "event.score.confirmed" }],
+      workerEnv
+    );
+    const seen3 = await notesFor(two.id);
+    expect(seen3[0]).toMatchObject({
+      body: "You won 11-9 in round 2 of Harbor Open. Check Active Mode for what's next.",
+      title: "Score confirmed",
+    });
+    const seen4 = await notesFor(one.id);
+    expect(seen4[0]?.body).toMatch(/^Final 9-11/u);
+    const seen5 = await notesFor(organizer.id);
+    expect(seen5[0]).toMatchObject({
+      body: "Round 2 on Court 4 is final 9-11.",
+      href: `/events/${eventId}/matches`,
+    });
+
+    await runQueue(
+      [{ eventId, matchId, type: "event.score.disputed" }],
+      workerEnv
+    );
+    const seen6 = await notesFor(one.id);
+    expect(seen6.map((row) => row.title).toSorted()).toEqual([
+      "Score confirmed",
+      "Scores don't match",
+    ]);
+  });
+
+  it("sends the check-in reminder on time and drops it after a reschedule", async () => {
+    const { eventId, one, two } = await seedMatch();
+    await db()
+      .update(eventRegistration)
+      .set({ status: "checked_in" })
+      .where(eq(eventRegistration.userId, two.id));
+    const [record] = await db()
+      .select()
+      .from(event)
+      .where(eq(event.id, eventId));
+    const onTime = new Date(
+      (record?.startsAt.getTime() ?? 0) - 45 * 60_000
+    ).toISOString();
+    const { workerEnv } = makeEnv();
+    await runQueue(
+      [
+        {
+          deliverAt: "2020-01-01T00:00:00.000Z",
+          eventId,
+          type: "event.reminder",
+        },
+        { deliverAt: onTime, eventId, type: "event.reminder" },
+      ],
+      workerEnv
+    );
+    const notes = await notesFor(one.id);
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toMatchObject({ title: "Check-in is open" });
+    const checkedIn = await notesFor(two.id);
+    expect(checkedIn).toHaveLength(0);
   });
 });

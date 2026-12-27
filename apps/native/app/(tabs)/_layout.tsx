@@ -1,14 +1,16 @@
 import * as Haptics from "expo-haptics";
 import { NativeTabs } from "expo-router/unstable-native-tabs";
 import React from "react";
-import { Platform } from "react-native";
+import { Platform, View } from "react-native";
 
+import { ActiveModeBar } from "@/components/active-mode/active-mode-bar";
 import { useAppTheme } from "@/contexts/app-theme-context";
 
 export default function TabLayout() {
   const { isDark } = useAppTheme();
 
   return (
+    <View style={{ flex: 1 }}>
     <NativeTabs
       blurEffect={
         isDark ? "systemUltraThinMaterialDark" : "systemUltraThinMaterialLight"
@@ -56,5 +58,7 @@ export default function TabLayout() {
         <NativeTabs.Trigger.Icon md="search" sf="magnifyingglass" />
       </NativeTabs.Trigger>
     </NativeTabs>
+    <ActiveModeBar />
+    </View>
   );
 }

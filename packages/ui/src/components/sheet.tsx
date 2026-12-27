@@ -49,7 +49,8 @@ function SheetContent({
   ...props
 }: DrawerPrimitive.Popup.Props & {
   showCloseButton?: boolean;
-  side?: "left" | "right";
+  /** "bottom" is a rounded sheet for phones; pair it with swipeDirection="down". */
+  side?: "left" | "right" | "bottom";
 }) {
   return (
     <SheetPortal>
@@ -63,12 +64,15 @@ function SheetContent({
         <DrawerPrimitive.Popup
           data-slot="sheet-content"
           className={cn(
-            "bg-background fixed inset-y-0 z-50 flex h-dvh flex-col outline-none",
+            "bg-background fixed z-50 flex flex-col outline-none",
             "transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]",
             "motion-reduce:transition-none",
-            side === "left"
-              ? "left-0 w-[86vw] max-w-[20rem] border-r data-[ending-style]:-translate-x-full data-[starting-style]:-translate-x-full"
-              : "right-0 w-[86vw] max-w-[20rem] border-l data-[ending-style]:translate-x-full data-[starting-style]:translate-x-full",
+            side === "left" &&
+              "inset-y-0 left-0 h-dvh w-[86vw] max-w-[20rem] border-r data-[ending-style]:-translate-x-full data-[starting-style]:-translate-x-full",
+            side === "right" &&
+              "inset-y-0 right-0 h-dvh w-[86vw] max-w-[20rem] border-l data-[ending-style]:translate-x-full data-[starting-style]:translate-x-full",
+            side === "bottom" &&
+              "inset-x-0 bottom-0 max-h-[85dvh] rounded-t-2xl border-t pb-[env(safe-area-inset-bottom)] data-[ending-style]:translate-y-full data-[starting-style]:translate-y-full",
             className
           )}
           {...props}

@@ -3,6 +3,7 @@ import { createDb } from "@rallycaststv/db";
 import {
   casterProfile,
   castingJob,
+  castingJobOffer,
   event,
   eventPayment,
   eventRegistration,
@@ -139,6 +140,63 @@ const verifyStripeSignature = async (
   );
 };
 
+const CASTER_OFFER_WINDOW_MS = 2 * 60 * 60 * 1000;
+
+/**
+ * A paid request is only now worth a caster's time: reopen its pending
+ * offers for two hours and ping each caster. Ids are stable, so a webhook
+ * retry does not ping twice.
+ */
+const notifyOfferedCasters = async (
+  db: ReturnType<typeof createDb>,
+  env: AppEnv["Bindings"],
+  jobId: string
+) => {
+  const [job] = await db
+    .select({
+      notes: castingJob.notes,
+      requestedHours: castingJob.requestedHours,
+      requesterUserId: castingJob.requesterUserId,
+    })
+    .from(castingJob)
+    .where(eq(castingJob.id, jobId))
+    .limit(1);
+  if (!job) {
+    return;
+  }
+  const offers = await db
+    .update(castingJobOffer)
+    .set({ expiresAt: new Date(Date.now() + CASTER_OFFER_WINDOW_MS) })
+    .where(
+      and(
+        eq(castingJobOffer.jobId, jobId),
+        eq(castingJobOffer.status, "pending")
+      )
+    )
+    .returning({ casterUserId: castingJobOffer.casterUserId });
+  const hours = `${job.requestedHours} hr${job.requestedHours === 1 ? "" : "s"}`;
+  await Promise.all(
+    offers.map((offer) =>
+      createNotification(
+        db,
+        {
+          actorUserId: job.requesterUserId,
+          body: `${job.notes ?? "Casting request"} · ${hours} · paid. Tap to accept.`,
+          entityId: jobId,
+          entityType: "casting_job",
+          href: "/u/casts",
+          id: `caster-request:${jobId}:${offer.casterUserId}`,
+          title: "Caster needed nearby",
+          type: "casting_job",
+          userId: offer.casterUserId,
+        },
+        env
+        // Already sent on an earlier delivery of this webhook.
+      ).catch(() => null)
+    )
+  );
+};
+
 // oxlint-disable-next-line complexity -- Payment validation and registration reconciliation are intentionally explicit.
 const processCheckoutCompleted = async (
   db: ReturnType<typeof createDb>,
@@ -160,6 +218,7 @@ const processCheckoutCompleted = async (
           stripePaymentIntentId: paymentIntentId,
         })
         .where(eq(castingJob.id, castingJobId));
+      await notifyOfferedCasters(db, env, castingJobId);
     }
     return;
   }

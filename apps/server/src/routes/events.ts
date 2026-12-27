@@ -130,6 +130,17 @@ const updateEventSchema = eventFields
     refundPolicy: z.string().max(1000).optional(),
     registrationDeadline: z.coerce.date().nullable().optional(),
   })
+  .extend({
+    // Zod keeps .default() values through .partial(), which would reset
+    // these fields on every edit that leaves them out. Drop the defaults.
+    bracketType: eventFields.shape.bracketType.unwrap().optional(),
+    checkInMinutes: eventFields.shape.checkInMinutes.unwrap().optional(),
+    courtLabels: eventFields.shape.courtLabels.unwrap().optional(),
+    currency: eventFields.shape.currency.unwrap().optional(),
+    entryFeeCents: eventFields.shape.entryFeeCents.unwrap().optional(),
+    eventType: eventFields.shape.eventType.unwrap().optional(),
+    status: eventFields.shape.status.unwrap().optional(),
+  })
   .refine(
     (data) => !data.endsAt || !data.startsAt || data.endsAt > data.startsAt,
     {
@@ -1971,7 +1982,14 @@ export const eventsRouter = new Hono<AppEnv>()
         );
       }
 
-      if (data.status === "published") {
+      // Publishing, or moving a published event, queues fresh reminders.
+      // The queue drops the old ones because their time no longer matches.
+      const timingChanged =
+        data.startsAt !== undefined || data.checkInMinutes !== undefined;
+      if (
+        data.status === "published" ||
+        (updated.status === "published" && timingChanged)
+      ) {
         waitUntil(
           c,
           scheduleEventLifecycle(c.env.EVENT_ACTIVITY_QUEUE, updated)

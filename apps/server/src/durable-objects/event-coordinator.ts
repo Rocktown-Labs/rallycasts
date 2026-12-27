@@ -497,6 +497,18 @@ export class EventCoordinator extends DurableObject<EventCoordinatorEnv> {
       return { status: "disputed" as const, submission };
     }
 
+    // Ask the other side to confirm, so a score sent from the court does
+    // not sit unseen until the organizer checks the match list.
+    runBackground(
+      enqueueEventActivity(this.env.EVENT_ACTIVITY_QUEUE, {
+        eventId: input.eventId,
+        matchId: input.matchId,
+        submissionId: submission.id,
+        submittedByUserId: input.submittedByUserId,
+        type: "event.score.submitted",
+      })
+    );
+
     return { status: "pending" as const, submission };
   }
 }

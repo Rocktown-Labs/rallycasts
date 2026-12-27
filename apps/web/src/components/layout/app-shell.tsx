@@ -2,6 +2,7 @@ import { Outlet } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 
+import ActiveModeBar from "../active-mode/active-mode-bar";
 import { SetupGuide } from "../onboarding/setup-guide";
 import AppSidebar from "./app-sidebar";
 import MobileBottomNav from "./mobile-bottom-nav";
@@ -57,6 +58,7 @@ export default function AppShell({ children }: { children?: ReactNode } = {}) {
             {children ?? <Outlet />}
           </main>
         </div>
+        <ActiveModeBar />
         <MobileBottomNav />
         <SetupGuide />
       </div>

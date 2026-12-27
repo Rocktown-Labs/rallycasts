@@ -35,14 +35,22 @@ export const runInBackground = (
 
 export const scheduleEventLifecycle = (
   queue: Queue<EventActivityMessage> | undefined,
-  record: { id: string; startsAt: Date | string }
+  record: {
+    checkInMinutes?: number | null;
+    id: string;
+    startsAt: Date | string;
+  }
 ) => {
   const startsAt = new Date(record.startsAt);
   if (Number.isNaN(startsAt.getTime())) {
     return Promise.resolve([]);
   }
 
-  const reminderAt = new Date(startsAt.getTime() - 30 * 60 * 1000);
+  // The reminder goes out when check-in opens, so players can tap
+  // "Check in" in Active Mode as soon as they get to the park.
+  const reminderAt = new Date(
+    startsAt.getTime() - (record.checkInMinutes ?? 30) * 60 * 1000
+  );
 
   return Promise.all([
     enqueueEventActivity(queue, {
