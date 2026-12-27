@@ -19,17 +19,22 @@ import {
   type MatchMode,
 } from "@/lib/active-mode";
 import { readApiJson } from "@/lib/api";
+import {
+  stopWatchingParks,
+  watchNearbyParks,
+} from "@/lib/background-geofence";
 import { fetchWithSessionCookies } from "@/lib/api-client";
 import { authClient } from "@/lib/auth-client";
 import { leagueApiBase } from "@/lib/league-wave5-api";
 
 /**
- * Active Mode uses foreground location only ("While Using the App"). We check
+ * Active Mode reads location in the foreground ("While Using the App"). We check
  * when the tabs open, when the app returns to the foreground and every two
  * minutes while it stays open. We ask for permission once and never nag.
  * Each read is the geofence: inside a park the server counts the player as
  * here (and checks them in to their event), outside every park it takes
- * them off. There is no check-in button.
+ * them off. There is no check-in button. With "Always" access the OS also
+ * wakes the app at nearby parks (see background-geofence.ts).
  */
 const LOCATION_REFRESH_MS = 2 * 60_000;
 const ASKED_KEY = "active-mode:location-asked";
@@ -143,7 +148,7 @@ const postJson = (url: string, body?: unknown) =>
   );
 
 export const useActiveMode = () => {
-  const { data: session } = authClient.useSession();
+  const { data: session, isPending } = authClient.useSession();
   const signedIn = Boolean(session?.user);
   const coords = useForegroundLocation(signedIn);
   const queryClient = useQueryClient();
@@ -177,6 +182,20 @@ export const useActiveMode = () => {
   });
 
   const venueId = query.data?.venue?.id ?? null;
+  const signedOut = !(isPending || signedIn);
+
+  // Background geofences: the OS wakes the app at nearby parks.
+  useEffect(() => {
+    if (coords) {
+      void watchNearbyParks(coords, venueId !== null).catch(() => undefined);
+    }
+  }, [coords, venueId]);
+
+  useEffect(() => {
+    if (signedOut) {
+      void stopWatchingParks().catch(() => undefined);
+    }
+  }, [signedOut]);
 
   useEffect(() => {
     let cancelled = false;
@@ -264,6 +283,7 @@ export const useActiveMode = () => {
   const requestCaster = useMutation({
     mutationFn: (input: {
       eventId?: string;
+      hours?: number;
       matchId?: string;
       package: CasterPackage;
     }) =>

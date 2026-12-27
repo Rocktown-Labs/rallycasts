@@ -252,6 +252,7 @@ export const useActiveMode = () => {
   const requestCaster = useMutation({
     mutationFn: (input: {
       eventId?: string;
+      hours?: number;
       matchId?: string;
       package: CasterPackage;
     }) =>

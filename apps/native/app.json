@@ -62,7 +62,10 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "RallyCasts uses your location to show park and tournament info when you are at a court."
+          "locationAlwaysAndWhenInUsePermission": "RallyCasts uses your location, even when the app is closed, to check you in and open Active Mode when you arrive at a park.",
+          "locationWhenInUsePermission": "RallyCasts uses your location to show park and tournament info when you are at a court.",
+          "isAndroidBackgroundLocationEnabled": true,
+          "isIosBackgroundLocationEnabled": true
         }
       ]
     ],

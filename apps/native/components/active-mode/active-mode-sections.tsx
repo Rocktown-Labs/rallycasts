@@ -12,7 +12,12 @@ import {
   casterAvailability,
   casterTileSub,
   casterNeedsPayment,
-  casterOptions,
+  CASTER_HOURLY_CENTS,
+  CASTER_MAX_HOURS,
+  casterPrice,
+  TOURNAMENT_BLOCK_CENTS,
+  TOURNAMENT_BLOCK_HOURS,
+  TOURNAMENT_BLOCK_SAVINGS_CENTS,
   casterStatusLabel,
   CHALLENGE_DELAYS,
   confirmSubmission,
@@ -684,21 +689,24 @@ export const ChallengeView = ({
   );
 };
 
-/** Request a caster: the first package is picked, so it is one tap to send. */
+/**
+ * Request a caster: by the hour, or the tournament block at events (picked
+ * first there). Pay up front, like a ride; the caster is paid out later.
+ */
 export const CasterView = ({
   data,
   mode,
-  now,
   onBack,
 }: {
   data: ActiveModeData;
   mode: ActiveMode;
-  now: number;
   onBack: () => void;
 }) => {
-  const [choice, setChoice] = useState<CasterPackage | null>(null);
-  const options = casterOptions(data.casterQuote, data.event, now);
-  const selected = options.find((option) => option.id === choice) ?? options[0];
+  const [choice, setChoice] = useState<CasterPackage>(
+    data.event ? "tournament" : "hourly"
+  );
+  const [hours, setHours] = useState(1);
+  const price = casterPrice(choice, hours);
   const job = data.caster;
 
   const pay = (jobId: string) =>
@@ -711,16 +719,13 @@ export const CasterView = ({
         }
       },
     });
-  const send = () => {
-    if (!selected) {
-      return;
-    }
+  const send = () =>
     mode.requestCaster.mutate(
       {
         eventId: data.event?.id,
-        matchId:
-          selected.id === "match" ? data.event?.nextMatch?.id : undefined,
-        package: selected.id,
+        hours: price.hours,
+        matchId: data.event?.nextMatch?.id,
+        package: choice,
       },
       {
         onError: (error) =>
@@ -731,6 +736,11 @@ export const CasterView = ({
           }
         },
       }
+    );
+  const step = (delta: number) => {
+    setChoice("hourly");
+    setHours((value) =>
+      Math.min(CASTER_MAX_HOURS, Math.max(1, value + delta))
     );
   };
 
@@ -768,38 +778,86 @@ export const CasterView = ({
         {casterAvailability(data.casterQuote)}
       </Text>
       <View className="gap-2">
-        {options.map((option) => (
+        <View
+          className={`min-h-12 flex-row items-center justify-between rounded-xl border px-3 py-2 ${
+            choice === "hourly"
+              ? "border-[#005c23] bg-[#005c23]/20"
+              : "border-border"
+          }`}
+        >
           <Pressable
             accessibilityRole="button"
-            accessibilityState={{ selected: selected?.id === option.id }}
-            className={`h-12 flex-row items-center justify-between rounded-xl border px-3 ${
-              selected?.id === option.id
+            accessibilityState={{ selected: choice === "hourly" }}
+            className="flex-1"
+            onPress={() => setChoice("hourly")}
+          >
+            <Text className="text-sm font-semibold text-foreground">
+              By the hour
+            </Text>
+            <Text className="text-xs text-muted">
+              {formatMoney(CASTER_HOURLY_CENTS)}/hr
+            </Text>
+          </Pressable>
+          <View className="flex-row items-center">
+            <Pressable
+              accessibilityLabel="One hour less"
+              accessibilityRole="button"
+              className="h-9 w-9 items-center justify-center rounded-lg"
+              disabled={hours <= 1}
+              onPress={() => step(-1)}
+            >
+              <Text className="text-lg font-bold text-foreground">−</Text>
+            </Pressable>
+            <Text className="w-12 text-center text-sm font-semibold text-foreground">
+              {hours} hr
+            </Text>
+            <Pressable
+              accessibilityLabel="One hour more"
+              accessibilityRole="button"
+              className="h-9 w-9 items-center justify-center rounded-lg"
+              disabled={hours >= CASTER_MAX_HOURS}
+              onPress={() => step(1)}
+            >
+              <Text className="text-lg font-bold text-foreground">+</Text>
+            </Pressable>
+          </View>
+        </View>
+        {data.event ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ selected: choice === "tournament" }}
+            className={`min-h-12 flex-row items-center justify-between rounded-xl border px-3 py-2 ${
+              choice === "tournament"
                 ? "border-[#005c23] bg-[#005c23]/20"
                 : "border-border"
             }`}
-            key={option.id}
-            onPress={() => setChoice(option.id)}
+            onPress={() => setChoice("tournament")}
           >
+            <View>
+              <Text className="text-sm font-semibold text-foreground">
+                {`Tournament block · ${TOURNAMENT_BLOCK_HOURS} hrs`}
+              </Text>
+              <Text className="text-xs text-muted">
+                {`Save ${formatMoney(TOURNAMENT_BLOCK_SAVINGS_CENTS)}`}
+              </Text>
+            </View>
             <Text className="text-sm font-semibold text-foreground">
-              {option.label}
-              {option.id === "two_hours" ? null : (
-                <Text className="font-normal text-muted">
-                  {` · ${hoursText(option.hours)}`}
-                </Text>
-              )}
+              {formatMoney(TOURNAMENT_BLOCK_CENTS)}
             </Text>
-            <Text className="text-xs text-muted">{option.priceLabel}</Text>
           </Pressable>
-        ))}
+        ) : null}
       </View>
       <View className="mt-3 flex-row">
         <QuickAction
-          label="Send request"
+          label={`Pay ${formatMoney(price.priceCents)} and send`}
           loading={mode.requestCaster.isPending || mode.payCaster.isPending}
           onPress={send}
           primary
         />
       </View>
+      <Text className="mt-2 text-center text-[11px] text-muted">
+        You pay now. Your caster is paid after the job.
+      </Text>
     </View>
   );
 };

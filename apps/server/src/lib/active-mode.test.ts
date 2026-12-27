@@ -2,14 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import {
   busyByHour,
-  casterPackageHours,
+  casterPrice,
   distanceMeters,
   eventPhase,
   freshPresence,
   geofenceRadiusMeters,
   latestVenueByUser,
   matchRecord,
-  medianRateCents,
   pickActiveEvent,
   pickVenueInside,
   tournamentState,
@@ -240,18 +239,12 @@ describe("park and caster helpers", () => {
     expect(busyByHour(visits, now, "Not/AZone")).toHaveLength(24);
   });
 
-  it("prices caster packages from the event length", () => {
-    const now = new Date("2026-12-26T15:00:00Z");
-    const event = {
-      endsAt: new Date("2026-12-26T21:00:00Z"),
-      startsAt: new Date("2026-12-26T14:00:00Z"),
-    };
-    expect(casterPackageHours("match", event, now)).toBe(1);
-    expect(casterPackageHours("two_hours", event, now)).toBe(2);
-    expect(casterPackageHours("event", event, now)).toBe(6);
-    expect(casterPackageHours("event", null, now)).toBe(2);
-    expect(medianRateCents([])).toBeNull();
-    expect(medianRateCents([0, 3000, 5000, 4000])).toBe(4000);
-    expect(medianRateCents([3000, 5000])).toBe(4000);
+  it("prices casters at the built-in rate", () => {
+    expect(casterPrice("hourly", 1)).toEqual({ hours: 1, priceCents: 2500 });
+    expect(casterPrice("hourly", 3)).toEqual({ hours: 3, priceCents: 7500 });
+    expect(casterPrice("hourly", 0)).toEqual({ hours: 1, priceCents: 2500 });
+    expect(casterPrice("hourly", 40)).toEqual({ hours: 8, priceCents: 20_000 });
+    // The tournament block is 4 hours for less than 4 x the hourly rate.
+    expect(casterPrice("tournament")).toEqual({ hours: 4, priceCents: 8000 });
   });
 });

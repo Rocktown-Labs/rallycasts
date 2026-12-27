@@ -243,7 +243,7 @@ const ActiveModePanel = ({
           <ChallengeView data={data} mode={mode} onBack={home} />
         ) : null}
         {view === "caster" ? (
-          <CasterView data={data} mode={mode} now={now} onBack={home} />
+          <CasterView data={data} mode={mode} onBack={home} />
         ) : null}
         {view === "home" && data.event ? (
           <EventHome

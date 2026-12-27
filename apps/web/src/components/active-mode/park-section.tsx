@@ -20,7 +20,12 @@ import {
   casterAvailability,
   casterTileSub,
   casterNeedsPayment,
-  casterOptions,
+  CASTER_HOURLY_CENTS,
+  CASTER_MAX_HOURS,
+  casterPrice,
+  TOURNAMENT_BLOCK_CENTS,
+  TOURNAMENT_BLOCK_HOURS,
+  TOURNAMENT_BLOCK_SAVINGS_CENTS,
   casterStatusLabel,
   CHALLENGE_DELAYS,
   feeLabel,
@@ -417,21 +422,24 @@ export const ChallengeView = ({
   );
 };
 
-/** Request a caster: the first package is picked, so it is one tap to send. */
+/**
+ * Request a caster: by the hour, or the tournament block at events (picked
+ * first there). Pay up front, like a ride; the caster is paid out later.
+ */
 export const CasterView = ({
   data,
   mode,
-  now,
   onBack,
 }: {
   data: ActiveModeData;
   mode: ActiveMode;
-  now: number;
   onBack: () => void;
 }) => {
-  const [choice, setChoice] = useState<CasterPackage | null>(null);
-  const options = casterOptions(data.casterQuote, data.event, now);
-  const selected = options.find((option) => option.id === choice) ?? options[0];
+  const [choice, setChoice] = useState<CasterPackage>(
+    data.event ? "tournament" : "hourly"
+  );
+  const [hours, setHours] = useState(1);
+  const price = casterPrice(choice, hours);
   const job = data.caster;
 
   const pay = (jobId: string) =>
@@ -443,16 +451,13 @@ export const CasterView = ({
         }
       },
     });
-  const send = () => {
-    if (!selected) {
-      return;
-    }
+  const send = () =>
     mode.requestCaster.mutate(
       {
         eventId: data.event?.id,
-        matchId:
-          selected.id === "match" ? data.event?.nextMatch?.id : undefined,
-        package: selected.id,
+        hours: price.hours,
+        matchId: data.event?.nextMatch?.id,
+        package: choice,
       },
       {
         onError: (error) => toast.error(error.message || "Request not sent"),
@@ -465,7 +470,6 @@ export const CasterView = ({
         },
       }
     );
-  };
 
   if (job) {
     return (
@@ -504,33 +508,80 @@ export const CasterView = ({
         {casterAvailability(data.casterQuote)}
       </p>
       <div className="grid gap-2">
-        {options.map((option) => (
+        <div
+          className={cn(
+            "flex min-h-12 items-center justify-between gap-2 rounded-xl border px-3 py-2 text-sm",
+            choice === "hourly"
+              ? "border-primary bg-primary/10"
+              : "border-border"
+          )}
+        >
           <button
-            aria-pressed={selected?.id === option.id}
+            aria-pressed={choice === "hourly"}
+            className="min-w-0 flex-1 text-left"
+            onClick={() => setChoice("hourly")}
+            type="button"
+          >
+            <span className="block font-semibold">By the hour</span>
+            <span className="text-muted-foreground block text-xs">
+              {formatMoney(CASTER_HOURLY_CENTS)}/hr
+            </span>
+          </button>
+          <span className="flex items-center gap-1">
+            <button
+              aria-label="One hour less"
+              className="hover:bg-muted size-9 rounded-lg text-lg font-bold disabled:opacity-40"
+              disabled={hours <= 1}
+              onClick={() => {
+                setChoice("hourly");
+                setHours((value) => Math.max(1, value - 1));
+              }}
+              type="button"
+            >
+              −
+            </button>
+            <span className="w-10 text-center font-semibold tabular-nums">
+              {hours} hr
+            </span>
+            <button
+              aria-label="One hour more"
+              className="hover:bg-muted size-9 rounded-lg text-lg font-bold disabled:opacity-40"
+              disabled={hours >= CASTER_MAX_HOURS}
+              onClick={() => {
+                setChoice("hourly");
+                setHours((value) => Math.min(CASTER_MAX_HOURS, value + 1));
+              }}
+              type="button"
+            >
+              +
+            </button>
+          </span>
+        </div>
+        {data.event ? (
+          <button
+            aria-pressed={choice === "tournament"}
             className={cn(
-              "flex h-12 items-center justify-between rounded-xl border px-3 text-left text-sm",
-              selected?.id === option.id
+              "flex min-h-12 items-center justify-between rounded-xl border px-3 py-2 text-left text-sm",
+              choice === "tournament"
                 ? "border-primary bg-primary/10"
                 : "border-border"
             )}
-            key={option.id}
-            onClick={() => setChoice(option.id)}
+            onClick={() => setChoice("tournament")}
             type="button"
           >
-            <span className="font-semibold">
-              {option.label}
-              {option.id === "two_hours" ? null : (
-                <span className="text-muted-foreground font-normal">
-                  {" "}
-                  · {option.hours} hr{option.hours === 1 ? "" : "s"}
-                </span>
-              )}
+            <span>
+              <span className="block font-semibold">
+                Tournament block · {TOURNAMENT_BLOCK_HOURS} hrs
+              </span>
+              <span className="text-muted-foreground block text-xs">
+                Save {formatMoney(TOURNAMENT_BLOCK_SAVINGS_CENTS)}
+              </span>
             </span>
-            <span className="text-muted-foreground text-xs">
-              {option.priceLabel}
+            <span className="font-semibold">
+              {formatMoney(TOURNAMENT_BLOCK_CENTS)}
             </span>
           </button>
-        ))}
+        ) : null}
       </div>
       <button
         className={cn(actionClass(true), "mt-3 w-full")}
@@ -538,8 +589,13 @@ export const CasterView = ({
         onClick={send}
         type="button"
       >
-        {mode.requestCaster.isPending ? "Sending…" : "Send request"}
+        {mode.requestCaster.isPending
+          ? "Sending…"
+          : `Pay ${formatMoney(price.priceCents)} and send`}
       </button>
+      <p className="text-muted-foreground mt-2 text-center text-[11px]">
+        You pay now. Your caster is paid after the job.
+      </p>
     </div>
   );
 };

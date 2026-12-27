@@ -361,41 +361,28 @@ export const busyByHour = (
     : counts.map((count) => Math.round((count / peak) * 100));
 };
 
+/**
+ * RallyCasts sets the price, not the caster: on demand is booked by the
+ * hour, and a tournament block is 4 hours at a discount. The player pays
+ * up front; the caster is paid out after the job is done.
+ */
+export const CASTER_HOURLY_CENTS = 2500;
+export const CASTER_MAX_HOURS = 8;
+export const TOURNAMENT_BLOCK_HOURS = 4;
+export const TOURNAMENT_BLOCK_CENTS = 8000;
+
 /** Caster packages a player can book from Active Mode. */
-export type CasterPackage = "match" | "two_hours" | "event";
+export type CasterPackage = "hourly" | "tournament";
 
-const MIN_EVENT_CAST_HOURS = 2;
-const MAX_EVENT_CAST_HOURS = 10;
-
-export const casterPackageHours = (
-  pkg: CasterPackage,
-  event: { endsAt: Date | null; startsAt: Date } | null,
-  now: Date
-) => {
-  if (pkg === "match") {
-    return 1;
+export const casterPrice = (pkg: CasterPackage, hours = 1) => {
+  if (pkg === "tournament") {
+    return {
+      hours: TOURNAMENT_BLOCK_HOURS,
+      priceCents: TOURNAMENT_BLOCK_CENTS,
+    };
   }
-  if (pkg === "two_hours" || !event) {
-    return 2;
-  }
-  const start = Math.max(event.startsAt.getTime(), now.getTime());
-  const end =
-    event.endsAt?.getTime() ??
-    event.startsAt.getTime() + DEFAULT_EVENT_LENGTH_MS;
-  const hours = Math.ceil((end - start) / HOUR_MS);
-  return Math.min(MAX_EVENT_CAST_HOURS, Math.max(MIN_EVENT_CAST_HOURS, hours));
-};
-
-/** Middle hourly rate of the casters who can reach this park. */
-export const medianRateCents = (rates: number[]) => {
-  const paid = rates.filter((rate) => rate > 0).toSorted((a, b) => a - b);
-  if (paid.length === 0) {
-    return null;
-  }
-  const middle = Math.floor(paid.length / 2);
-  return paid.length % 2 === 1
-    ? (paid[middle] ?? null)
-    : Math.round(((paid[middle - 1] ?? 0) + (paid[middle] ?? 0)) / 2);
+  const booked = Math.min(CASTER_MAX_HOURS, Math.max(1, Math.round(hours)));
+  return { hours: booked, priceCents: booked * CASTER_HOURLY_CENTS };
 };
 
 export const METERS_PER_MILE = 1609.344;

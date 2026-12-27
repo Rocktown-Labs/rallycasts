@@ -171,7 +171,7 @@ export interface ActiveModeCasterJob {
 }
 
 export interface ActiveModeCasterQuote {
-  hourlyRateCents: number | null;
+  hourlyRateCents: number;
   nearbyCount: number;
 }
 
@@ -814,83 +814,47 @@ export const matchupLabel = (matchupType: string) => {
 
 /* ---------- Casters ---------- */
 
-export type CasterPackage = "match" | "two_hours" | "event";
+export type CasterPackage = "hourly" | "tournament";
 
-const DEFAULT_EVENT_HOURS = 8;
+/**
+ * Same prices the server charges: a built-in on-demand rate booked by
+ * the hour, and a 4-hour tournament block at a discount.
+ */
+export const CASTER_HOURLY_CENTS = 2500;
+export const CASTER_MAX_HOURS = 8;
+export const TOURNAMENT_BLOCK_HOURS = 4;
+export const TOURNAMENT_BLOCK_CENTS = 8000;
 
-/** Same hours the server books for each package. */
-export const casterPackageHours = (
-  pkg: CasterPackage,
-  event: { endsAt: string | null; startsAt: string } | null,
-  now: number
-) => {
-  if (pkg === "match") {
-    return 1;
-  }
-  if (pkg === "two_hours" || !event) {
-    return 2;
-  }
-  const startsAt = Date.parse(event.startsAt);
-  const start = Math.max(startsAt, now);
-  const end = event.endsAt
-    ? Date.parse(event.endsAt)
-    : startsAt + DEFAULT_EVENT_HOURS * 3_600_000;
-  const hours = Math.ceil((end - start) / 3_600_000);
-  return Math.min(10, Math.max(2, hours));
-};
-
-export interface CasterOption {
-  hours: number;
-  id: CasterPackage;
-  label: string;
-  priceLabel: string;
-}
-
-/** The packages that fit right now, each with an estimated price. */
-export const casterOptions = (
-  quote: ActiveModeCasterQuote,
-  event: ActiveModeEvent | null,
-  now: number
-): CasterOption[] => {
-  const packages: { id: CasterPackage; label: string }[] = [
-    ...(event?.nextMatch
-      ? [{ id: "match" as const, label: "This match" }]
-      : []),
-    { id: "two_hours", label: "2 hours" },
-    ...(event ? [{ id: "event" as const, label: "Rest of the event" }] : []),
-  ];
-  return packages.map((pkg) => {
-    const hours = casterPackageHours(pkg.id, event, now);
+export const casterPrice = (pkg: CasterPackage, hours = 1) => {
+  if (pkg === "tournament") {
     return {
-      ...pkg,
-      hours,
-      priceLabel: quote.hourlyRateCents
-        ? `about ${formatMoney(quote.hourlyRateCents * hours)}`
-        : "price set by the caster",
+      hours: TOURNAMENT_BLOCK_HOURS,
+      priceCents: TOURNAMENT_BLOCK_CENTS,
     };
-  });
+  }
+  const booked = Math.min(CASTER_MAX_HOURS, Math.max(1, Math.round(hours)));
+  return { hours: booked, priceCents: booked * CASTER_HOURLY_CENTS };
 };
+
+/** What the tournament block saves against booking 4 hours one by one. */
+export const TOURNAMENT_BLOCK_SAVINGS_CENTS =
+  TOURNAMENT_BLOCK_HOURS * CASTER_HOURLY_CENTS - TOURNAMENT_BLOCK_CENTS;
 
 export const casterAvailability = (quote: ActiveModeCasterQuote) => {
   if (quote.nearbyCount === 0) {
     return "No casters cover this park yet. Your request stays open for new casters.";
   }
-  const rate = quote.hourlyRateCents
-    ? ` · usually ${formatMoney(quote.hourlyRateCents)}/hr`
-    : "";
   return quote.nearbyCount === 1
-    ? `1 caster nearby${rate}`
-    : `${quote.nearbyCount} casters nearby${rate}`;
+    ? "1 caster nearby"
+    : `${quote.nearbyCount} casters nearby`;
 };
 
 /** A short line for the caster tile; the sub-view shows the full one. */
 export const casterTileSub = (quote: ActiveModeCasterQuote) => {
-  if (quote.nearbyCount === 0) {
-    return "None nearby yet";
-  }
-  return quote.hourlyRateCents
-    ? `${quote.nearbyCount} nearby · ${formatMoney(quote.hourlyRateCents)}/hr`
-    : `${quote.nearbyCount} nearby`;
+  const rate = `${formatMoney(CASTER_HOURLY_CENTS)}/hr`;
+  return quote.nearbyCount === 0
+    ? rate
+    : `${rate} · ${quote.nearbyCount} nearby`;
 };
 
 export const casterStatusLabel = (job: ActiveModeCasterJob) => {

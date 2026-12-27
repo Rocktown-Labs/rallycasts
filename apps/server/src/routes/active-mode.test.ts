@@ -505,12 +505,13 @@ describe("active mode route", () => {
     const quote = await park.at(viewer.cookie);
     expect(quote).toMatchObject({
       caster: null,
-      casterQuote: { hourlyRateCents: 4000, nearbyCount: 1 },
+      casterQuote: { hourlyRateCents: 2500, nearbyCount: 1 },
     });
 
     const request = {
       ...park.here,
-      package: "two_hours",
+      hours: 2,
+      package: "hourly",
       venueId: park.venueId,
     };
     const created = await postJson(
@@ -522,7 +523,8 @@ describe("active mode route", () => {
     const { job } = (await created.json()) as {
       job: { id: string; priceCents: number; requestedHours: number };
     };
-    expect(job).toMatchObject({ priceCents: 8000, requestedHours: 2 });
+    // The built-in rate wins over the caster's own profile rate.
+    expect(job).toMatchObject({ priceCents: 5000, requestedHours: 2 });
     const offers = await db
       .select()
       .from(castingJobOffer)
@@ -536,6 +538,20 @@ describe("active mode route", () => {
     );
     expect(repeat.status).toBe(200);
     await expect(repeat.json()).resolves.toMatchObject({ job: { id: job.id } });
+    const block = await postJson(
+      "/api/v1/active-mode/caster-requests",
+      viewer.cookie,
+      { ...request, package: "tournament" }
+    );
+    // Still the same open job: one request per park at a time.
+    expect(block.status).toBe(200);
+    const walkUp = await signUp("No Event Here");
+    const noEvent = await postJson(
+      "/api/v1/active-mode/caster-requests",
+      walkUp.cookie,
+      { ...request, package: "tournament" }
+    );
+    expect(noEvent.status).toBe(400);
     const seen7 = await park.at(viewer.cookie);
     expect(seen7.caster).toMatchObject({
       id: job.id,

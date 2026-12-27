@@ -8,8 +8,9 @@ import {
   buildScoreSubmission,
   casterAvailability,
   casterTileSub,
+  TOURNAMENT_BLOCK_SAVINGS_CENTS,
   casterNeedsPayment,
-  casterOptions,
+  casterPrice,
   casterStatusLabel,
   confirmSubmission,
   feeLabel,
@@ -50,7 +51,7 @@ const NOW = Date.parse("2026-12-27T13:00:00Z");
 
 const base: ActiveModeData = {
   caster: null,
-  casterQuote: { hourlyRateCents: null, nearbyCount: 0 },
+  casterQuote: { hourlyRateCents: 2500, nearbyCount: 0 },
   event: null,
   league: null,
   place: { busyByHour: Array.from({ length: 24 }, () => 0), leagues: [], upcoming: [] },
@@ -359,22 +360,15 @@ describe("park mode", () => {
     expect(matchupLabel("team")).toBe("Teams");
   });
 
-  it("prices caster packages like the server", () => {
-    const quote = { hourlyRateCents: 4000, nearbyCount: 2 };
-    const event = { ...inState("match_ready"), endsAt: "2026-12-27T17:00:00Z" };
-    const options = casterOptions(quote, event, NOW);
-    expect(options.map((option) => [option.id, option.hours])).toEqual([
-      ["match", 1],
-      ["two_hours", 2],
-      ["event", 4],
-    ]);
-    expect(options[0]?.priceLabel).toBe("about $40");
-    expect(casterOptions({ hourlyRateCents: null, nearbyCount: 0 }, null, NOW)).toEqual([
-      { hours: 2, id: "two_hours", label: "2 hours", priceLabel: "price set by the caster" },
-    ]);
-    expect(casterAvailability(quote)).toBe("2 casters nearby · usually $40/hr");
-    expect(casterTileSub(quote)).toBe("2 nearby · $40/hr");
-    expect(casterTileSub({ ...quote, nearbyCount: 0 })).toBe("None nearby yet");
+  it("prices casters like the server", () => {
+    const quote = { hourlyRateCents: 2500, nearbyCount: 2 };
+    expect(casterPrice("hourly", 3)).toEqual({ hours: 3, priceCents: 7500 });
+    expect(casterPrice("hourly", 99)).toEqual({ hours: 8, priceCents: 20_000 });
+    expect(casterPrice("tournament")).toEqual({ hours: 4, priceCents: 8000 });
+    expect(TOURNAMENT_BLOCK_SAVINGS_CENTS).toBe(2000);
+    expect(casterAvailability(quote)).toBe("2 casters nearby");
+    expect(casterTileSub(quote)).toBe("$25/hr · 2 nearby");
+    expect(casterTileSub({ ...quote, nearbyCount: 0 })).toBe("$25/hr");
     const job = {
       casterName: "Ana",
       id: "j1",

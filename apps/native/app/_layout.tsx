@@ -1,5 +1,7 @@
 import "@/polyfills";
 import "@/global.css";
+// Registers the background park geofence task at startup.
+import "@/lib/background-geofence";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   DarkTheme,

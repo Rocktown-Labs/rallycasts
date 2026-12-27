@@ -39,14 +39,15 @@ import { z } from "zod";
 import {
   boundingBox,
   busyByHour,
-  casterPackageHours,
+  CASTER_HOURLY_CENTS,
+  CASTER_MAX_HOURS,
+  casterPrice,
   distanceMeters,
   eventPhase,
   freshPresence,
   latestVenueByUser,
   MAX_GEOFENCE_RADIUS_METERS,
   matchRecord,
-  medianRateCents,
   METERS_PER_MILE,
   pickActiveEvent,
   pickVenueInside,
@@ -103,8 +104,9 @@ const lookingSchema = z.object({
 const casterRequestSchema = z.object({
   ...pointSchema,
   eventId: z.string().min(1).optional(),
+  hours: z.number().int().min(1).max(CASTER_MAX_HOURS).optional(),
   matchId: z.string().min(1).optional(),
-  package: z.enum(["match", "two_hours", "event"]),
+  package: z.enum(["hourly", "tournament"]),
   venueId: z.string().min(1),
 });
 
@@ -784,7 +786,6 @@ const castersNear = async (
     .select({
       baseLatitude: casterProfile.baseLatitude,
       baseLongitude: casterProfile.baseLongitude,
-      hourlyRateCents: casterProfile.hourlyRateCents,
       serviceRadiusMiles: casterProfile.serviceRadiusMiles,
       userId: casterProfile.userId,
     })
@@ -850,9 +851,7 @@ const loadCaster = async (
   return {
     caster: job ? { ...job, startsAt: job.startsAt.toISOString() } : null,
     casterQuote: {
-      hourlyRateCents: medianRateCents(
-        nearby.map((row) => row.hourlyRateCents)
-      ),
+      hourlyRateCents: CASTER_HOURLY_CENTS,
       nearbyCount: nearby.length,
     },
     nearby,
@@ -1258,8 +1257,8 @@ export const activeModeRouter = new Hono<AppEnv>()
     }
   )
   /**
-   * Request a caster in a few taps: this match, a two-hour block or the
-   * rest of the event. Nearby casters get an offer; the organizer is told.
+   * Request a caster in a few taps: by the hour, or a 4-hour tournament
+   * block at events. Nearby casters get an offer; the organizer is told.
    */
   .post(
     "/caster-requests",
@@ -1327,8 +1326,13 @@ export const activeModeRouter = new Hono<AppEnv>()
         );
       }
 
-      const hours = casterPackageHours(input.package, eventRow ?? null, now);
-      const rate = existing.casterQuote.hourlyRateCents;
+      if (input.package === "tournament" && !eventRow) {
+        return c.json(
+          { message: "The tournament block is for events." },
+          HttpStatusCodes.BAD_REQUEST
+        );
+      }
+      const { hours, priceCents } = casterPrice(input.package, input.hours);
       const startsAt =
         match?.scheduledAt && match.scheduledAt > now ? match.scheduledAt : now;
       const names = match
@@ -1341,7 +1345,7 @@ export const activeModeRouter = new Hono<AppEnv>()
         match
           ? `${sideName(match, "one", names) ?? "TBD"} vs ${sideName(match, "two", names) ?? "TBD"}`
           : null,
-        input.package === "event" ? "Rest of the event" : null,
+        input.package === "tournament" ? "Tournament block" : null,
       ].filter(Boolean);
       const job = {
         endsAt: new Date(startsAt.getTime() + hours * HOUR_MS),
@@ -1349,7 +1353,7 @@ export const activeModeRouter = new Hono<AppEnv>()
         notes: details.length
           ? details.join(" · ")
           : `Pickup games at ${place.name}`,
-        priceCents: rate ? Math.round(rate * hours) : 0,
+        priceCents,
         requestedHours: hours,
         requesterUserId: viewer.id,
         startsAt,
