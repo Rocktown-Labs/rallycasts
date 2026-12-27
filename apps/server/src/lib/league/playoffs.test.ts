@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { buildSeededPlayoffBracket, selectPlayoffField } from "./playoffs";
+import {
+  buildPlayoffEntrants,
+  buildSeededPlayoffBracket,
+  selectPlayoffField,
+} from "./playoffs";
 import type { PlayoffEntrant } from "./playoffs";
 import type { ComputedStanding } from "./standings";
 
@@ -157,6 +161,49 @@ describe("selectPlayoffField", () => {
       standings,
     });
     expect(!shared.ok && shared.code).toBe("SEED_CONFLICT");
+  });
+});
+
+describe("buildPlayoffEntrants", () => {
+  it("keeps the supplied qualifier order and seeds teams through captains", () => {
+    const teams = new Map([
+      ["t2", { captainUserId: "u2", name: "B Team" }],
+      ["t1", { captainUserId: "u1", name: "A Team" }],
+    ]);
+    const result = buildPlayoffEntrants({
+      candidates: [
+        { displayName: "t2", subjectId: "t2", subjectType: "team" },
+        { displayName: "direct", subjectId: "u9", subjectType: "user" },
+        { displayName: "t1", subjectId: "t1", subjectType: "team" },
+      ],
+      resolveTeam: (id) => teams.get(id) ?? null,
+    });
+    expect(result.ok && result.value).toEqual([
+      {
+        label: "B Team",
+        representativeUserId: "u2",
+        seed: 1,
+        subjectId: "t2",
+        subjectType: "team",
+        teamId: "t2",
+      },
+      {
+        label: "direct",
+        representativeUserId: "u9",
+        seed: 2,
+        subjectId: "u9",
+        subjectType: "user",
+        teamId: null,
+      },
+      {
+        label: "A Team",
+        representativeUserId: "u1",
+        seed: 3,
+        subjectId: "t1",
+        subjectType: "team",
+        teamId: "t1",
+      },
+    ]);
   });
 });
 

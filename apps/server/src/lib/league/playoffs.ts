@@ -1,6 +1,6 @@
 import { buildSingleEliminationMatches } from "../bracket";
 import type { GeneratedMatch } from "../bracket";
-import type { ComputedStanding } from "./standings";
+import type { ComputedStanding, SubjectType } from "./standings";
 import { fail, ok } from "./types";
 import type { DomainResult } from "./types";
 
@@ -27,6 +27,64 @@ export interface PlayoffTeamInfo {
 }
 
 export const MIN_PLAYOFF_QUALIFIERS = 2;
+
+export interface PlayoffCandidate {
+  subjectType: SubjectType;
+  subjectId: string;
+  displayName: string;
+}
+
+/**
+ * Maps an already-ordered list of qualifiers to bracket entrants: teams enter
+ * through their captain, the team name becomes the label, and the same player
+ * may not represent two spots.
+ */
+export const buildPlayoffEntrants = (args: {
+  candidates: PlayoffCandidate[];
+  /** Team subjects: name and captain. */
+  resolveTeam?: (teamId: string) => PlayoffTeamInfo | null;
+  displayNameBySubject?: Map<string, string>;
+}): DomainResult<PlayoffEntrant[]> => {
+  const entrants: PlayoffEntrant[] = [];
+  const used = new Set<string>();
+  for (const [index, row] of args.candidates.entries()) {
+    const label =
+      args.displayNameBySubject?.get(row.subjectId) ?? row.displayName;
+    let representativeUserId = row.subjectId;
+    let teamId: string | null = null;
+    let teamLabel = label;
+    if (row.subjectType === "team") {
+      const team = args.resolveTeam?.(row.subjectId) ?? null;
+      if (!team?.captainUserId) {
+        return fail(
+          "SEED_CONFLICT",
+          `${label} needs a captain before it can be seeded.`,
+          { teamId: row.subjectId }
+        );
+      }
+      representativeUserId = team.captainUserId;
+      teamId = row.subjectId;
+      teamLabel = team.name || label;
+    }
+    if (used.has(representativeUserId)) {
+      return fail(
+        "SEED_CONFLICT",
+        "The same player would represent two playoff spots.",
+        { userId: representativeUserId }
+      );
+    }
+    used.add(representativeUserId);
+    entrants.push({
+      label: teamLabel,
+      representativeUserId,
+      seed: index + 1,
+      subjectId: row.subjectId,
+      subjectType: row.subjectType,
+      teamId,
+    });
+  }
+  return ok(entrants);
+};
 
 /**
  * Picks the top `qualifiers` from one division's standings (already sorted
@@ -68,45 +126,15 @@ export const selectPlayoffField = (args: {
       { eligible: rows.length, requested: args.qualifiers }
     );
   }
-  const entrants: PlayoffEntrant[] = [];
-  const used = new Set<string>();
-  for (const [index, row] of rows.slice(0, args.qualifiers).entries()) {
-    const label =
-      args.displayNameBySubject?.get(row.subjectId) ?? row.displayName;
-    let representativeUserId = row.subjectId;
-    let teamId: string | null = null;
-    let teamLabel = label;
-    if (row.subjectType === "team") {
-      const team = args.resolveTeam?.(row.subjectId) ?? null;
-      if (!team?.captainUserId) {
-        return fail(
-          "SEED_CONFLICT",
-          `${label} needs a captain before it can be seeded.`,
-          { teamId: row.subjectId }
-        );
-      }
-      representativeUserId = team.captainUserId;
-      teamId = row.subjectId;
-      teamLabel = team.name || label;
-    }
-    if (used.has(representativeUserId)) {
-      return fail(
-        "SEED_CONFLICT",
-        "The same player would represent two playoff spots.",
-        { userId: representativeUserId }
-      );
-    }
-    used.add(representativeUserId);
-    entrants.push({
-      label: teamLabel,
-      representativeUserId,
-      seed: index + 1,
+  return buildPlayoffEntrants({
+    candidates: rows.slice(0, args.qualifiers).map((row) => ({
+      displayName: row.displayName,
       subjectId: row.subjectId,
       subjectType: row.subjectType,
-      teamId,
-    });
-  }
-  return ok(entrants);
+    })),
+    displayNameBySubject: args.displayNameBySubject,
+    resolveTeam: args.resolveTeam,
+  });
 };
 
 export interface GeneratedPlayoffMatch extends GeneratedMatch {

@@ -7,6 +7,7 @@ import {
 import {
   league as leagueTable,
   leagueLadderStepHistory,
+  leaguePost,
   leagueSession,
   leagueSessionMatchup,
   leagueStanding,
@@ -61,6 +62,7 @@ interface ManagerStandingsResponse {
 }
 
 interface PlayoffSeedResponse {
+  announcementPostId: string | null;
   bracket: { matchesCount: number; rounds: number };
   event: {
     id: string;
@@ -71,6 +73,9 @@ interface PlayoffSeedResponse {
     status: string;
     venueId: string | null;
   };
+  perPool: number;
+  qualifierMode: string;
+  qualifiers: number;
   seeded: {
     label: string;
     representativeUserId: string;
@@ -79,6 +84,41 @@ interface PlayoffSeedResponse {
     subjectType: string;
     teamId: string | null;
   }[];
+}
+
+interface QualifiersPreviewResponse {
+  perPool: number;
+  pools: {
+    poolLabel: string;
+    rows: {
+      avgPointDiff: number;
+      displayName: string;
+      eligible: boolean;
+      losses: number;
+      pointsFor: number;
+      qualifying: boolean;
+      rankInPool: number;
+      subjectId: string;
+      winPct: number;
+      wins: number;
+    }[];
+  }[];
+  qualifierMode: string;
+  qualifiers: {
+    displayName: string;
+    poolLabel: string | null;
+    rankInPool: number | null;
+    representativeUserId: string | null;
+    subjectId: string;
+    teamId: string | null;
+  }[];
+  session: {
+    id: string;
+    poolCount: number;
+    scheduledAt: string;
+    weekNumber: number;
+  } | null;
+  totalQualifiers: number;
 }
 
 interface BracketMatch {
@@ -1071,6 +1111,82 @@ const setupTeamLeague = async (
   return { club, owner, players, record, teams };
 };
 
+const setupPoolLeague = async (overrides: Record<string, unknown> = {}) => {
+  const setup = await setupTeamLeague({
+    sessionFormat: "pool_play",
+    ...overrides,
+  });
+  const { owner, record, teams } = setup;
+  const teamIds = teams.map((team) => team.id) as [
+    string,
+    string,
+    string,
+    string,
+  ];
+  const planJson = JSON.stringify({
+    matchupType: "doubles",
+    pools: [
+      { poolLabel: "Pool A", teamIds: [teamIds[0], teamIds[1]] },
+      { poolLabel: "Pool B", teamIds: [teamIds[2], teamIds[3]] },
+    ],
+    preset: "pool_play",
+    seedOrder: teamIds,
+    seedSource: "standing",
+    version: 1,
+  });
+  const session = await createSession(
+    owner,
+    record.id,
+    new Date(Date.now() + 60_000)
+  );
+  await setSession(session.id, {
+    planJson,
+    sessionFormat: "pool_play",
+    status: "completed",
+  });
+  return { ...setup, planJson, session, teamIds };
+};
+
+const makeDivision = async (
+  owner: TestUser,
+  leagueId: string,
+  name: string
+) => {
+  const body = await json<{ division: DivisionRow }>(
+    await api(`/api/v1/leagues/${leagueId}/divisions`, {
+      body: { name },
+      cookie: owner.cookie,
+      method: "POST",
+    }),
+    201
+  );
+  return body.division;
+};
+
+const assignDivision = async (
+  owner: TestUser,
+  leagueId: string,
+  teamId: string,
+  divisionId: string
+) => {
+  const response = await api(`/api/v1/leagues/${leagueId}/teams/${teamId}`, {
+    body: { divisionId },
+    cookie: owner.cookie,
+    method: "PATCH",
+  });
+  expect(response.status).toBe(200);
+};
+
+const poolOnlyPlanJson = (poolLabel: string, teamIds: string[]) =>
+  JSON.stringify({
+    matchupType: "doubles",
+    pools: [{ poolLabel, teamIds }],
+    preset: "pool_play",
+    seedOrder: teamIds,
+    seedSource: "standing",
+    version: 1,
+  });
+
 describe("League playoffs handoff", () => {
   // oxlint-disable-next-line complexity -- one flow covers seeding, validation, and replacement errors.
   it("seeds a linked draft event, rejects duplicates and publish-without-venue, and replaces a draft", async () => {
@@ -1113,6 +1229,26 @@ describe("League playoffs handoff", () => {
     });
     const eventId = created.event.id;
     const db = testDb();
+    expect(created).toMatchObject({
+      announcementPostId: `lpost_playoff_${eventId}`,
+      perPool: 2,
+      qualifierMode: "overall",
+      qualifiers: 4,
+    });
+    const postsForLeague = () =>
+      db.select().from(leaguePost).where(eq(leaguePost.leagueId, record.id));
+    const posts = await postsForLeague();
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatchObject({
+      authorUserId: owner.id,
+      bodyCopy:
+        "Team League playoffs are set: 4 entrants seeded. View the league page for the bracket.",
+      id: `lpost_playoff_${eventId}`,
+      leagueId: record.id,
+      matchupId: null,
+      postType: "announcement",
+      videoPlaybackUrl: null,
+    });
     const [storedEvent] = await db
       .select()
       .from(eventTable)
@@ -1194,12 +1330,17 @@ describe("League playoffs handoff", () => {
       code: "PLAYOFF_ALREADY_SEEDED",
       details: { eventId },
     });
+    expect(await postsForLeague()).toHaveLength(1);
 
     const replaced = await json<PlayoffSeedResponse>(
       await seed({ name: "Team Finals v2", replaceExisting: true }),
       201
     );
     expect(replaced.event.id).not.toBe(eventId);
+    expect(replaced.announcementPostId).toBe(
+      `lpost_playoff_${replaced.event.id}`
+    );
+    expect(await postsForLeague()).toHaveLength(2);
     expect((await leagueField(record.id, "playoffEventId")) ?? "").toBe(
       replaced.event.id
     );
@@ -1459,5 +1600,841 @@ describe("League playoffs handoff", () => {
     expect(await db.select().from(eventTable)).toHaveLength(0);
     expect(await db.select().from(eventMatch)).toHaveLength(0);
     expect(await db.select().from(eventRegistration)).toHaveLength(0);
+    expect(await db.select().from(leaguePost)).toHaveLength(0);
+  });
+
+  // oxlint-disable-next-line complexity -- one flow covers preview, errors, seeding, and read-only checks.
+  it("previews pool qualifiers read-only and seeds pool winners before runners-up", async () => {
+    const { owner, players, record, session, teamIds, teams } =
+      await setupPoolLeague();
+    const [t1, t2, t3, t4] = teamIds;
+    const [ana, ben, cy, di, ed, fay, gus, hal] = players;
+    const base = `/api/v1/leagues/${record.id}`;
+    const startAt = new Date(Date.now() + 7 * 86_400_000).toISOString();
+    await insertMatchup({
+      leagueId: record.id,
+      scores: [11, 5],
+      sessionId: session.id,
+      sideA: [ana.id, ben.id],
+      sideATeamId: t1,
+      sideB: [cy.id, di.id],
+      sideBTeamId: t2,
+      status: "completed",
+    });
+    await insertMatchup({
+      leagueId: record.id,
+      scores: [11, 5],
+      sessionId: session.id,
+      sideA: [ed.id, fay.id],
+      sideATeamId: t3,
+      sideB: [gus.id, hal.id],
+      sideBTeamId: t4,
+      status: "completed",
+    });
+    // An earlier non-pool session must not leak into the pool session's standings.
+    const earlySession = await createSession(
+      owner,
+      record.id,
+      new Date(Date.now() - 86_400_000)
+    );
+    await setSession(earlySession.id, { status: "completed" });
+    await insertMatchup({
+      leagueId: record.id,
+      scores: [11, 0],
+      sessionId: earlySession.id,
+      sideA: [gus.id, hal.id],
+      sideATeamId: t4,
+      sideB: [ana.id, ben.id],
+      sideBTeamId: t1,
+      status: "completed",
+    });
+
+    const previewUrl = `${base}/playoffs/qualifiers-preview?qualifierMode=pool_top_n&perPool=2`;
+    const participantPreview = await api(previewUrl, {
+      cookie: ana.cookie,
+    });
+    expect(participantPreview.status).toBe(403);
+    const preview = await json<QualifiersPreviewResponse>(
+      await api(previewUrl, { cookie: owner.cookie }),
+      200
+    );
+    expect(preview).toMatchObject({
+      perPool: 2,
+      qualifierMode: "pool_top_n",
+      totalQualifiers: 4,
+    });
+    expect(preview.session).toMatchObject({
+      id: session.id,
+      poolCount: 2,
+      scheduledAt: session.scheduledAt,
+      weekNumber: session.weekNumber,
+    });
+    expect(preview.pools.map((pool) => pool.poolLabel)).toEqual([
+      "Pool A",
+      "Pool B",
+    ]);
+    expect(preview.pools[0]?.rows.map((row) => row.subjectId)).toEqual([
+      t1,
+      t2,
+    ]);
+    expect(preview.pools[0]?.rows[0]).toMatchObject({
+      avgPointDiff: 6,
+      displayName: teams[0]?.name,
+      eligible: true,
+      losses: 0,
+      pointsFor: 11,
+      qualifying: true,
+      rankInPool: 1,
+      subjectId: t1,
+      winPct: 1,
+      wins: 1,
+    });
+    expect(preview.pools[0]?.rows[1]).toMatchObject({
+      avgPointDiff: -6,
+      eligible: true,
+      losses: 1,
+      pointsFor: 5,
+      qualifying: true,
+      rankInPool: 2,
+      subjectId: t2,
+      winPct: 0,
+      wins: 0,
+    });
+    expect(preview.pools[0]?.rows[0]).not.toHaveProperty("poolLabel");
+    expect(
+      preview.qualifiers.map((row) => [
+        row.subjectId,
+        row.poolLabel,
+        row.rankInPool,
+      ])
+    ).toEqual([
+      [t1, "Pool A", 1],
+      [t3, "Pool B", 1],
+      [t2, "Pool A", 2],
+      [t4, "Pool B", 2],
+    ]);
+    for (const qualifier of preview.qualifiers) {
+      const team = teams.find((row) => row.id === qualifier.subjectId);
+      expect(qualifier.displayName).toBe(team?.name);
+      expect(qualifier.representativeUserId).toBe(team?.captainUserId);
+      expect(qualifier.teamId).toBe(qualifier.subjectId);
+    }
+    // Preview is read-only across both modes.
+    const db = testDb();
+    expect(await db.select().from(leagueStanding)).toHaveLength(0);
+    expect(await leagueField(record.id, "playoffEventId")).toBeNull();
+
+    const badPerPool = await json<ErrorBody>(
+      await api(
+        `${base}/playoffs/qualifiers-preview?qualifierMode=pool_top_n&perPool=9`,
+        { cookie: owner.cookie }
+      ),
+      422
+    );
+    expect(badPerPool.code).toBe("PER_POOL_INVALID");
+    const malformedPerPool = await api(
+      `${base}/playoffs/qualifiers-preview?qualifierMode=pool_top_n&perPool=abc`,
+      { cookie: owner.cookie }
+    );
+    expect(malformedPerPool.status).toBe(400);
+    const malformedMode = await api(
+      `${base}/playoffs/qualifiers-preview?qualifierMode=other`,
+      { cookie: owner.cookie }
+    );
+    expect(malformedMode.status).toBe(400);
+    const badSeedPerPool = await json<ErrorBody>(
+      await api(`${base}/playoffs`, {
+        body: { perPool: 9, qualifierMode: "pool_top_n", startAt },
+        cookie: owner.cookie,
+        method: "POST",
+      }),
+      422
+    );
+    expect(badSeedPerPool.code).toBe("PER_POOL_INVALID");
+
+    const seeded = await json<PlayoffSeedResponse>(
+      await api(`${base}/playoffs`, {
+        body: {
+          perPool: 2,
+          qualifierMode: "pool_top_n",
+          qualifiers: 2,
+          startAt,
+        },
+        cookie: owner.cookie,
+        method: "POST",
+      }),
+      201
+    );
+    expect(seeded).toMatchObject({
+      announcementPostId: `lpost_playoff_${seeded.event.id}`,
+      bracket: { matchesCount: 3, rounds: 2 },
+      perPool: 2,
+      qualifierMode: "pool_top_n",
+      qualifiers: 4,
+    });
+    expect(seeded.seeded.map((row) => [row.subjectId, row.seed])).toEqual([
+      [t1, 1],
+      [t3, 2],
+      [t2, 3],
+      [t4, 4],
+    ]);
+    expect(seeded.seeded.every((row) => row.teamId === row.subjectId)).toBe(
+      true
+    );
+    const posts = await db
+      .select()
+      .from(leaguePost)
+      .where(eq(leaguePost.leagueId, record.id));
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatchObject({
+      bodyCopy:
+        "Team League playoffs are set: 4 entrants seeded. View the league page for the bracket.",
+      id: `lpost_playoff_${seeded.event.id}`,
+      postType: "announcement",
+    });
+  });
+
+  it("excludes ineligible pool teams without backfilling and maps pool errors", async () => {
+    const { owner, players, record, session, teamIds } = await setupPoolLeague({
+      participationGraceSessions: 0,
+      participationMinPct: 50,
+    });
+    const [t1, t2, t3, t4] = teamIds;
+    const [ana, ben, cy, di, ed, fay, gus, hal] = players;
+    const base = `/api/v1/leagues/${record.id}`;
+    await insertMatchup({
+      leagueId: record.id,
+      scores: [11, 5],
+      sessionId: session.id,
+      sideA: [ana.id, ben.id],
+      sideATeamId: t1,
+      sideB: [cy.id, di.id],
+      sideBTeamId: t2,
+      status: "completed",
+    });
+    // An unplayed row in the completed session must not count as attendance.
+    await insertMatchup({
+      leagueId: record.id,
+      sessionId: session.id,
+      sideA: [ed.id, fay.id],
+      sideATeamId: t3,
+      sideB: [gus.id, hal.id],
+      sideBTeamId: t4,
+      status: "scheduled",
+    });
+
+    const preview = await json<QualifiersPreviewResponse>(
+      await api(
+        `${base}/playoffs/qualifiers-preview?qualifierMode=pool_top_n&perPool=2`,
+        { cookie: owner.cookie }
+      ),
+      200
+    );
+    expect(preview.totalQualifiers).toBe(2);
+    expect(
+      preview.pools[0]?.rows.map((row) => [row.subjectId, row.eligible])
+    ).toEqual([
+      [t1, true],
+      [t2, true],
+    ]);
+    expect(preview.pools[1]?.rows).toEqual([]);
+    expect(preview.qualifiers.map((row) => row.subjectId)).toEqual([t1, t2]);
+
+    const included = await json<QualifiersPreviewResponse>(
+      await api(
+        `${base}/playoffs/qualifiers-preview?qualifierMode=pool_top_n&perPool=2&includeIneligible=true`,
+        { cookie: owner.cookie }
+      ),
+      200
+    );
+    expect(included.totalQualifiers).toBe(4);
+    expect(
+      included.pools[1]?.rows.map((row) => [row.eligible, row.qualifying])
+    ).toEqual([
+      [false, true],
+      [false, true],
+    ]);
+
+    const notEnough = await json<ErrorBody>(
+      await api(
+        `${base}/playoffs/qualifiers-preview?qualifierMode=pool_top_n&perPool=1`,
+        { cookie: owner.cookie }
+      ),
+      400
+    );
+    expect(notEnough.code).toBe("NOT_ENOUGH_ELIGIBLE");
+    const seedNotEnough = await json<ErrorBody>(
+      await api(`${base}/playoffs`, {
+        body: {
+          perPool: 1,
+          qualifierMode: "pool_top_n",
+          startAt: new Date(Date.now() + 86_400_000).toISOString(),
+        },
+        cookie: owner.cookie,
+        method: "POST",
+      }),
+      400
+    );
+    expect(seedNotEnough.code).toBe("NOT_ENOUGH_ELIGIBLE");
+
+    const startAt = new Date(Date.now() + 7 * 86_400_000).toISOString();
+    const seeded = await json<PlayoffSeedResponse>(
+      await api(`${base}/playoffs`, {
+        body: { perPool: 2, qualifierMode: "pool_top_n", startAt },
+        cookie: owner.cookie,
+        method: "POST",
+      }),
+      201
+    );
+    expect(seeded).toMatchObject({
+      bracket: { matchesCount: 1, rounds: 1 },
+      perPool: 2,
+      qualifierMode: "pool_top_n",
+      qualifiers: 2,
+    });
+    expect(seeded.seeded.map((row) => row.subjectId)).toEqual([t1, t2]);
+  });
+
+  // oxlint-disable-next-line complexity -- covers both read-only preview and seeding for individual pools.
+  it("previews and seeds individual pool qualifiers for singles leagues", async () => {
+    const { club, owner } = await setupClub();
+    const record = await createLeague(owner, club.id, {
+      matchupType: "singles",
+      name: "Solo Pool League",
+      sessionFormat: "pool_play",
+    });
+    const players = await signUpAll(["Ana", "Ben", "Cy", "Di"] as const);
+    await addMembersInOrder(owner, record.id, players);
+    const [p1, p2, p3, p4] = players;
+    const planJson = JSON.stringify({
+      matchupType: "singles",
+      pools: [
+        { poolLabel: "Pool A", teamIds: [p1.id, p2.id] },
+        { poolLabel: "Pool B", teamIds: [p3.id, p4.id] },
+      ],
+      preset: "pool_play",
+      seedOrder: [p1.id, p2.id, p3.id, p4.id],
+      seedSource: "standing",
+      version: 1,
+    });
+    const session = await createSession(
+      owner,
+      record.id,
+      new Date(Date.now() + 60_000)
+    );
+    await setSession(session.id, {
+      planJson,
+      sessionFormat: "pool_play",
+      status: "completed",
+    });
+    await insertMatchup({
+      leagueId: record.id,
+      matchupType: "singles",
+      scores: [11, 5],
+      sessionId: session.id,
+      sideA: [p1.id],
+      sideB: [p2.id],
+      status: "completed",
+    });
+    await insertMatchup({
+      leagueId: record.id,
+      matchupType: "singles",
+      scores: [11, 7],
+      sessionId: session.id,
+      sideA: [p3.id],
+      sideB: [p4.id],
+      status: "completed",
+    });
+    const base = `/api/v1/leagues/${record.id}`;
+    const preview = await json<QualifiersPreviewResponse>(
+      await api(
+        `${base}/playoffs/qualifiers-preview?qualifierMode=pool_top_n&perPool=1`,
+        { cookie: owner.cookie }
+      ),
+      200
+    );
+    expect(preview.totalQualifiers).toBe(2);
+    expect(preview.session?.poolCount).toBe(2);
+    expect(
+      preview.pools.map((pool) =>
+        pool.rows.map((row) => [row.displayName, row.subjectId])
+      )
+    ).toEqual([
+      [
+        ["Ana", p1.id],
+        ["Ben", p2.id],
+      ],
+      [
+        ["Cy", p3.id],
+        ["Di", p4.id],
+      ],
+    ]);
+    expect(preview.qualifiers.map((row) => row.subjectId)).toEqual([
+      p1.id,
+      p3.id,
+    ]);
+    expect(preview.qualifiers[0]).toMatchObject({
+      displayName: "Ana",
+      poolLabel: "Pool A",
+      rankInPool: 1,
+      representativeUserId: p1.id,
+      teamId: null,
+    });
+    await updateLeague(record.id, { status: "active" });
+
+    const seeded = await json<PlayoffSeedResponse>(
+      await api(`${base}/playoffs`, {
+        body: {
+          perPool: 1,
+          qualifierMode: "pool_top_n",
+          startAt: new Date(Date.now() + 7 * 86_400_000).toISOString(),
+        },
+        cookie: owner.cookie,
+        method: "POST",
+      }),
+      201
+    );
+    expect(seeded.qualifiers).toBe(2);
+    expect(seeded.seeded).toMatchObject([
+      {
+        label: "Ana",
+        representativeUserId: p1.id,
+        seed: 1,
+        subjectId: p1.id,
+        subjectType: "user",
+        teamId: null,
+      },
+      {
+        label: "Cy",
+        representativeUserId: p3.id,
+        seed: 2,
+        subjectId: p3.id,
+        subjectType: "user",
+        teamId: null,
+      },
+    ]);
+  });
+
+  it("skips the playoff auto-post on conflict and tolerates an insert failure", async () => {
+    const startAt = new Date(Date.now() + 7 * 86_400_000).toISOString();
+    const first = await setupTeamLeague();
+    const firstBase = `/api/v1/leagues/${first.record.id}`;
+    let preinserted = false;
+    let interceptedId: string | null = null;
+    const conflictEnv = envWithDbHook(env, async ({ params, sql }) => {
+      if (preinserted || !/insert\s+into\s+[`"]?league_post[`"]?/iu.test(sql)) {
+        return;
+      }
+      const id = params.find(
+        (value): value is string =>
+          typeof value === "string" && value.startsWith("lpost_playoff_")
+      );
+      if (!id) {
+        return;
+      }
+      preinserted = true;
+      interceptedId = id;
+      await testDb().insert(leaguePost).values({
+        authorUserId: null,
+        bodyCopy: "Existing playoff announcement",
+        createdAt: new Date(),
+        id,
+        leagueId: first.record.id,
+        matchupId: null,
+        postType: "announcement",
+        videoPlaybackUrl: null,
+      });
+    });
+    const skipped = await json<PlayoffSeedResponse>(
+      await api(
+        `${firstBase}/playoffs`,
+        {
+          body: { qualifiers: 4, startAt },
+          cookie: first.owner.cookie,
+          method: "POST",
+        },
+        conflictEnv
+      ),
+      201
+    );
+    expect(preinserted).toBe(true);
+    expect(skipped.announcementPostId).toBeNull();
+    const firstPosts = await testDb()
+      .select()
+      .from(leaguePost)
+      .where(eq(leaguePost.leagueId, first.record.id));
+    expect(firstPosts).toHaveLength(1);
+    expect(firstPosts[0]).toMatchObject({
+      bodyCopy: "Existing playoff announcement",
+      id: interceptedId,
+    });
+
+    const second = await setupTeamLeague();
+    const secondBase = `/api/v1/leagues/${second.record.id}`;
+    let failed = false;
+    const failureEnv = envWithDbHook(env, ({ sql }) => {
+      if (!failed && /insert\s+into\s+[`"]?league_post[`"]?/iu.test(sql)) {
+        failed = true;
+        throw new Error("simulated auto-post failure");
+      }
+    });
+    const succeeded = await json<PlayoffSeedResponse>(
+      await api(
+        `${secondBase}/playoffs`,
+        {
+          body: { qualifiers: 4, startAt },
+          cookie: second.owner.cookie,
+          method: "POST",
+        },
+        failureEnv
+      ),
+      201
+    );
+    expect(failed).toBe(true);
+    expect(succeeded.announcementPostId).toBeNull();
+    expect(succeeded.seeded).toHaveLength(4);
+    expect(
+      await testDb()
+        .select()
+        .from(leaguePost)
+        .where(eq(leaguePost.leagueId, second.record.id))
+    ).toHaveLength(0);
+  });
+
+  // oxlint-disable-next-line complexity -- covers missing-division guards for preview and seeding across division layouts.
+  it("requires a division for pool qualifiers across divisions and keeps single-division behavior", async () => {
+    const startAt = new Date(Date.now() + 7 * 86_400_000).toISOString();
+    const multi = await setupPoolLeague();
+    const multiBase = `/api/v1/leagues/${multi.record.id}`;
+    const divA = await makeDivision(multi.owner, multi.record.id, "A");
+    const divB = await makeDivision(multi.owner, multi.record.id, "B");
+    await assignDivision(
+      multi.owner,
+      multi.record.id,
+      multi.teamIds[0],
+      divA.id
+    );
+    await assignDivision(
+      multi.owner,
+      multi.record.id,
+      multi.teamIds[1],
+      divA.id
+    );
+    await assignDivision(
+      multi.owner,
+      multi.record.id,
+      multi.teamIds[2],
+      divB.id
+    );
+    await assignDivision(
+      multi.owner,
+      multi.record.id,
+      multi.teamIds[3],
+      divB.id
+    );
+
+    const multiPreview = await json<ErrorBody>(
+      await api(
+        `${multiBase}/playoffs/qualifiers-preview?qualifierMode=pool_top_n`,
+        { cookie: multi.owner.cookie }
+      ),
+      422
+    );
+    expect(multiPreview.code).toBe("DIVISION_REQUIRED");
+    const multiSeed = await json<ErrorBody>(
+      await api(`${multiBase}/playoffs`, {
+        body: { qualifierMode: "pool_top_n", startAt },
+        cookie: multi.owner.cookie,
+        method: "POST",
+      }),
+      422
+    );
+    expect(multiSeed.code).toBe("DIVISION_REQUIRED");
+    expect(await leagueField(multi.record.id, "playoffEventId")).toBeNull();
+    expect(
+      await testDb()
+        .select()
+        .from(leaguePost)
+        .where(eq(leaguePost.leagueId, multi.record.id))
+    ).toHaveLength(0);
+
+    const chosenPreview = await json<QualifiersPreviewResponse>(
+      await api(
+        `${multiBase}/playoffs/qualifiers-preview?qualifierMode=pool_top_n&divisionId=${divB.id}&perPool=2`,
+        { cookie: multi.owner.cookie }
+      ),
+      200
+    );
+    expect(chosenPreview.session?.poolCount).toBe(1);
+    expect(chosenPreview.pools.map((pool) => pool.poolLabel)).toEqual([
+      "Pool B",
+    ]);
+    expect(chosenPreview.qualifiers.map((row) => row.subjectId)).toEqual([
+      multi.teamIds[2],
+      multi.teamIds[3],
+    ]);
+
+    const chosenSeed = await json<PlayoffSeedResponse>(
+      await api(`${multiBase}/playoffs`, {
+        body: {
+          divisionId: divA.id,
+          perPool: 2,
+          qualifierMode: "pool_top_n",
+          startAt,
+        },
+        cookie: multi.owner.cookie,
+        method: "POST",
+      }),
+      201
+    );
+    expect(chosenSeed.qualifiers).toBe(2);
+    expect(chosenSeed.seeded.map((row) => row.subjectId)).toEqual([
+      multi.teamIds[0],
+      multi.teamIds[1],
+    ]);
+
+    const single = await setupPoolLeague();
+    const singleBase = `/api/v1/leagues/${single.record.id}`;
+    const openDivision = await makeDivision(
+      single.owner,
+      single.record.id,
+      "Open"
+    );
+    await Promise.all(
+      single.teamIds.map((teamId) =>
+        assignDivision(single.owner, single.record.id, teamId, openDivision.id)
+      )
+    );
+    const singlePreview = await json<QualifiersPreviewResponse>(
+      await api(
+        `${singleBase}/playoffs/qualifiers-preview?qualifierMode=pool_top_n`,
+        { cookie: single.owner.cookie }
+      ),
+      200
+    );
+    expect(singlePreview.session?.poolCount).toBe(2);
+    expect(singlePreview.qualifiers.map((row) => row.subjectId)).toEqual([
+      single.teamIds[0],
+      single.teamIds[2],
+      single.teamIds[1],
+      single.teamIds[3],
+    ]);
+    const singleSeed = await json<PlayoffSeedResponse>(
+      await api(`${singleBase}/playoffs`, {
+        body: { perPool: 2, qualifierMode: "pool_top_n", startAt },
+        cookie: single.owner.cookie,
+        method: "POST",
+      }),
+      201
+    );
+    expect(singleSeed.qualifiers).toBe(4);
+    expect(singleSeed.seeded.map((row) => row.subjectId)).toEqual([
+      single.teamIds[0],
+      single.teamIds[2],
+      single.teamIds[1],
+      single.teamIds[3],
+    ]);
+
+    const scoped = await setupPoolLeague();
+    const scopedBase = `/api/v1/leagues/${scoped.record.id}`;
+    const scopeA = await makeDivision(scoped.owner, scoped.record.id, "A");
+    const scopeB = await makeDivision(scoped.owner, scoped.record.id, "B");
+    await assignDivision(
+      scoped.owner,
+      scoped.record.id,
+      scoped.teamIds[0],
+      scopeA.id
+    );
+    await assignDivision(
+      scoped.owner,
+      scoped.record.id,
+      scoped.teamIds[1],
+      scopeA.id
+    );
+    await assignDivision(
+      scoped.owner,
+      scoped.record.id,
+      scoped.teamIds[2],
+      scopeB.id
+    );
+    await assignDivision(
+      scoped.owner,
+      scoped.record.id,
+      scoped.teamIds[3],
+      scopeB.id
+    );
+    await setSession(scoped.session.id, {
+      divisionId: scopeA.id,
+      planJson: poolOnlyPlanJson("Pool A", [
+        scoped.teamIds[0],
+        scoped.teamIds[1],
+      ]),
+    });
+    const scopedB = await createSession(
+      scoped.owner,
+      scoped.record.id,
+      new Date(Date.now() + 120_000)
+    );
+    await setSession(scopedB.id, {
+      divisionId: scopeB.id,
+      planJson: poolOnlyPlanJson("Pool B", [
+        scoped.teamIds[2],
+        scoped.teamIds[3],
+      ]),
+      sessionFormat: "pool_play",
+      status: "completed",
+    });
+    const scopedPreview = await json<ErrorBody>(
+      await api(
+        `${scopedBase}/playoffs/qualifiers-preview?qualifierMode=pool_top_n`,
+        { cookie: scoped.owner.cookie }
+      ),
+      422
+    );
+    expect(scopedPreview.code).toBe("DIVISION_REQUIRED");
+    const scopedPreviewB = await json<QualifiersPreviewResponse>(
+      await api(
+        `${scopedBase}/playoffs/qualifiers-preview?qualifierMode=pool_top_n&divisionId=${scopeB.id}`,
+        { cookie: scoped.owner.cookie }
+      ),
+      200
+    );
+    expect(scopedPreviewB.pools.map((pool) => pool.poolLabel)).toEqual([
+      "Pool B",
+    ]);
+    expect(scopedPreviewB.qualifiers.map((row) => row.subjectId)).toEqual([
+      scoped.teamIds[2],
+      scoped.teamIds[3],
+    ]);
+  });
+
+  // oxlint-disable-next-line complexity -- covers overall preview, division scoping, and mode errors.
+  it("previews overall qualifiers, scopes a pool session by division, and rejects unsupported modes", async () => {
+    const fixed = await setupTeamLeague();
+    const fixedBase = `/api/v1/leagues/${fixed.record.id}`;
+    const completed = await createSession(fixed.owner, fixed.record.id);
+    await setSession(completed.id, { status: "completed" });
+    const overall = await json<QualifiersPreviewResponse>(
+      await api(`${fixedBase}/playoffs/qualifiers-preview`, {
+        cookie: fixed.owner.cookie,
+      }),
+      200
+    );
+    expect(overall).toMatchObject({
+      perPool: 2,
+      pools: [],
+      qualifierMode: "overall",
+      session: null,
+      totalQualifiers: 4,
+    });
+    expect(overall.qualifiers).toHaveLength(4);
+    for (const qualifier of overall.qualifiers) {
+      expect(qualifier).toMatchObject({
+        poolLabel: null,
+        rankInPool: null,
+        teamId: qualifier.subjectId,
+      });
+      expect(qualifier.representativeUserId).toBeTruthy();
+    }
+    expect(await testDb().select().from(leagueStanding)).toHaveLength(0);
+
+    const unsupported = await json<ErrorBody>(
+      await api(
+        `${fixedBase}/playoffs/qualifiers-preview?qualifierMode=pool_top_n`,
+        { cookie: fixed.owner.cookie }
+      ),
+      422
+    );
+    expect(unsupported.code).toBe("QUALIFIER_MODE_NOT_SUPPORTED");
+    const seedUnsupported = await json<ErrorBody>(
+      await api(`${fixedBase}/playoffs`, {
+        body: {
+          qualifierMode: "pool_top_n",
+          startAt: new Date(Date.now() + 86_400_000).toISOString(),
+        },
+        cookie: fixed.owner.cookie,
+        method: "POST",
+      }),
+      422
+    );
+    expect(seedUnsupported.code).toBe("QUALIFIER_MODE_NOT_SUPPORTED");
+
+    const noSessionLeague = await setupTeamLeague({
+      sessionFormat: "pool_play",
+    });
+    const noSession = await json<ErrorBody>(
+      await api(
+        `/api/v1/leagues/${noSessionLeague.record.id}/playoffs/qualifiers-preview?qualifierMode=pool_top_n`,
+        { cookie: noSessionLeague.owner.cookie }
+      ),
+      422
+    );
+    expect(noSession.code).toBe("NO_COMPLETED_POOL_SESSION");
+
+    const { club, owner } = await setupClub();
+    const ladder = await createLeague(owner, club.id, {
+      containerType: "ladder",
+      sessionFormat: "up_down_ladder",
+    });
+    const ladderUnsupported = await json<ErrorBody>(
+      await api(
+        `/api/v1/leagues/${ladder.id}/playoffs/qualifiers-preview?qualifierMode=pool_top_n`,
+        { cookie: owner.cookie }
+      ),
+      422
+    );
+    expect(ladderUnsupported.code).toBe("QUALIFIER_MODE_NOT_SUPPORTED");
+
+    const pool = await setupPoolLeague();
+    const poolBase = `/api/v1/leagues/${pool.record.id}`;
+    const divA = await json<{ division: DivisionRow }>(
+      await api(`${poolBase}/divisions`, {
+        body: { name: "A" },
+        cookie: pool.owner.cookie,
+        method: "POST",
+      }),
+      201
+    );
+    const divB = await json<{ division: DivisionRow }>(
+      await api(`${poolBase}/divisions`, {
+        body: { name: "B" },
+        cookie: pool.owner.cookie,
+        method: "POST",
+      }),
+      201
+    );
+    const assign = async (teamId: string, divisionId: string) => {
+      const response = await api(`${poolBase}/teams/${teamId}`, {
+        body: { divisionId },
+        cookie: pool.owner.cookie,
+        method: "PATCH",
+      });
+      expect(response.status).toBe(200);
+    };
+    await assign(pool.teamIds[0], divA.division.id);
+    await assign(pool.teamIds[1], divA.division.id);
+    await assign(pool.teamIds[2], divB.division.id);
+    await assign(pool.teamIds[3], divB.division.id);
+    const previewA = await json<QualifiersPreviewResponse>(
+      await api(
+        `${poolBase}/playoffs/qualifiers-preview?qualifierMode=pool_top_n&divisionId=${divA.division.id}&perPool=2`,
+        { cookie: pool.owner.cookie }
+      ),
+      200
+    );
+    expect(previewA.session?.poolCount).toBe(1);
+    expect(previewA.pools.map((row) => row.poolLabel)).toEqual(["Pool A"]);
+    expect(previewA.qualifiers.map((row) => row.subjectId)).toEqual([
+      pool.teamIds[0],
+      pool.teamIds[1],
+    ]);
+    const unknownDivision = await json<ErrorBody>(
+      await api(
+        `${poolBase}/playoffs/qualifiers-preview?qualifierMode=pool_top_n&divisionId=missing`,
+        { cookie: pool.owner.cookie }
+      ),
+      404
+    );
+    expect(unknownDivision.code).toBe("DIVISION_NOT_FOUND");
   });
 });
