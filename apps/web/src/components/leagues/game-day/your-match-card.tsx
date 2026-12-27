@@ -64,8 +64,6 @@ export const YourMatchCard = ({
     );
   }
   const side = viewerSide(matchup, userId);
-  const mySide = side === "b" ? matchup.sideB : matchup.sideA;
-  const theirSide = side === "b" ? matchup.sideA : matchup.sideB;
   const rules =
     knownRules ??
     (league.data
@@ -87,9 +85,22 @@ export const YourMatchCard = ({
         </h2>
       </div>
       <p className="text-sm">
-        <span className="font-semibold">{sideLabel(mySide)}</span>
+        {/* Keep server A/B order so the heading matches the score columns. */}
+        <span
+          className={
+            side === "a" ? "text-primary font-semibold" : "font-semibold"
+          }
+        >
+          {sideLabel(matchup.sideA)}
+        </span>
         <span className="text-muted-foreground"> vs </span>
-        <span className="font-semibold">{sideLabel(theirSide)}</span>
+        <span
+          className={
+            side === "b" ? "text-primary font-semibold" : "font-semibold"
+          }
+        >
+          {sideLabel(matchup.sideB)}
+        </span>
       </p>
       {matchup.games.length > 0 ? (
         <p className="text-muted-foreground text-xs tabular-nums">

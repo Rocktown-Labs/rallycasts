@@ -255,6 +255,40 @@ describe("Your match on the check-in page", () => {
     expect(hooks.publicLeague).toHaveBeenLastCalledWith("");
   });
 
+  it("orders the heading like the score columns when you are side B", () => {
+    hooks.myMatchups.mockReturnValue(
+      loaded({
+        matchups: [
+          myMatch({
+            sessionId: "s-now",
+            sideA: {
+              label: null,
+              players: [player("u-2", "Pat")],
+              teamId: null,
+            },
+            sideB: {
+              label: null,
+              players: [player("u-me", "Me")],
+              teamId: null,
+            },
+          }),
+        ],
+      })
+    );
+    render(
+      <YourMatchCard
+        leagueId="lg-1"
+        rules={{ bestOf: 1, pointTarget: 11, winBy: 2 }}
+        sessionId="s-now"
+      />
+    );
+    const heading = screen.getByText("vs", { exact: false }).parentElement;
+    expect(heading?.textContent).toBe("Pat vs Me");
+    const inputs = screen.getAllByRole("textbox");
+    expect(inputs[0]?.getAttribute("aria-label")).toBe("Game 1 Pat");
+    expect(inputs[1]?.getAttribute("aria-label")).toBe("Game 1 Me");
+  });
+
   it("falls back to the public league rules on older servers", () => {
     hooks.myMatchups.mockReturnValue(loaded({ matchups: [myMatch({})] }));
     render(<YourMatchCard leagueId="lg-1" sessionId="s-now" />);
@@ -364,7 +398,7 @@ const poolPreview = {
   perPool: 2,
   pools: [
     {
-      poolLabel: "A",
+      poolLabel: "Pool A",
       rows: [
         {
           avgPointDiff: 3,
