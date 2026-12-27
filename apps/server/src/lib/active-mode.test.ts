@@ -80,9 +80,22 @@ describe("active mode helpers", () => {
       { enteredAt: "2026-12-27T14:00:00Z", userId: "a" },
       { enteredAt: "2026-12-27T09:00:00Z", userId: "b" },
       { enteredAt: "nope", userId: "c" },
+      // Seen by the app 10 minutes ago: still here, though they came early.
+      {
+        enteredAt: "2026-12-27T08:00:00Z",
+        lastSeenAt: "2026-12-27T14:50:00Z",
+        userId: "d",
+      },
+      // The app went quiet an hour ago: they left.
+      {
+        enteredAt: "2026-12-27T13:30:00Z",
+        lastSeenAt: "2026-12-27T14:00:00Z",
+        userId: "e",
+      },
     ];
     expect(freshPresence(entries, now).map((entry) => entry.userId)).toEqual([
       "a",
+      "d",
     ]);
   });
 

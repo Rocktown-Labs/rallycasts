@@ -7,7 +7,6 @@ import {
   buildScoreSubmission,
   confirmSubmission,
   recordLine,
-  scheduleRowLabel,
   tournamentCard,
 } from "@/lib/active-mode";
 import type { ActiveModeEvent, ActiveModeNextMatch } from "@/lib/active-mode";
@@ -15,11 +14,12 @@ import type { useActiveMode } from "@/lib/hooks/use-active-mode";
 
 type ActiveMode = ReturnType<typeof useActiveMode>;
 
+/** Rounded buttons, the same as the rest of the app. Never square. */
 export const actionClass = (primary = false) =>
   cn(
-    "flex h-10 items-center justify-center border px-3 text-sm font-semibold disabled:opacity-60",
+    "flex h-11 items-center justify-center rounded-lg border px-4 text-sm font-semibold transition-colors disabled:opacity-60",
     primary
-      ? "border-primary bg-primary text-primary-foreground"
+      ? "border-primary bg-primary text-primary-foreground hover:bg-primary/90"
       : "border-border bg-background text-foreground hover:bg-muted"
   );
 
@@ -35,12 +35,12 @@ const Stepper = ({
   onChange: (value: number) => void;
   value: number;
 }) => (
-  <div className="border-border bg-background flex-1 border p-2 text-center">
+  <div className="border-border bg-background flex-1 rounded-xl border p-2 text-center">
     <p className="text-muted-foreground truncate text-[11px]">{label}</p>
     <div className="mt-1 flex items-center justify-between">
       <button
         aria-label={`${label} minus one`}
-        className="size-9 text-lg font-bold"
+        className="hover:bg-muted size-10 rounded-lg text-lg font-bold"
         onClick={() => onChange(Math.max(0, value - 1))}
         type="button"
       >
@@ -49,7 +49,7 @@ const Stepper = ({
       <span className="text-2xl font-bold tabular-nums">{value}</span>
       <button
         aria-label={`${label} plus one`}
-        className="size-9 text-lg font-bold"
+        className="hover:bg-muted size-10 rounded-lg text-lg font-bold"
         onClick={() => onChange(Math.min(99, value + 1))}
         type="button"
       >
@@ -93,9 +93,8 @@ const ScoreForm = ({
     );
   };
   return (
-    <div className="border-border bg-background mt-3 border p-3">
-      <p className="text-xs font-semibold">Final score</p>
-      <div className="mt-2 flex gap-2">
+    <div className="mt-3" data-testid="score-form">
+      <div className="flex gap-2">
         <Stepper label="You" onChange={setMine} value={mine} />
         <Stepper
           label={match.opponentLabel ?? "Opponent"}
@@ -120,7 +119,25 @@ const ScoreForm = ({
   );
 };
 
-/** The state-driven card: where the player stands and the one thing to do. */
+/** "Court 3 · Round 2 · 3:30 PM" for the next match, when there is one. */
+const nextMatchChips = (event: ActiveModeEvent) => {
+  const match = event.nextMatch;
+  if (!match || event.viewer.state === "finished") {
+    return [];
+  }
+  return [
+    match.courtLabel,
+    `Round ${match.round}`,
+    match.scheduledAt && match.status === "scheduled"
+      ? timeLabel(match.scheduledAt)
+      : null,
+  ].filter((chip): chip is string => Boolean(chip));
+};
+
+/**
+ * The one card for a tournament: where the player stands, their next match
+ * and the one thing to do now. Arriving at the park already checked them in.
+ */
 export const TournamentCard = ({
   event,
   mode,
@@ -134,11 +151,6 @@ export const TournamentCard = ({
   const match = event.nextMatch;
   const [scoring, setScoring] = useState(false);
 
-  const checkIn = () =>
-    mode.eventCheckIn.mutate(event.id, {
-      onError: (error) => toast.error(error.message || "Check-in failed"),
-      onSuccess: () => toast.success("You're checked in"),
-    });
   const confirm = () => {
     const score = match ? confirmSubmission(match) : null;
     if (!(match && score)) {
@@ -154,19 +166,7 @@ export const TournamentCard = ({
   };
 
   const primary = () => {
-    if (card.action === "check_in") {
-      return (
-        <button
-          className={actionClass(true)}
-          disabled={mode.eventCheckIn.isPending}
-          onClick={checkIn}
-          type="button"
-        >
-          {mode.eventCheckIn.isPending ? "Checking in…" : card.actionLabel}
-        </button>
-      );
-    }
-    if (card.action === "report_score" && match && !scoring) {
+    if (card.action === "report_score" && match) {
       return (
         <button
           className={actionClass(true)}
@@ -198,7 +198,9 @@ export const TournamentCard = ({
         </div>
       );
     }
-    if (card.action === "bracket") {
+    // The bracket is one tap away in the tiles below; only lead with it
+    // when it is the result the player came back for.
+    if (card.action === "bracket" && event.viewer.state === "finished") {
       return (
         <Link
           className={actionClass(true)}
@@ -214,17 +216,33 @@ export const TournamentCard = ({
   };
 
   const record = recordLine(event);
+  const chips = nextMatchChips(event);
+  const cta = scoring ? null : primary();
   return (
     <section
-      className="border-border bg-card border p-4"
+      className="border-border bg-card rounded-xl border p-4"
       data-testid="tournament-card"
     >
-      <p className="text-base font-bold">{card.title}</p>
+      <p className="text-base leading-snug font-bold">{card.title}</p>
       {card.detail ? (
         <p className="text-muted-foreground mt-1 text-sm">{card.detail}</p>
       ) : null}
-      {record ? (
-        <p className="mt-2 text-xs font-semibold tabular-nums">{record}</p>
+      {chips.length > 0 || record ? (
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {chips.map((chip) => (
+            <span
+              className="bg-muted rounded-full px-2.5 py-1 text-xs font-semibold"
+              key={chip}
+            >
+              {chip}
+            </span>
+          ))}
+          {record ? (
+            <span className="text-muted-foreground rounded-full px-1 py-1 text-xs tabular-nums">
+              {record}
+            </span>
+          ) : null}
+        </div>
       ) : null}
       {scoring && match ? (
         <ScoreForm
@@ -234,108 +252,7 @@ export const TournamentCard = ({
           onDone={() => setScoring(false)}
         />
       ) : null}
-      {scoring ? null : <div className="mt-3 grid">{primary()}</div>}
+      {cta ? <div className="mt-3 grid">{cta}</div> : null}
     </section>
   );
 };
-
-/** My matches, courts in use and the top of the standings. */
-export const TournamentDetails = ({
-  event,
-  onClose,
-}: {
-  event: ActiveModeEvent;
-  onClose: () => void;
-}) => (
-  <>
-    {event.schedule.length > 0 ? (
-      <section className="mt-6">
-        <h3 className="text-sm font-bold">Your matches</h3>
-        <ul className="mt-2">
-          {event.schedule.map((row) => (
-            <li
-              className="border-border flex items-center justify-between gap-3 border-t py-2 text-sm"
-              key={row.id}
-            >
-              <span className="min-w-0 truncate">
-                <span className="text-muted-foreground">R{row.round}</span> vs{" "}
-                {row.opponentLabel ?? "TBD"}
-              </span>
-              <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
-                {row.scheduledAt && !row.score && row.status === "scheduled"
-                  ? timeLabel(row.scheduledAt)
-                  : scheduleRowLabel(row)}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </section>
-    ) : null}
-
-    {event.courts.length > 0 ? (
-      <section className="mt-6">
-        <h3 className="text-sm font-bold">On the courts</h3>
-        <ul className="mt-2">
-          {event.courts.map((court) => (
-            <li
-              className={cn(
-                "border-border flex items-center gap-3 border-t py-2 text-sm",
-                court.mine && "font-semibold"
-              )}
-              key={court.matchId}
-            >
-              <span className="w-16 shrink-0 text-xs">{court.courtLabel}</span>
-              <span className="min-w-0 flex-1 truncate">
-                {court.sideOne} vs {court.sideTwo}
-              </span>
-              <span className="text-muted-foreground shrink-0 text-xs">
-                {court.status === "in_progress" ? "Playing" : "Next"}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </section>
-    ) : null}
-
-    {event.standings.length > 0 ? (
-      <section className="mt-6">
-        <h3 className="text-sm font-bold">Standings</h3>
-        <ol className="mt-2">
-          {event.standings.map((row) => (
-            <li
-              className="border-border flex items-center gap-3 border-t py-2 text-sm"
-              key={row.userId}
-            >
-              <span className="text-muted-foreground w-5 text-xs">
-                {row.rank}
-              </span>
-              <span className="min-w-0 flex-1 truncate">{row.name}</span>
-              <span className="text-xs tabular-nums">
-                {row.wins}–{row.losses}
-              </span>
-            </li>
-          ))}
-        </ol>
-      </section>
-    ) : null}
-
-    <div className="mt-3 grid grid-cols-2 gap-2">
-      <Link
-        className={actionClass()}
-        onClick={onClose}
-        params={{ id: event.id }}
-        to="/events/$id/bracket"
-      >
-        {event.bracketType === "round_robin" ? "Full standings" : "Bracket"}
-      </Link>
-      <Link
-        className={actionClass()}
-        onClick={onClose}
-        params={{ id: event.id }}
-        to="/events/$id/matches"
-      >
-        Schedule
-      </Link>
-    </div>
-  </>
-);

@@ -1,3 +1,5 @@
+import { Ionicons } from "@expo/vector-icons";
+import { Image } from "expo-image";
 import * as WebBrowser from "expo-web-browser";
 import React, { useState } from "react";
 import { ActivityIndicator, Alert, Pressable, Text, View } from "react-native";
@@ -11,30 +13,34 @@ import {
   casterNeedsPayment,
   casterOptions,
   casterStatusLabel,
+  CHALLENGE_DELAYS,
   confirmSubmission,
-  emptyPlaceNote,
   feeLabel,
   formatMoney,
-  hiddenPlayersNote,
+  GO_LIVE_PATH,
+  heatCaption,
   hourLabel,
+  initials,
   leagueWhen,
   MATCH_MODES,
-  matchupLabel,
-  peakHourLabel,
+  playerTag,
   recordLine,
-  scheduleRowLabel,
   tournamentCard,
   type ActiveModeData,
   type ActiveModeEvent,
   type ActiveModeNextMatch,
+  type ActiveModePlayer,
   type CasterPackage,
   type MatchMode,
 } from "@/lib/active-mode";
 import type { useActiveMode } from "@/lib/hooks/use-active-mode";
 
 type ActiveMode = ReturnType<typeof useActiveMode>;
+type IconName = React.ComponentProps<typeof Ionicons>["name"];
 
-const LEVEL_OPACITY = [0.08, 0.3, 0.5, 0.75, 1] as const;
+export type SheetView = "home" | "challenge" | "caster";
+
+const LEVEL_OPACITY = [0.1, 0.3, 0.5, 0.75, 1] as const;
 
 const errorText = (error: unknown, fallback: string) =>
   error instanceof Error && error.message ? error.message : fallback;
@@ -44,6 +50,7 @@ const timeLabel = (iso: string) =>
 
 const hoursText = (hours: number) => `${hours} hr${hours === 1 ? "" : "s"}`;
 
+/** Rounded button. Never square. */
 export const QuickAction = ({
   label,
   loading = false,
@@ -57,7 +64,7 @@ export const QuickAction = ({
 }) => (
   <Pressable
     accessibilityRole="button"
-    className={`min-w-[47%] flex-1 items-center rounded-xl border px-3 py-3 ${
+    className={`h-11 flex-1 items-center justify-center rounded-lg border px-3 ${
       primary ? "border-[#005c23] bg-[#005c23]" : "border-border bg-background"
     }`}
     disabled={loading}
@@ -70,6 +77,7 @@ export const QuickAction = ({
         className={`text-sm font-semibold ${
           primary ? "text-white" : "text-foreground"
         }`}
+        numberOfLines={1}
       >
         {label}
       </Text>
@@ -77,74 +85,25 @@ export const QuickAction = ({
   </Pressable>
 );
 
-const Chip = ({
-  label,
-  onPress,
-  selected,
-}: {
-  label: string;
-  onPress: () => void;
-  selected: boolean;
-}) => (
-  <Pressable
-    accessibilityRole="button"
-    accessibilityState={{ selected }}
-    className={`rounded-lg border px-3 py-1.5 ${
-      selected ? "border-[#005c23] bg-[#005c23]" : "border-border"
-    }`}
-    onPress={onPress}
-  >
-    <Text
-      className={`text-xs font-semibold ${
-        selected ? "text-white" : "text-foreground"
-      }`}
+const Avatar = ({ player, size = 28 }: { player: ActiveModePlayer; size?: number }) =>
+  player.image ? (
+    <Image
+      contentFit="cover"
+      source={{ uri: player.image }}
+      style={{ borderRadius: size / 2, height: size, width: size }}
+    />
+  ) : (
+    <View
+      className="items-center justify-center rounded-full bg-background"
+      style={{ height: size, width: size }}
     >
-      {label}
-    </Text>
-  </Pressable>
-);
-
-const SectionTitle = ({ children }: { children: React.ReactNode }) => (
-  <Text className="mt-6 text-sm font-bold text-foreground">{children}</Text>
-);
-
-const Row = ({
-  left,
-  onPress,
-  right,
-  sub,
-}: {
-  left: string;
-  onPress?: () => void;
-  right?: string;
-  sub?: string;
-}) => (
-  <Pressable
-    accessibilityRole={onPress ? "button" : undefined}
-    className="flex-row items-center gap-3 border-t border-border py-2"
-    disabled={!onPress}
-    onPress={onPress}
-  >
-    <View className="flex-1">
-      <Text className="text-sm font-semibold text-foreground" numberOfLines={1}>
-        {left}
+      <Text className="text-[10px] font-bold text-foreground">
+        {initials(player.name)}
       </Text>
-      {sub ? (
-        <Text className="text-xs text-muted" numberOfLines={1}>
-          {sub}
-        </Text>
-      ) : null}
     </View>
-    {right ? (
-      <Text
-        className="text-xs font-semibold text-foreground"
-        style={{ fontVariant: ["tabular-nums"] }}
-      >
-        {right}
-      </Text>
-    ) : null}
-  </Pressable>
-);
+  );
+
+/* ---------- Tournament ---------- */
 
 const Stepper = ({
   label,
@@ -163,7 +122,7 @@ const Stepper = ({
       <Pressable
         accessibilityLabel={`${label} minus one`}
         accessibilityRole="button"
-        className="h-10 w-10 items-center justify-center"
+        className="h-10 w-10 items-center justify-center rounded-lg"
         onPress={() => onChange(Math.max(0, value - 1))}
       >
         <Text className="text-xl font-bold text-foreground">−</Text>
@@ -177,7 +136,7 @@ const Stepper = ({
       <Pressable
         accessibilityLabel={`${label} plus one`}
         accessibilityRole="button"
-        className="h-10 w-10 items-center justify-center"
+        className="h-10 w-10 items-center justify-center rounded-lg"
         onPress={() => onChange(Math.min(99, value + 1))}
       >
         <Text className="text-xl font-bold text-foreground">+</Text>
@@ -221,9 +180,8 @@ const ScoreForm = ({
     );
   };
   return (
-    <View className="mt-3 rounded-xl border border-border bg-background p-3">
-      <Text className="text-xs font-semibold text-foreground">Final score</Text>
-      <View className="mt-2 flex-row gap-2">
+    <View className="mt-3">
+      <View className="flex-row gap-2">
         <Stepper label="You" onChange={setMine} value={mine} />
         <Stepper
           label={match.opponentLabel ?? "Opponent"}
@@ -244,7 +202,10 @@ const ScoreForm = ({
   );
 };
 
-/** The state-driven card: where the player stands and the one thing to do. */
+/**
+ * The one card for a tournament: where the player stands, their next match
+ * and the one thing to do now. Arriving at the park already checked them in.
+ */
 export const TournamentCard = ({
   event,
   go,
@@ -258,12 +219,17 @@ export const TournamentCard = ({
   const match = event.nextMatch;
   const [scoring, setScoring] = useState(false);
   const record = recordLine(event);
+  const chips =
+    match && event.viewer.state !== "finished"
+      ? [
+          match.courtLabel,
+          `Round ${match.round}`,
+          match.scheduledAt && match.status === "scheduled"
+            ? timeLabel(match.scheduledAt)
+            : null,
+        ].filter((chip): chip is string => Boolean(chip))
+      : [];
 
-  const checkIn = () =>
-    mode.eventCheckIn.mutate(event.id, {
-      onError: (error) =>
-        Alert.alert("Check-in failed", errorText(error, "Try again.")),
-    });
   const confirm = () => {
     const score = match ? confirmSubmission(match) : null;
     if (!(match && score)) {
@@ -279,16 +245,7 @@ export const TournamentCard = ({
   };
 
   let primary: React.ReactNode = null;
-  if (card.action === "check_in") {
-    primary = (
-      <QuickAction
-        label={card.actionLabel ?? "Check in"}
-        loading={mode.eventCheckIn.isPending}
-        onPress={checkIn}
-        primary
-      />
-    );
-  } else if (card.action === "report_score" && match) {
+  if (card.action === "report_score" && match) {
     primary = (
       <QuickAction
         label={card.actionLabel ?? "Report score"}
@@ -308,7 +265,7 @@ export const TournamentCard = ({
         />
       </>
     );
-  } else if (card.action === "bracket") {
+  } else if (card.action === "bracket" && event.viewer.state === "finished") {
     primary = (
       <QuickAction
         label={card.actionLabel ?? "See bracket"}
@@ -319,18 +276,27 @@ export const TournamentCard = ({
   }
 
   return (
-    <View className="mt-3 rounded-2xl border border-border bg-surface p-4">
+    <View className="rounded-xl border border-border bg-surface p-4">
       <Text className="text-base font-bold text-foreground">{card.title}</Text>
       {card.detail ? (
         <Text className="mt-1 text-sm text-muted">{card.detail}</Text>
       ) : null}
-      {record ? (
-        <Text
-          className="mt-2 text-xs font-semibold text-foreground"
-          style={{ fontVariant: ["tabular-nums"] }}
-        >
-          {record}
-        </Text>
+      {chips.length > 0 || record ? (
+        <View className="mt-2 flex-row flex-wrap items-center gap-1.5">
+          {chips.map((chip) => (
+            <View className="rounded-full bg-background px-2.5 py-1" key={chip}>
+              <Text className="text-xs font-semibold text-foreground">{chip}</Text>
+            </View>
+          ))}
+          {record ? (
+            <Text
+              className="px-1 text-xs text-muted"
+              style={{ fontVariant: ["tabular-nums"] }}
+            >
+              {record}
+            </Text>
+          ) : null}
+        </View>
       ) : null}
       {scoring && match ? (
         <ScoreForm
@@ -347,79 +313,124 @@ export const TournamentCard = ({
   );
 };
 
-/** My matches, courts in use and the top of the standings. */
-export const TournamentDetails = ({
-  event,
-  go,
-}: {
-  event: ActiveModeEvent;
-  go: (href: string) => void;
-}) => (
-  <>
-    {event.schedule.length > 0 ? (
-      <>
-        <SectionTitle>Your matches</SectionTitle>
-        <View className="mt-2">
-          {event.schedule.map((row) => (
-            <Row
-              key={row.id}
-              left={`R${row.round} vs ${row.opponentLabel ?? "TBD"}`}
-              right={
-                row.scheduledAt && !row.score && row.status === "scheduled"
-                  ? timeLabel(row.scheduledAt)
-                  : scheduleRowLabel(row)
-              }
-            />
-          ))}
+/* ---------- Park ---------- */
+
+/**
+ * Live count of players inside the geofence plus today's busy strip.
+ * Strangers are a number only; friends and players looking show as faces.
+ */
+export const HeatCard = ({ data, hour }: { data: ActiveModeData; hour: number }) => {
+  const busy = data.place.busyByHour;
+  const named = data.playersHere.slice(0, 4);
+  return (
+    <View className="rounded-xl border border-border bg-surface p-4">
+      <View className="flex-row items-end justify-between gap-3">
+        <View className="flex-1">
+          <View className="flex-row items-baseline gap-2">
+            {data.playersHereCount > 0 ? (
+              <Text
+                className="text-3xl font-bold text-foreground"
+                style={{ fontVariant: ["tabular-nums"] }}
+              >
+                {data.playersHereCount}
+              </Text>
+            ) : null}
+            <Text className="text-sm font-semibold text-foreground">
+              {heatCaption(data.playersHereCount)}
+            </Text>
+          </View>
+          <Text className="mt-1 text-xs text-muted">{busyNowLabel(busy, hour)}</Text>
         </View>
-      </>
-    ) : null}
-    {event.courts.length > 0 ? (
-      <>
-        <SectionTitle>On the courts</SectionTitle>
-        <View className="mt-2">
-          {event.courts.map((court) => (
-            <Row
-              key={court.matchId}
-              left={`${court.sideOne} vs ${court.sideTwo}`}
-              right={court.status === "in_progress" ? "Playing" : "Next"}
-              sub={court.mine ? `${court.courtLabel} · You` : court.courtLabel}
-            />
-          ))}
-        </View>
-      </>
-    ) : null}
-    {event.standings.length > 0 ? (
-      <>
-        <SectionTitle>Standings</SectionTitle>
-        <View className="mt-2">
-          {event.standings.map((row) => (
-            <Row
-              key={row.userId}
-              left={`${row.rank}. ${row.name}`}
-              right={`${row.wins}–${row.losses}`}
-            />
-          ))}
-        </View>
-      </>
-    ) : null}
-    <View className="mt-3 flex-row gap-2">
-      <QuickAction
-        label={
-          event.bracketType === "round_robin" ? "Full standings" : "Bracket"
-        }
-        onPress={() => go(`/events/${event.id}/bracket`)}
-      />
-      <QuickAction
-        label="Schedule"
-        onPress={() => go(`/events/${event.id}`)}
-      />
+        {named.length > 0 ? (
+          <View className="flex-row">
+            {named.map((player, index) => (
+              <View key={player.id} style={{ marginLeft: index === 0 ? 0 : -8 }}>
+                <Avatar player={player} />
+              </View>
+            ))}
+          </View>
+        ) : null}
+      </View>
+      <View className="mt-3 flex-row gap-0.5">
+        {busy.map((value, index) => (
+          <View
+            // oxlint-disable-next-line no-array-index-key -- One cell per hour.
+            key={index}
+            style={{
+              backgroundColor: OPS_GREEN,
+              borderColor: "#ffffff",
+              borderRadius: 3,
+              borderWidth: index === hour ? 1 : 0,
+              flex: 1,
+              height: 10,
+              opacity: LEVEL_OPACITY[busyLevel(value)],
+            }}
+          />
+        ))}
+      </View>
+      <View className="mt-1 flex-row">
+        {[0, 6, 12, 18].map((label) => (
+          <Text className="flex-1 text-[10px] text-muted" key={label}>
+            {hourLabel(label)}
+          </Text>
+        ))}
+      </View>
     </View>
-  </>
+  );
+};
+
+const TileIcon = ({ name }: { name: IconName }) => (
+  <View
+    className="h-8 w-8 items-center justify-center rounded-lg"
+    style={{ backgroundColor: OPS_GREEN }}
+  >
+    <Ionicons color="#ffffff" name={name} size={16} />
+  </View>
 );
 
-/** "Looking for a game" switch: shows the player by name for 45 minutes. */
-export const LookingToggle = ({
+/** One action tile in the 2x2 grid. */
+export const Tile = ({
+  icon,
+  label,
+  onPress,
+  selected = false,
+  sub,
+  trailing,
+}: {
+  icon: IconName;
+  label: string;
+  onPress: () => void;
+  selected?: boolean;
+  sub: string;
+  trailing?: React.ReactNode;
+}) => (
+  <Pressable
+    accessibilityLabel={`${label}. ${sub}`}
+    accessibilityRole="button"
+    accessibilityState={{ selected }}
+    className={`min-h-[92px] flex-1 justify-between rounded-xl border p-3 ${
+      selected ? "border-[#005c23] bg-[#005c23]/20" : "border-border bg-surface"
+    }`}
+    onPress={onPress}
+    style={{ flexBasis: "47%" }}
+  >
+    <View className="flex-row items-start justify-between">
+      <TileIcon name={icon} />
+      {trailing}
+    </View>
+    <View className="mt-2">
+      <Text className="text-sm font-semibold text-foreground" numberOfLines={1}>
+        {label}
+      </Text>
+      <Text className="text-[11px] text-muted" numberOfLines={1}>
+        {sub}
+      </Text>
+    </View>
+  </Pressable>
+);
+
+/** One tap to show up as looking for a game; one tap to stop. */
+export const FindGameTile = ({
   data,
   mode,
 }: {
@@ -437,158 +448,256 @@ export const LookingToggle = ({
       }
     );
   return (
-    <View className="mt-4 rounded-2xl border border-border bg-surface p-3">
-      <Text className="text-sm font-semibold text-foreground">
-        {on ? "You're looking for a game" : "Looking for a game?"}
-      </Text>
-      <Text className="mt-0.5 text-xs text-muted">
-        {on
-          ? `Until ${timeLabel(data.viewerLookingUntil ?? "")}. Players here see your name.`
-          : "Players here see your name for 45 minutes."}
-      </Text>
-      <View className="mt-2 flex-row flex-wrap items-center gap-2">
-        {on
-          ? null
-          : MATCH_MODES.map((option) => (
-              <Chip
+    <Tile
+      icon="search"
+      label={on ? "Looking for a game" : "Find a game"}
+      onPress={toggle}
+      selected={on}
+      sub={
+        on
+          ? `Until ${timeLabel(data.viewerLookingUntil ?? "")} · tap to stop`
+          : `Show you want ${matchMode}`
+      }
+      trailing={
+        on ? null : (
+          <View className="flex-row rounded-full border border-border p-0.5">
+            {MATCH_MODES.map((option) => (
+              <Pressable
+                accessibilityLabel={option.label}
+                accessibilityRole="button"
+                accessibilityState={{ selected: matchMode === option.value }}
+                className={`rounded-full px-2 py-0.5 ${
+                  matchMode === option.value ? "bg-[#005c23]" : ""
+                }`}
+                hitSlop={6}
                 key={option.value}
-                label={option.label}
                 onPress={() => setMatchMode(option.value)}
-                selected={matchMode === option.value}
-              />
+              >
+                <Text
+                  className={`text-[10px] font-semibold ${
+                    matchMode === option.value ? "text-white" : "text-muted"
+                  }`}
+                >
+                  {option.label.slice(0, 1)}
+                </Text>
+              </Pressable>
             ))}
-      </View>
-      <View className="mt-2 flex-row">
-        <QuickAction
-          label={on ? "Stop looking" : "I'm looking"}
-          loading={mode.setLooking.isPending}
-          onPress={toggle}
-          primary={!on}
-        />
-      </View>
+          </View>
+        )
+      }
+    />
+  );
+};
+
+export const CasterTile = ({
+  data,
+  onOpen,
+}: {
+  data: ActiveModeData;
+  onOpen: () => void;
+}) => (
+  <Tile
+    icon="videocam"
+    label={data.caster ? casterStatusLabel(data.caster) : "Request a caster"}
+    onPress={onOpen}
+    sub={data.caster ? "Tap for details" : casterAvailability(data.casterQuote)}
+  />
+);
+
+/** The studio lives on the web for now; open it in the in-app browser. */
+export const GoLiveTile = () => (
+  <Tile
+    icon="radio"
+    label="Go live"
+    onPress={() =>
+      void WebBrowser.openBrowserAsync(`https://rallycasts.com${GO_LIVE_PATH}`)
+    }
+    sub="Stream from your phone"
+  />
+);
+
+/** The four park actions: find a game, challenge, caster, go live. */
+export const ParkTiles = ({
+  data,
+  mode,
+  onView,
+}: {
+  data: ActiveModeData;
+  mode: ActiveMode;
+  onView: (view: SheetView) => void;
+}) => {
+  const count = data.playersHere.length;
+  return (
+    <View className="flex-row flex-wrap gap-2">
+      <FindGameTile data={data} mode={mode} />
+      <Tile
+        icon="flash"
+        label="Challenge"
+        onPress={() => onView("challenge")}
+        sub={
+          count > 0
+            ? `${count} player${count === 1 ? "" : "s"} you can ask`
+            : "Friends and players looking"
+        }
+      />
+      <CasterTile data={data} onOpen={() => onView("caster")} />
+      <GoLiveTile />
     </View>
   );
 };
 
-export const HiddenPlayersNote = ({ data }: { data: ActiveModeData }) => {
-  const note = hiddenPlayersNote(
-    data.playersHereCount,
-    data.playersHere.length
-  );
-  return note ? <Text className="mt-2 text-xs text-muted">{note}</Text> : null;
-};
-
-/** 24 flat green cells for today's weekday, current hour outlined. */
-export const BusyHours = ({ busy, hour }: { busy: number[]; hour: number }) => {
-  const peak = peakHourLabel(busy);
-  return (
-    <>
-      <SectionTitle>How busy it gets</SectionTitle>
-      <Text className="mt-1 text-xs text-muted">
-        {busyNowLabel(busy, hour)}
-        {peak ? ` · ${peak}` : ""}
-      </Text>
-      <View className="mt-2 flex-row gap-0.5">
-        {busy.map((value, index) => (
-          <View
-            className="h-6 flex-1"
-            // oxlint-disable-next-line no-array-index-key -- One cell per hour.
-            key={index}
-            style={{
-              backgroundColor: OPS_GREEN,
-              borderColor: "#ffffff",
-              borderWidth: index === hour ? 1 : 0,
-              opacity: LEVEL_OPACITY[busyLevel(value)],
-            }}
-          />
-        ))}
-      </View>
-      {/* Each label sits over the first of its six hourly cells. */}
-      <View className="mt-1 flex-row">
-        {[0, 6, 12, 18].map((label) => (
-          <Text className="flex-1 text-[10px] text-muted" key={label}>
-            {hourLabel(label)}
-          </Text>
-        ))}
-      </View>
-    </>
-  );
-};
-
-/** Leagues that play here and what's coming up in the next 30 days. */
-export const HereAtThisPark = ({
+/** Tournament tiles: bracket, schedule (or find a game), caster, go live. */
+export const EventTiles = ({
   data,
+  event,
   go,
+  mode,
+  onView,
 }: {
   data: ActiveModeData;
+  event: ActiveModeEvent;
   go: (href: string) => void;
+  mode: ActiveMode;
+  onView: (view: SheetView) => void;
+}) => (
+  <View className="flex-row flex-wrap gap-2">
+    <Tile
+      icon="git-network-outline"
+      label="Bracket"
+      onPress={() => go(`/events/${event.id}/bracket`)}
+      sub="Standings and results"
+    />
+    {event.viewer.state === "spectating" ? (
+      <FindGameTile data={data} mode={mode} />
+    ) : (
+      <Tile
+        icon="calendar-outline"
+        label="Schedule"
+        onPress={() => go(`/events/${event.id}`)}
+        sub="Courts and times"
+      />
+    )}
+    <CasterTile data={data} onOpen={() => onView("caster")} />
+    <GoLiveTile />
+  </View>
+);
+
+const BackHeader = ({ onBack, title }: { onBack: () => void; title: string }) => (
+  <View className="mb-3 flex-row items-center gap-2">
+    <Pressable
+      accessibilityLabel="Back"
+      accessibilityRole="button"
+      className="h-9 w-9 items-center justify-center rounded-lg"
+      hitSlop={8}
+      onPress={onBack}
+    >
+      <Ionicons color="#ffffff" name="chevron-back" size={20} />
+    </Pressable>
+    <Text className="text-base font-bold text-foreground">{title}</Text>
+  </View>
+);
+
+/** Two taps: pick a player, pick when. Only friends and players looking. */
+export const ChallengeView = ({
+  data,
+  mode,
+  onBack,
+}: {
+  data: ActiveModeData;
+  mode: ActiveMode;
+  onBack: () => void;
 }) => {
-  const { leagues, upcoming } = data.place;
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const send = (player: ActiveModePlayer, minutesFromNow: number) =>
+    mode.challenge.mutate(
+      {
+        challengedUserId: player.id,
+        matchMode: player.lookingFor ?? "singles",
+        minutesFromNow,
+        venueId: data.venue.id,
+        venueLabel: data.venue.name,
+      },
+      {
+        onError: (error) =>
+          Alert.alert("Challenge not sent", errorText(error, "Try again.")),
+        onSuccess: () => setSentTo(player.id),
+      }
+    );
   return (
-    <>
-      <SectionTitle>Here at {data.venue.name}</SectionTitle>
-      {leagues.length === 0 && upcoming.length === 0 ? (
-        <Text className="mt-2 text-xs text-muted">
-          {emptyPlaceNote(Boolean(data.event))}
-        </Text>
-      ) : null}
-      <View className="mt-2">
-        {leagues.map((league) => (
-          <Row
-            key={league.id}
-            left={league.name}
-            onPress={() => go(`/leagues/${league.id}`)}
-            right={league.joined ? "Joined" : "View"}
-            sub={`League · ${matchupLabel(league.matchupType)} · ${leagueWhen(
-              league.dayOfWeek,
-              league.startTime
-            )} · ${feeLabel(league.entryFeeCents)}`}
-          />
-        ))}
-      </View>
-      {upcoming.length > 0 ? (
-        <>
-          <Text className="mt-3 text-xs font-semibold text-muted">
-            Coming up
+    <View>
+      <BackHeader onBack={onBack} title="Challenge someone here" />
+      {data.playersHere.length === 0 ? (
+        <View className="rounded-xl border border-border p-4">
+          <Text className="text-sm text-muted">
+            No friends or players looking for a game here right now. Tap Find a
+            game so others can challenge you.
           </Text>
-          <View className="mt-1">
-            {upcoming.map((item) => (
-              <Row
-                key={item.id}
-                left={item.name}
-                onPress={() => go(`/events/${item.id}`)}
-                right="View"
-                sub={`${new Date(item.startsAt).toLocaleString([], {
-                  day: "numeric",
-                  hour: "numeric",
-                  minute: "2-digit",
-                  month: "short",
-                  weekday: "short",
-                })} · ${feeLabel(item.entryFeeCents)}`}
-              />
-            ))}
-          </View>
-        </>
-      ) : null}
-    </>
+        </View>
+      ) : (
+        <View className="gap-2">
+          {data.playersHere.map((player) => (
+            <View
+              className="rounded-xl border border-border bg-surface p-3"
+              key={player.id}
+            >
+              <View className="flex-row items-center gap-3">
+                <Avatar player={player} size={32} />
+                <View className="flex-1">
+                  <Text
+                    className="text-sm font-semibold text-foreground"
+                    numberOfLines={1}
+                  >
+                    {player.name}
+                  </Text>
+                  <Text className="text-xs text-muted" numberOfLines={1}>
+                    {playerTag(player)}
+                  </Text>
+                </View>
+              </View>
+              {sentTo === player.id ? (
+                <Text className="mt-2 text-xs font-semibold text-foreground">
+                  Challenge sent
+                </Text>
+              ) : (
+                <View className="mt-2 flex-row gap-1.5">
+                  {CHALLENGE_DELAYS.map((option) => (
+                    <Pressable
+                      accessibilityRole="button"
+                      className="h-9 flex-1 items-center justify-center rounded-full border border-border"
+                      disabled={mode.challenge.isPending}
+                      key={option.minutes}
+                      onPress={() => send(player, option.minutes)}
+                    >
+                      <Text className="text-xs font-semibold text-foreground">
+                        {option.label}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              )}
+            </View>
+          ))}
+        </View>
+      )}
+    </View>
   );
 };
 
-/** Request a caster in a few taps: pick a package, send, then pay. */
-export const CasterSection = ({
+/** Request a caster: the first package is picked, so it is one tap to send. */
+export const CasterView = ({
   data,
   mode,
   now,
+  onBack,
 }: {
   data: ActiveModeData;
   mode: ActiveMode;
   now: number;
+  onBack: () => void;
 }) => {
-  const [picking, setPicking] = useState(false);
   const [choice, setChoice] = useState<CasterPackage | null>(null);
   const options = casterOptions(data.casterQuote, data.event, now);
-  const selected =
-    options.find((option) => option.id === choice) ?? options[0];
+  const selected = options.find((option) => option.id === choice) ?? options[0];
   const job = data.caster;
 
   const pay = (jobId: string) =>
@@ -616,7 +725,6 @@ export const CasterSection = ({
         onError: (error) =>
           Alert.alert("Request not sent", errorText(error, "Try again.")),
         onSuccess: (result) => {
-          setPicking(false);
           if (casterNeedsPayment(result.job)) {
             pay(result.job.id);
           }
@@ -627,79 +735,142 @@ export const CasterSection = ({
 
   if (job) {
     return (
-      <View className="mt-4 rounded-2xl border border-border bg-surface p-3">
-        <Text className="text-sm font-semibold text-foreground">
-          {casterStatusLabel(job)}
-        </Text>
-        <Text className="text-xs text-muted">
-          {hoursText(job.requestedHours)}
-          {job.priceCents > 0 ? ` · ${formatMoney(job.priceCents)}` : ""}
-        </Text>
-        {casterNeedsPayment(job) ? (
-          <View className="mt-2 flex-row">
-            <QuickAction
-              label={`Pay ${formatMoney(job.priceCents)} to send`}
-              loading={mode.payCaster.isPending}
-              onPress={() => pay(job.id)}
-              primary
-            />
-          </View>
-        ) : null}
+      <View>
+        <BackHeader onBack={onBack} title="Your caster" />
+        <View className="rounded-xl border border-border bg-surface p-4">
+          <Text className="text-sm font-semibold text-foreground">
+            {casterStatusLabel(job)}
+          </Text>
+          <Text className="text-xs text-muted">
+            {hoursText(job.requestedHours)}
+            {job.priceCents > 0 ? ` · ${formatMoney(job.priceCents)}` : ""}
+          </Text>
+          {casterNeedsPayment(job) ? (
+            <View className="mt-3 flex-row">
+              <QuickAction
+                label={`Pay ${formatMoney(job.priceCents)} to send`}
+                loading={mode.payCaster.isPending}
+                onPress={() => pay(job.id)}
+                primary
+              />
+            </View>
+          ) : null}
+        </View>
       </View>
     );
   }
 
   return (
-    <View className="mt-4 rounded-2xl border border-border bg-surface p-3">
-      <Text className="text-sm font-semibold text-foreground">
-        Get this filmed
-      </Text>
-      <Text className="text-xs text-muted">
+    <View>
+      <BackHeader onBack={onBack} title="Request a caster" />
+      <Text className="mb-2 text-xs text-muted">
         {casterAvailability(data.casterQuote)}
       </Text>
-      {picking ? (
-        <>
-          <View className="mt-3 gap-2">
-            {options.map((option) => (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ selected: selected?.id === option.id }}
-                className={`flex-row items-center justify-between rounded-xl border px-3 py-2.5 ${
-                  selected?.id === option.id
-                    ? "border-[#005c23]"
-                    : "border-border"
-                }`}
-                key={option.id}
-                onPress={() => setChoice(option.id)}
-              >
-                <Text className="text-sm font-semibold text-foreground">
-                  {option.label}
-                  <Text className="font-normal text-muted">
-                    {` · ${hoursText(option.hours)}`}
-                  </Text>
+      <View className="gap-2">
+        {options.map((option) => (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ selected: selected?.id === option.id }}
+            className={`h-12 flex-row items-center justify-between rounded-xl border px-3 ${
+              selected?.id === option.id
+                ? "border-[#005c23] bg-[#005c23]/20"
+                : "border-border"
+            }`}
+            key={option.id}
+            onPress={() => setChoice(option.id)}
+          >
+            <Text className="text-sm font-semibold text-foreground">
+              {option.label}
+              <Text className="font-normal text-muted">
+                {` · ${hoursText(option.hours)}`}
+              </Text>
+            </Text>
+            <Text className="text-xs text-muted">{option.priceLabel}</Text>
+          </Pressable>
+        ))}
+      </View>
+      <View className="mt-3 flex-row">
+        <QuickAction
+          label="Send request"
+          loading={mode.requestCaster.isPending || mode.payCaster.isPending}
+          onPress={send}
+          primary
+        />
+      </View>
+    </View>
+  );
+};
+
+/**
+ * Up to two leagues or events at this park, then the park page for the
+ * rest. Leagues first: they are the reason to come back every week.
+ */
+export const AtThisPark = ({
+  data,
+  go,
+}: {
+  data: ActiveModeData;
+  go: (href: string) => void;
+}) => {
+  const rows = [
+    ...data.place.leagues.map((league) => ({
+      href: `/leagues/${league.id}`,
+      icon: "trophy-outline" as IconName,
+      id: league.id,
+      name: league.name,
+      sub: `${leagueWhen(league.dayOfWeek, league.startTime)} · ${
+        league.joined ? "Joined" : feeLabel(league.entryFeeCents)
+      }`,
+    })),
+    ...data.place.upcoming
+      .filter((item) => item.id !== data.event?.id)
+      .map((item) => ({
+        href: `/events/${item.id}`,
+        icon: "calendar-outline" as IconName,
+        id: item.id,
+        name: item.name,
+        sub: `${new Date(item.startsAt).toLocaleString([], {
+          day: "numeric",
+          hour: "numeric",
+          minute: "2-digit",
+          month: "short",
+          weekday: "short",
+        })} · ${feeLabel(item.entryFeeCents)}`,
+      })),
+  ].slice(0, 2);
+  return (
+    <View className="mt-3">
+      {rows.length > 0 ? (
+        <View className="overflow-hidden rounded-xl border border-border bg-surface">
+          {rows.map((row, index) => (
+            <Pressable
+              accessibilityRole="button"
+              className={`flex-row items-center gap-3 px-3 py-2.5 ${
+                index > 0 ? "border-t border-border" : ""
+              }`}
+              key={row.id}
+              onPress={() => go(row.href)}
+            >
+              <Ionicons color="#9ca3af" name={row.icon} size={16} />
+              <View className="flex-1">
+                <Text
+                  className="text-sm font-semibold text-foreground"
+                  numberOfLines={1}
+                >
+                  {row.name}
                 </Text>
-                <Text className="text-xs text-muted">{option.priceLabel}</Text>
-              </Pressable>
-            ))}
-          </View>
-          <View className="mt-2 flex-row gap-2">
-            <QuickAction label="Cancel" onPress={() => setPicking(false)} />
-            <QuickAction
-              label="Send request"
-              loading={mode.requestCaster.isPending || mode.payCaster.isPending}
-              onPress={send}
-              primary
-            />
-          </View>
-        </>
-      ) : (
-        <View className="mt-2 flex-row">
-          <QuickAction
-            label="Request a caster"
-            onPress={() => setPicking(true)}
-          />
+                <Text className="text-xs text-muted" numberOfLines={1}>
+                  {row.sub}
+                </Text>
+              </View>
+              <Ionicons color="#9ca3af" name="chevron-forward" size={16} />
+            </Pressable>
+          ))}
         </View>
-      )}
+      ) : null}
+      <View className="mt-2 flex-row">
+        <QuickAction label="Park page" onPress={() => go(`/venues/${data.venue.id}`)} />
+      </View>
     </View>
   );
 };

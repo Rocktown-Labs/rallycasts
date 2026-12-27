@@ -51,6 +51,7 @@ import {
   pickActiveEvent,
   pickVenueInside,
   PRESENCE_TTL_MS,
+  stillInside,
   tournamentState,
 } from "../lib/active-mode";
 import { createId } from "../lib/ids";
@@ -87,6 +88,8 @@ const pointSchema = {
 
 const querySchema = z.object({
   ...pointSchema,
+  /** "1" when the player hid Active Mode for today: don't count them here. */
+  ghost: z.enum(["0", "1"]).optional(),
   tz: z.string().max(64).optional(),
 });
 
@@ -107,6 +110,7 @@ const casterRequestSchema = z.object({
 
 interface PresenceEntry {
   enteredAt: string;
+  lastSeenAt?: string;
   lookingUntil?: string;
   matchMode?: "doubles" | "singles";
   userId: string;
@@ -114,11 +118,13 @@ interface PresenceEntry {
 
 type PresenceStub = DurableObjectStub & {
   getActiveUsers: () => Promise<PresenceEntry[]>;
+  heartbeat: (userId: string) => Promise<{ count: number; entered: boolean }>;
   setLooking: (
     userId: string,
     until: string | null,
     matchMode: "doubles" | "singles"
   ) => Promise<{ started: boolean }>;
+  userExited: (userId: string) => Promise<{ count: number }>;
 };
 
 const presenceStub = (env: AppEnv["Bindings"], venueId: string) =>
@@ -433,10 +439,38 @@ const loadEventContext = async (
 const isLooking = (entry: PresenceEntry, now: Date) =>
   Boolean(entry.lookingUntil && Date.parse(entry.lookingUntil) > now.getTime());
 
+/** Closes every visit the player still has open. Returns those venues. */
+const closeVisits = async (db: Db, userId: string, now: Date) => {
+  const open = await db
+    .select({
+      enteredAt: venueVisit.enteredAt,
+      id: venueVisit.id,
+      venueId: venueVisit.venueId,
+    })
+    .from(venueVisit)
+    .where(and(eq(venueVisit.userId, userId), isNull(venueVisit.exitedAt)))
+    .limit(10);
+  await Promise.all(
+    open.map((visit) =>
+      db
+        .update(venueVisit)
+        .set({
+          durationMinutes: Math.max(
+            0,
+            Math.round((now.getTime() - visit.enteredAt.getTime()) / 60_000)
+          ),
+          exitedAt: now,
+        })
+        .where(eq(venueVisit.id, visit.id))
+    )
+  );
+  return [...new Set(open.map((visit) => visit.venueId))];
+};
+
 /**
- * Turning on "looking" means the player is here, so it counts as a visit,
- * the same as a check-in. Without it, an older visit at another park hides
- * them from this one.
+ * Starts a visit at this park, unless one is already open here. A player is
+ * at one park at a time, so any other open visit closes. Returns the venues
+ * the player left.
  */
 const recordVisit = async (
   db: Db,
@@ -448,22 +482,81 @@ const recordVisit = async (
     .select({ exitedAt: venueVisit.exitedAt, venueId: venueVisit.venueId })
     .from(venueVisit)
     .where(eq(venueVisit.userId, userId))
-    .orderBy(desc(venueVisit.enteredAt))
+    .orderBy(desc(venueVisit.enteredAt), asc(venueVisit.exitedAt))
     .limit(1);
   if (latest && latest.venueId === venueId && !latest.exitedAt) {
-    return;
+    return [];
   }
-  // A player is at one park at a time, so close any visit still open.
-  await db
-    .update(venueVisit)
-    .set({ exitedAt: now })
-    .where(and(eq(venueVisit.userId, userId), isNull(venueVisit.exitedAt)));
+  const left = await closeVisits(db, userId, now);
   await db.insert(venueVisit).values({
     enteredAt: now,
     id: crypto.randomUUID(),
     userId,
     venueId,
   });
+  return left.filter((id) => id !== venueId);
+};
+
+/** Takes the player off the live count at parks they left. */
+const leaveVenues = async (
+  env: AppEnv["Bindings"],
+  userId: string,
+  venueIds: string[]
+) => {
+  await Promise.all(
+    venueIds.map(async (venueId) => {
+      try {
+        await presenceStub(env, venueId)?.userExited(userId);
+      } catch (error) {
+        console.warn("Active mode presence exit failed:", error);
+      }
+    })
+  );
+};
+
+/** The park the player's open visit is at, if any. */
+const openVisitVenue = async (db: Db, userId: string) => {
+  const [row] = await db
+    .select(venueColumns)
+    .from(venueVisit)
+    .innerJoin(venue, eq(venue.id, venueVisit.venueId))
+    .where(and(eq(venueVisit.userId, userId), isNull(venueVisit.exitedAt)))
+    .orderBy(desc(venueVisit.enteredAt))
+    .limit(1);
+  return row ?? null;
+};
+
+/**
+ * The geofence, driven by where the app says the player is. Inside a park:
+ * they are here (a visit for the heat map, and on the live count). Outside
+ * every park, or hidden for today: their visit closes and they drop off.
+ */
+const syncArrival = async (
+  db: Db,
+  env: AppEnv["Bindings"],
+  userId: string,
+  hereId: string | null,
+  openVenueId: string | null,
+  now: Date
+) => {
+  if (hereId) {
+    try {
+      await presenceStub(env, hereId)?.heartbeat(userId);
+    } catch (error) {
+      console.warn("Active mode presence heartbeat failed:", error);
+    }
+    if (openVenueId !== hereId) {
+      await leaveVenues(
+        env,
+        userId,
+        await recordVisit(db, userId, hereId, now)
+      );
+    }
+    return;
+  }
+  if (openVenueId) {
+    await leaveVenues(env, userId, await closeVisits(db, userId, now));
+  }
 };
 
 /** Players here: friends and "looking" players by name, the rest counted. */
@@ -782,6 +875,70 @@ const notifyAll = async (
 };
 
 /**
+ * The park the player is at: inside a geofence now, or still within the
+ * exit buffer of the park their open visit is at (so GPS drift at the edge
+ * doesn't flip them out and back in).
+ */
+const resolveVenue = async (
+  db: Db,
+  viewerId: string,
+  point: { latitude: number; longitude: number }
+) => {
+  const open = await openVisitVenue(db, viewerId);
+  const found = await findVenueAt(db, {
+    lat: point.latitude,
+    lng: point.longitude,
+  });
+  if (!found && open && stillInside(point, open)) {
+    return {
+      here: {
+        ...open,
+        distanceMeters: Math.round(distanceMeters(point, open)),
+      },
+      open,
+    };
+  }
+  return { here: found, open };
+};
+
+/**
+ * Arriving is checking in: a registered player inside the geofence once
+ * check-in opens is checked in, with no button to tap. Hidden players are
+ * left alone.
+ */
+const checkInOnArrival = async (
+  db: Db,
+  activeEvent: Pick<
+    ActiveEventRow,
+    "checkInMinutes" | "id" | "startsAt" | "status"
+  >,
+  status: string | null,
+  viewerId: string,
+  hidden: boolean,
+  now: Date
+) => {
+  if (
+    hidden ||
+    status !== "registered" ||
+    activeEvent.status !== "published" ||
+    eventPhase(activeEvent, now) === "upcoming"
+  ) {
+    return status;
+  }
+  await db
+    .update(eventRegistration)
+    .set({ checkedInAt: now, status: "checked_in", updatedAt: now })
+    .where(
+      and(
+        eq(eventRegistration.eventId, activeEvent.id),
+        eq(eventRegistration.userId, viewerId),
+        eq(eventRegistration.status, "registered")
+      )
+    );
+  return "checked_in";
+};
+
+/**
  * Active Mode: what the app shows when a player is standing inside a
  * venue's geofence. One read returns the venue, the tournament or league
  * night happening there with the player's place in it, who is here
@@ -792,10 +949,20 @@ export const activeModeRouter = new Hono<AppEnv>()
   .get("/", requireAuth, zValidator("query", querySchema), async (c) => {
     const db = createDb(c.env.DB);
     const viewerId = c.var.authSession.user.id;
-    const { lat, lng, tz } = c.req.valid("query");
+    const { ghost, lat, lng, tz } = c.req.valid("query");
     const now = new Date();
+    const point = { latitude: lat, longitude: lng };
 
-    const here = await findVenueAt(db, { lat, lng });
+    const { here, open } = await resolveVenue(db, viewerId, point);
+    const hidden = ghost === "1";
+    await syncArrival(
+      db,
+      c.env,
+      viewerId,
+      hidden ? null : (here?.id ?? null),
+      open?.id ?? null,
+      now
+    );
     if (!here) {
       return c.json(
         { serverTime: now.toISOString(), venue: null },
@@ -853,6 +1020,16 @@ export const activeModeRouter = new Hono<AppEnv>()
     const registration = activeEvent
       ? registrations.find((row) => row.eventId === activeEvent.id)
       : undefined;
+    const registrationStatus = activeEvent
+      ? await checkInOnArrival(
+          db,
+          activeEvent,
+          registration?.status ?? null,
+          viewerId,
+          hidden,
+          now
+        )
+      : null;
 
     // The viewer's league night at this venue (staffed or park league).
     const sessionQuery = db
@@ -892,13 +1069,7 @@ export const activeModeRouter = new Hono<AppEnv>()
     const [eventPayload, [session], presence, place, caster] =
       await Promise.all([
         activeEvent
-          ? loadEventContext(
-              db,
-              activeEvent,
-              registration?.status ?? null,
-              viewerId,
-              now
-            )
+          ? loadEventContext(db, activeEvent, registrationStatus, viewerId, now)
           : Promise.resolve(null),
         sessionQuery,
         loadPresence(db, c.env, here.id, viewerId, now),
@@ -1046,7 +1217,11 @@ export const activeModeRouter = new Hono<AppEnv>()
         ? new Date(now.getTime() + LOOKING_MS).toISOString()
         : null;
       if (input.on) {
-        await recordVisit(db, viewer.id, place.id, now);
+        await leaveVenues(
+          c.env,
+          viewer.id,
+          await recordVisit(db, viewer.id, place.id, now)
+        );
       }
       const { started } = await stub.setLooking(
         viewer.id,

@@ -1,5 +1,16 @@
 import { cn } from "@rallycaststv/ui/lib/utils";
 import { Link } from "@tanstack/react-router";
+import {
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  Radio,
+  Swords,
+  Trophy,
+  UserSearch,
+  Video,
+} from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -10,18 +21,19 @@ import {
   casterNeedsPayment,
   casterOptions,
   casterStatusLabel,
-  emptyPlaceNote,
+  CHALLENGE_DELAYS,
   feeLabel,
   formatMoney,
-  hiddenPlayersNote,
+  heatCaption,
   hourLabel,
+  initials,
   leagueWhen,
   MATCH_MODES,
-  matchupLabel,
-  peakHourLabel,
+  playerTag,
 } from "@/lib/active-mode";
 import type {
   ActiveModeData,
+  ActiveModePlayer,
   CasterPackage,
   MatchMode,
 } from "@/lib/active-mode";
@@ -31,42 +43,90 @@ import { actionClass } from "./tournament-section";
 
 type ActiveMode = ReturnType<typeof useActiveMode>;
 
-const LEVEL_OPACITY = [0.08, 0.3, 0.5, 0.75, 1] as const;
+export type SheetView = "home" | "challenge" | "caster";
+
+const LEVEL_OPACITY = [0.1, 0.3, 0.5, 0.75, 1] as const;
+const PARK_GREEN = "#005c23";
+
+const timeLabel = (iso: string) =>
+  new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
+const Avatar = ({ player }: { player: ActiveModePlayer }) =>
+  player.image ? (
+    <img
+      alt=""
+      className="border-card size-7 rounded-full border-2 object-cover"
+      src={player.image}
+    />
+  ) : (
+    <span className="border-card bg-muted flex size-7 items-center justify-center rounded-full border-2 text-[10px] font-bold">
+      {initials(player.name)}
+    </span>
+  );
 
 /**
- * Busy hours for today's weekday as 24 flat green cells, with today's hour
- * outlined. Anonymous counts only; nobody is named here.
+ * Live count of players inside the geofence plus today's busy strip.
+ * Strangers are a number only; friends and players looking show as faces.
  */
-export const BusyHours = ({ busy, hour }: { busy: number[]; hour: number }) => {
-  const peak = peakHourLabel(busy);
+export const HeatCard = ({
+  data,
+  hour,
+}: {
+  data: ActiveModeData;
+  hour: number;
+}) => {
+  const busy = data.place.busyByHour;
+  const named = data.playersHere.slice(0, 4);
   return (
-    <section className="mt-6" data-testid="busy-hours">
-      <h3 className="text-sm font-bold">How busy it gets</h3>
-      <p className="text-muted-foreground mt-1 text-xs">
-        {busyNowLabel(busy, hour)}
-        {peak ? ` · ${peak}` : ""}
-      </p>
+    <section
+      className="border-border bg-card rounded-xl border p-4"
+      data-testid="heat-card"
+    >
+      <div className="flex items-end justify-between gap-3">
+        <div className="min-w-0">
+          <p className="flex items-baseline gap-2">
+            {data.playersHereCount > 0 ? (
+              <span className="text-3xl leading-none font-bold tabular-nums">
+                {data.playersHereCount}
+              </span>
+            ) : null}
+            <span className="text-sm font-semibold">
+              {heatCaption(data.playersHereCount)}
+            </span>
+          </p>
+          <p className="text-muted-foreground mt-1 text-xs">
+            {busyNowLabel(busy, hour)}
+          </p>
+        </div>
+        {named.length > 0 ? (
+          <div className="flex shrink-0 -space-x-2" aria-hidden>
+            {named.map((player) => (
+              <Avatar key={player.id} player={player} />
+            ))}
+          </div>
+        ) : null}
+      </div>
       <div
         aria-hidden
-        className="mt-2 grid gap-0.5"
+        className="mt-3 grid gap-0.5"
+        data-testid="busy-hours"
         style={{ gridTemplateColumns: "repeat(24, minmax(0, 1fr))" }}
       >
         {busy.map((value, index) => (
           <span
             className={cn(
-              "h-6",
+              "h-2.5 rounded-sm",
               index === hour && "outline-foreground outline outline-1"
             )}
             // oxlint-disable-next-line no-array-index-key -- One cell per hour.
             key={index}
             style={{
-              backgroundColor: "#005c23",
+              backgroundColor: PARK_GREEN,
               opacity: LEVEL_OPACITY[busyLevel(value)],
             }}
           />
         ))}
       </div>
-      {/* Each label sits over the first of its six hourly cells. */}
       <div className="text-muted-foreground mt-1 grid grid-cols-4 text-[10px]">
         <span>{hourLabel(0)}</span>
         <span>{hourLabel(6)}</span>
@@ -77,8 +137,49 @@ export const BusyHours = ({ busy, hour }: { busy: number[]; hour: number }) => {
   );
 };
 
-/** "Looking for a game" switch: shows the player by name for 45 minutes. */
-export const LookingToggle = ({
+const tileClass =
+  "border-border bg-card hover:bg-muted flex min-h-[5.5rem] flex-col items-start justify-between gap-2 rounded-xl border p-3 text-left transition-colors disabled:opacity-60";
+
+const TileBody = ({
+  icon: Icon,
+  label,
+  sub,
+}: {
+  icon: LucideIcon;
+  label: string;
+  sub: string;
+}) => (
+  <>
+    <span className="bg-primary/15 text-primary flex size-8 items-center justify-center rounded-lg">
+      <Icon className="size-4" />
+    </span>
+    <span className="min-w-0">
+      <span className="block text-sm leading-tight font-semibold">{label}</span>
+      <span className="text-muted-foreground block truncate text-[11px]">
+        {sub}
+      </span>
+    </span>
+  </>
+);
+
+export const Tile = ({
+  icon,
+  label,
+  onClick,
+  sub,
+}: {
+  icon: LucideIcon;
+  label: string;
+  onClick: () => void;
+  sub: string;
+}) => (
+  <button className={tileClass} onClick={onClick} type="button">
+    <TileBody icon={icon} label={label} sub={sub} />
+  </button>
+);
+
+/** One tap to show up as looking for a game; one tap to stop. */
+export const FindGameTile = ({
   data,
   mode,
 }: {
@@ -94,167 +195,237 @@ export const LookingToggle = ({
         onError: (error) => toast.error(error.message || "Could not update"),
         onSuccess: () =>
           toast.success(
-            on
-              ? "You're off the list"
-              : "Players here can see you're looking for a game"
+            on ? "You're off the list" : "Players here can see you want a game"
           ),
       }
     );
   return (
-    <section
-      className="border-border bg-card mt-4 border p-3"
+    <div
+      className={cn(
+        tileClass,
+        "relative",
+        on && "border-primary bg-primary/10 hover:bg-primary/10"
+      )}
       data-testid="looking-toggle"
     >
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-sm font-semibold">
-            {on ? "You're looking for a game" : "Looking for a game?"}
-          </p>
-          <p className="text-muted-foreground text-xs">
-            {on
-              ? `Until ${new Date(data.viewerLookingUntil ?? "").toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}. Players here see your name.`
-              : "Players here see your name for 45 minutes."}
-          </p>
-        </div>
-        <button
-          className={actionClass(!on)}
-          disabled={mode.setLooking.isPending}
-          onClick={toggle}
-          type="button"
-        >
-          {on ? "Stop" : "I'm looking"}
-        </button>
-      </div>
-      {on ? null : (
-        <div className="mt-2 flex gap-2">
-          {MATCH_MODES.map((option) => (
-            <button
-              aria-pressed={matchMode === option.value}
-              className={cn(
-                "border px-3 py-1 text-xs font-semibold",
-                matchMode === option.value
-                  ? "border-primary bg-primary text-primary-foreground"
-                  : "border-border"
-              )}
-              key={option.value}
-              onClick={() => setMatchMode(option.value)}
-              type="button"
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
-      )}
-    </section>
+      <button
+        aria-pressed={on}
+        className="absolute inset-0 rounded-xl"
+        disabled={mode.setLooking.isPending}
+        onClick={toggle}
+        type="button"
+      >
+        <span className="sr-only">
+          {on ? "Stop looking for a game" : `Find a ${matchMode} game`}
+        </span>
+      </button>
+      <span className="pointer-events-none flex w-full items-start justify-between">
+        <span className="bg-primary/15 text-primary flex size-8 items-center justify-center rounded-lg">
+          <UserSearch className="size-4" />
+        </span>
+        {on ? null : (
+          <span className="pointer-events-auto relative flex gap-0.5 rounded-full border p-0.5">
+            {MATCH_MODES.map((option) => (
+              <button
+                aria-pressed={matchMode === option.value}
+                className={cn(
+                  "rounded-full px-1.5 py-0.5 text-[10px] font-semibold",
+                  matchMode === option.value
+                    ? "bg-primary text-primary-foreground"
+                    : "text-muted-foreground"
+                )}
+                key={option.value}
+                onClick={() => setMatchMode(option.value)}
+                type="button"
+              >
+                {option.label.slice(0, 1)}
+                <span className="sr-only">{option.label.slice(1)}</span>
+              </button>
+            ))}
+          </span>
+        )}
+      </span>
+      <span className="pointer-events-none min-w-0">
+        <span className="block text-sm leading-tight font-semibold">
+          {on ? "Looking for a game" : "Find a game"}
+        </span>
+        <span className="text-muted-foreground block truncate text-[11px]">
+          {on
+            ? `Until ${timeLabel(data.viewerLookingUntil ?? "")} · tap to stop`
+            : `Show you want ${matchMode}`}
+        </span>
+      </span>
+    </div>
   );
 };
 
-export const HiddenPlayersNote = ({ data }: { data: ActiveModeData }) => {
-  const note = hiddenPlayersNote(
-    data.playersHereCount,
-    data.playersHere.length
-  );
-  return note ? (
-    <p className="text-muted-foreground mt-2 text-xs">{note}</p>
-  ) : null;
-};
-
-/** Leagues that play here and what's coming up in the next 30 days. */
-export const HereAtThisPark = ({
+/** Park, event and league tiles share the same caster and go-live tiles. */
+export const CasterTile = ({
   data,
-  onClose,
+  onOpen,
 }: {
   data: ActiveModeData;
+  onOpen: () => void;
+}) => (
+  <Tile
+    icon={Video}
+    label={data.caster ? casterStatusLabel(data.caster) : "Request a caster"}
+    onClick={onOpen}
+    sub={data.caster ? "Tap for details" : casterAvailability(data.casterQuote)}
+  />
+);
+
+export const GoLiveTile = ({ onClose }: { onClose: () => void }) => (
+  <Link className={tileClass} onClick={onClose} to="/u/studio/live">
+    <TileBody icon={Radio} label="Go live" sub="Stream from your phone" />
+  </Link>
+);
+
+/** The four park actions: find a game, challenge, caster, go live. */
+export const ParkTiles = ({
+  data,
+  mode,
+  onClose,
+  onView,
+}: {
+  data: ActiveModeData;
+  mode: ActiveMode;
   onClose: () => void;
+  onView: (view: SheetView) => void;
 }) => {
-  const { leagues, upcoming } = data.place;
+  const challengeable = data.playersHere.length;
   return (
-    <section className="mt-6" data-testid="here-at-this-park">
-      <h3 className="text-sm font-bold">Here at {data.venue.name}</h3>
-      {leagues.length === 0 && upcoming.length === 0 ? (
-        <p className="text-muted-foreground mt-2 text-xs">
-          {emptyPlaceNote(Boolean(data.event))}
+    <div className="grid grid-cols-2 gap-2">
+      <FindGameTile data={data} mode={mode} />
+      <Tile
+        icon={Swords}
+        label="Challenge"
+        onClick={() => onView("challenge")}
+        sub={
+          challengeable > 0
+            ? `${challengeable} player${challengeable === 1 ? "" : "s"} you can ask`
+            : "Friends and players looking"
+        }
+      />
+      <CasterTile data={data} onOpen={() => onView("caster")} />
+      <GoLiveTile onClose={onClose} />
+    </div>
+  );
+};
+
+const BackHeader = ({
+  onBack,
+  title,
+}: {
+  onBack: () => void;
+  title: string;
+}) => (
+  <div className="mb-3 flex items-center gap-2">
+    <button
+      aria-label="Back"
+      className="hover:bg-muted flex size-9 items-center justify-center rounded-lg"
+      onClick={onBack}
+      type="button"
+    >
+      <ChevronLeft className="size-5" />
+    </button>
+    <h3 className="text-base font-bold">{title}</h3>
+  </div>
+);
+
+/** Two taps: pick a player, pick when. Only friends and players looking. */
+export const ChallengeView = ({
+  data,
+  mode,
+  onBack,
+}: {
+  data: ActiveModeData;
+  mode: ActiveMode;
+  onBack: () => void;
+}) => {
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const send = (player: ActiveModePlayer, minutesFromNow: number) =>
+    mode.challenge.mutate(
+      {
+        challengedUserId: player.id,
+        matchMode: player.lookingFor ?? "singles",
+        minutesFromNow,
+        venueId: data.venue.id,
+        venueLabel: data.venue.name,
+      },
+      {
+        onError: (error) => toast.error(error.message || "Challenge not sent"),
+        onSuccess: () => {
+          setSentTo(player.id);
+          toast.success(`Challenge sent to ${player.name}`);
+        },
+      }
+    );
+  return (
+    <div data-testid="challenge-view">
+      <BackHeader onBack={onBack} title="Challenge someone here" />
+      {data.playersHere.length === 0 ? (
+        <p className="border-border text-muted-foreground rounded-xl border p-4 text-sm">
+          No friends or players looking for a game here right now. Tap Find a
+          game so others can challenge you.
         </p>
-      ) : null}
-      {leagues.length > 0 ? (
-        <ul className="mt-2">
-          {leagues.map((league) => (
-            <li className="border-border border-t py-2" key={league.id}>
-              <Link
-                className="flex items-center justify-between gap-3"
-                onClick={onClose}
-                params={{ id: league.id }}
-                to="/leagues/$id"
-              >
-                <span className="min-w-0">
-                  <span className="block truncate text-sm font-semibold">
-                    {league.name}
-                  </span>
-                  <span className="text-muted-foreground block text-xs">
-                    League · {matchupLabel(league.matchupType)} ·{" "}
-                    {leagueWhen(league.dayOfWeek, league.startTime)} ·{" "}
-                    {feeLabel(league.entryFeeCents)}
-                  </span>
-                </span>
-                <span className="shrink-0 text-xs font-semibold">
-                  {league.joined ? "Joined" : "View"}
-                </span>
-              </Link>
+      ) : (
+        <ul className="grid gap-2">
+          {data.playersHere.map((player) => (
+            <li
+              className="border-border bg-card rounded-xl border p-3"
+              key={player.id}
+            >
+              <div className="flex items-center gap-3">
+                <Avatar player={player} />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold">
+                    {player.name}
+                  </p>
+                  <p className="text-muted-foreground truncate text-xs">
+                    {playerTag(player)}
+                  </p>
+                </div>
+              </div>
+              {sentTo === player.id ? (
+                <p className="text-primary mt-2 text-xs font-semibold">
+                  Challenge sent
+                </p>
+              ) : (
+                <div className="mt-2 flex gap-1.5">
+                  {CHALLENGE_DELAYS.map((option) => (
+                    <button
+                      className="border-border hover:bg-muted h-9 flex-1 rounded-full border text-xs font-semibold disabled:opacity-60"
+                      disabled={mode.challenge.isPending}
+                      key={option.minutes}
+                      onClick={() => send(player, option.minutes)}
+                      type="button"
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+              )}
             </li>
           ))}
         </ul>
-      ) : null}
-      {upcoming.length > 0 ? (
-        <>
-          <p className="text-muted-foreground mt-3 text-xs font-semibold">
-            Coming up
-          </p>
-          <ul className="mt-1">
-            {upcoming.map((item) => (
-              <li className="border-border border-t py-2" key={item.id}>
-                <Link
-                  className="flex items-center justify-between gap-3"
-                  onClick={onClose}
-                  params={{ id: item.id }}
-                  to="/events/$id"
-                >
-                  <span className="min-w-0">
-                    <span className="block truncate text-sm font-semibold">
-                      {item.name}
-                    </span>
-                    <span className="text-muted-foreground block text-xs">
-                      {new Date(item.startsAt).toLocaleString([], {
-                        day: "numeric",
-                        hour: "numeric",
-                        minute: "2-digit",
-                        month: "short",
-                        weekday: "short",
-                      })}{" "}
-                      · {feeLabel(item.entryFeeCents)}
-                    </span>
-                  </span>
-                  <span className="shrink-0 text-xs font-semibold">View</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </>
-      ) : null}
-    </section>
+      )}
+    </div>
   );
 };
 
-/** Request a caster in a few taps: pick a package, send, then pay. */
-export const CasterSection = ({
+/** Request a caster: the first package is picked, so it is one tap to send. */
+export const CasterView = ({
   data,
   mode,
   now,
+  onBack,
 }: {
   data: ActiveModeData;
   mode: ActiveMode;
   now: number;
+  onBack: () => void;
 }) => {
-  const [picking, setPicking] = useState(false);
   const [choice, setChoice] = useState<CasterPackage | null>(null);
   const options = casterOptions(data.casterQuote, data.event, now);
   const selected = options.find((option) => option.id === choice) ?? options[0];
@@ -283,7 +454,6 @@ export const CasterSection = ({
       {
         onError: (error) => toast.error(error.message || "Request not sent"),
         onSuccess: (result) => {
-          setPicking(false);
           if (casterNeedsPayment(result.job)) {
             pay(result.job.id);
           } else {
@@ -296,106 +466,143 @@ export const CasterSection = ({
 
   if (job) {
     return (
-      <section
-        className="border-border bg-card mt-4 border p-3"
-        data-testid="caster-status"
-      >
-        <p className="text-sm font-semibold">{casterStatusLabel(job)}</p>
-        <p className="text-muted-foreground text-xs">
-          {job.requestedHours} hr{job.requestedHours === 1 ? "" : "s"}
-          {job.priceCents > 0 ? ` · ${formatMoney(job.priceCents)}` : ""}
-        </p>
-        <div className="mt-2 grid grid-cols-2 gap-2">
-          {casterNeedsPayment(job) ? (
-            <button
-              className={actionClass(true)}
-              disabled={mode.payCaster.isPending}
-              onClick={() => pay(job.id)}
-              type="button"
-            >
-              Pay {formatMoney(job.priceCents)} to send
-            </button>
-          ) : null}
-          <Link className={actionClass()} to="/u/casts">
-            Details
-          </Link>
-        </div>
-      </section>
+      <div data-testid="caster-status">
+        <BackHeader onBack={onBack} title="Your caster" />
+        <section className="border-border bg-card rounded-xl border p-4">
+          <p className="text-sm font-semibold">{casterStatusLabel(job)}</p>
+          <p className="text-muted-foreground text-xs">
+            {job.requestedHours} hr{job.requestedHours === 1 ? "" : "s"}
+            {job.priceCents > 0 ? ` · ${formatMoney(job.priceCents)}` : ""}
+          </p>
+          <div className="mt-3 grid gap-2">
+            {casterNeedsPayment(job) ? (
+              <button
+                className={actionClass(true)}
+                disabled={mode.payCaster.isPending}
+                onClick={() => pay(job.id)}
+                type="button"
+              >
+                Pay {formatMoney(job.priceCents)} to send
+              </button>
+            ) : null}
+            <Link className={actionClass()} to="/u/casts">
+              Details
+            </Link>
+          </div>
+        </section>
+      </div>
     );
   }
 
   return (
-    <section
-      className="border-border bg-card mt-4 border p-3"
-      data-testid="caster-request"
-    >
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-sm font-semibold">Get this filmed</p>
-          <p className="text-muted-foreground text-xs">
-            {casterAvailability(data.casterQuote)}
-          </p>
-        </div>
-        {picking ? null : (
+    <div data-testid="caster-request">
+      <BackHeader onBack={onBack} title="Request a caster" />
+      <p className="text-muted-foreground mb-2 text-xs">
+        {casterAvailability(data.casterQuote)}
+      </p>
+      <div className="grid gap-2">
+        {options.map((option) => (
           <button
-            className={actionClass()}
-            onClick={() => setPicking(true)}
+            aria-pressed={selected?.id === option.id}
+            className={cn(
+              "flex h-12 items-center justify-between rounded-xl border px-3 text-left text-sm",
+              selected?.id === option.id
+                ? "border-primary bg-primary/10"
+                : "border-border"
+            )}
+            key={option.id}
+            onClick={() => setChoice(option.id)}
             type="button"
           >
-            Request a caster
+            <span className="font-semibold">
+              {option.label}
+              <span className="text-muted-foreground font-normal">
+                {" "}
+                · {option.hours} hr{option.hours === 1 ? "" : "s"}
+              </span>
+            </span>
+            <span className="text-muted-foreground text-xs">
+              {option.priceLabel}
+            </span>
           </button>
-        )}
+        ))}
       </div>
-      {picking ? (
-        <>
-          <div className="mt-3 grid gap-2">
-            {options.map((option) => (
-              <button
-                aria-pressed={selected?.id === option.id}
-                className={cn(
-                  "flex items-center justify-between border px-3 py-2 text-left text-sm",
-                  selected?.id === option.id
-                    ? "border-primary"
-                    : "border-border"
-                )}
-                key={option.id}
-                onClick={() => setChoice(option.id)}
-                type="button"
+      <button
+        className={cn(actionClass(true), "mt-3 w-full")}
+        disabled={mode.requestCaster.isPending || mode.payCaster.isPending}
+        onClick={send}
+        type="button"
+      >
+        {mode.requestCaster.isPending ? "Sending…" : "Send request"}
+      </button>
+    </div>
+  );
+};
+
+/**
+ * Up to two leagues or events at this park, then the park page for the
+ * rest. Leagues first: they are the reason to come back every week.
+ */
+export const AtThisPark = ({
+  data,
+  onClose,
+}: {
+  data: ActiveModeData;
+  onClose: () => void;
+}) => {
+  const rows = [
+    ...data.place.leagues.map((league) => ({
+      icon: Trophy,
+      id: league.id,
+      kind: "league" as const,
+      name: league.name,
+      sub: `${leagueWhen(league.dayOfWeek, league.startTime)} · ${league.joined ? "Joined" : feeLabel(league.entryFeeCents)}`,
+    })),
+    ...data.place.upcoming
+      .filter((item) => item.id !== data.event?.id)
+      .map((item) => ({
+        icon: CalendarDays,
+        id: item.id,
+        kind: "event" as const,
+        name: item.name,
+        sub: `${new Date(item.startsAt).toLocaleString([], { day: "numeric", hour: "numeric", minute: "2-digit", month: "short", weekday: "short" })} · ${feeLabel(item.entryFeeCents)}`,
+      })),
+  ].slice(0, 2);
+  return (
+    <section className="mt-4" data-testid="here-at-this-park">
+      {rows.length > 0 ? (
+        <ul className="border-border bg-card divide-border divide-y rounded-xl border">
+          {rows.map((row) => (
+            <li key={row.id}>
+              <Link
+                className="flex items-center gap-3 px-3 py-2.5"
+                onClick={onClose}
+                params={{ id: row.id }}
+                to={row.kind === "league" ? "/leagues/$id" : "/events/$id"}
               >
-                <span className="font-semibold">
-                  {option.label}
-                  <span className="text-muted-foreground font-normal">
-                    {" "}
-                    · {option.hours} hr{option.hours === 1 ? "" : "s"}
+                <row.icon className="text-muted-foreground size-4 shrink-0" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-semibold">
+                    {row.name}
+                  </span>
+                  <span className="text-muted-foreground block truncate text-xs">
+                    {row.sub}
                   </span>
                 </span>
-                <span className="text-muted-foreground text-xs">
-                  {option.priceLabel}
-                </span>
-              </button>
-            ))}
-          </div>
-          <div className="mt-2 grid grid-cols-2 gap-2">
-            <button
-              className={actionClass()}
-              onClick={() => setPicking(false)}
-              type="button"
-            >
-              Cancel
-            </button>
-            <button
-              className={actionClass(true)}
-              disabled={
-                mode.requestCaster.isPending || mode.payCaster.isPending
-              }
-              onClick={send}
-              type="button"
-            >
-              {mode.requestCaster.isPending ? "Sending…" : "Send request"}
-            </button>
-          </div>
-        </>
+                <ChevronRight className="text-muted-foreground size-4 shrink-0" />
+              </Link>
+            </li>
+          ))}
+        </ul>
       ) : null}
+      <Link
+        className={cn(actionClass(), "mt-2 w-full")}
+        onClick={onClose}
+        params={{ id: data.venue.id }}
+        to="/venues/$id"
+      >
+        Park page
+      </Link>
     </section>
   );
 };

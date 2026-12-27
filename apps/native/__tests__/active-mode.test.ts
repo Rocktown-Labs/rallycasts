@@ -41,6 +41,7 @@ import {
   EMPTY_PLAYERS_HINT,
   emptyPlaceNote,
   emptyPlayersHint,
+  heatCaption,
   recordLine,
 } from "../lib/active-mode";
 
@@ -117,7 +118,7 @@ describe("active mode", () => {
   it("shows park, countdown and live bar text", () => {
     expect(activeBarText(base, NOW)).toEqual({
       dot: "park",
-      subtitle: "No one else checked in",
+      subtitle: "No one else here yet",
       title: "Zilker Park",
     });
     expect(activeBarText({ ...base, playersHereCount: 1 }, NOW).subtitle).toBe("1 player here");
@@ -241,9 +242,7 @@ describe("tournament play", () => {
     expect(recordLine(done)).toBeNull();
   });
   it("nudges the bar when the player has something to do", () => {
-    expect(activeBarText({ ...base, event: inState("check_in_open") }, NOW).subtitle).toBe(
-      "Check in now"
-    );
+    expect(activeBarText({ ...base, event: inState("check_in_open") }, NOW).subtitle).toBe("Check-in is open");
     expect(activeBarText({ ...base, event: inState("match_ready") }, NOW).subtitle).toBe(
       "You're up on Court 3"
     );
@@ -256,7 +255,8 @@ describe("tournament play", () => {
   });
 
   it("gives each state one main card and action", () => {
-    expect(tournamentCard(inState("check_in_open")).action).toBe("check_in");
+    // Arriving checks the player in, so there is no check-in button.
+    expect(tournamentCard(inState("check_in_open")).action).toBeNull();
     const ready = tournamentCard(inState("match_ready"));
     expect(ready.title).toBe("You're up on Court 3");
     expect(ready.detail).toBe("vs Rival · Round 2");
@@ -314,6 +314,12 @@ describe("tournament play", () => {
 });
 
 describe("park mode", () => {
+  it("captions the live count without naming anyone", () => {
+    expect(heatCaption(0)).toBe("Just you here right now");
+    expect(heatCaption(1)).toBe("other player here now");
+    expect(heatCaption(6)).toBe("other players here now");
+  });
+
   it("words empty states for where the player is", () => {
     expect(emptyPlayersHint(true)).toMatch(/^You're the only one/u);
     expect(emptyPlayersHint(false)).toBe(EMPTY_PLAYERS_HINT);

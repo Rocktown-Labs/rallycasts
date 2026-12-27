@@ -20,13 +20,16 @@ import { useLocationConsent } from "@/lib/hooks/use-location-consent";
 /**
  * Web Active Mode follows the existing location opt-in: it only reads the
  * browser location after the player turned on location sharing, and never
- * opens a browser prompt on its own.
+ * opens a browser prompt on its own. Each read is the geofence: inside a
+ * park the server counts the player as here (and checks them in to their
+ * event), outside every park it takes them off.
  */
 const LOCATION_REFRESH_MS = 2 * 60_000;
 
 export const activeModeKeys = {
   all: ["active-mode"] as const,
-  at: (lat: number, lng: number) => ["active-mode", lat, lng] as const,
+  at: (lat: number, lng: number, ghost: boolean) =>
+    ["active-mode", lat, lng, ghost] as const,
 };
 
 interface Coordinates {
@@ -125,9 +128,13 @@ export const useActiveMode = () => {
   const signedIn = Boolean(session?.user);
   const coords = useBrowserLocation(signedIn && hasConsent);
   const queryClient = useQueryClient();
+  const [hidden, setHidden] = useState(false);
 
   const query = useQuery({
     enabled: signedIn && coords !== null,
+    // Keep the last answer while the key changes (a new spot or hiding),
+    // so the bar doesn't blink and "hidden" doesn't reset mid-fetch.
+    placeholderData: (previous) => previous,
     queryFn: async () => {
       const url = new URL(apiUrl("/active-mode"));
       url.searchParams.set("lat", String(coords?.lat));
@@ -136,17 +143,20 @@ export const useActiveMode = () => {
       if (tz) {
         url.searchParams.set("tz", tz);
       }
+      if (hidden) {
+        // Hidden for today: not counted at the park either.
+        url.searchParams.set("ghost", "1");
+      }
       return readJson<ActiveModeResponse>(
         await fetch(url, { credentials: "include" })
       );
     },
-    queryKey: activeModeKeys.at(coords?.lat ?? 0, coords?.lng ?? 0),
+    queryKey: activeModeKeys.at(coords?.lat ?? 0, coords?.lng ?? 0, hidden),
     refetchInterval: 60_000,
     staleTime: 30_000,
   });
 
   const venueId = query.data?.venue?.id ?? null;
-  const [hidden, setHidden] = useState(false);
 
   useEffect(() => {
     if (!venueId) {
@@ -183,18 +193,6 @@ export const useActiveMode = () => {
   const invalidate = () =>
     queryClient.invalidateQueries({ queryKey: activeModeKeys.all });
 
-  const checkIn = useMutation({
-    mutationFn: (id: string) =>
-      postJson(`/venues/${encodeURIComponent(id)}/check-in`),
-    onSettled: invalidate,
-  });
-
-  const checkOut = useMutation({
-    mutationFn: (id: string) =>
-      postJson(`/venues/${encodeURIComponent(id)}/check-out`),
-    onSettled: invalidate,
-  });
-
   const challenge = useMutation({
     mutationFn: (input: {
       challengedUserId: string;
@@ -220,24 +218,6 @@ export const useActiveMode = () => {
     }
     return coords;
   };
-
-  /** Tournament check-in. Also marks the player at the park if needed. */
-  const eventCheckIn = useMutation({
-    mutationFn: async (eventId: string) => {
-      const result = await postJson(
-        `/active-mode/events/${encodeURIComponent(eventId)}/check-in`,
-        here()
-      );
-      const { data } = query;
-      if (venueId && !(data && "viewerHere" in data && data.viewerHere)) {
-        await postJson(`/venues/${encodeURIComponent(venueId)}/check-in`).catch(
-          () => null
-        );
-      }
-      return result;
-    },
-    onSettled: invalidate,
-  });
 
   /** Report or confirm a match score; the opponent confirms the same score. */
   const reportScore = useMutation({
@@ -295,10 +275,7 @@ export const useActiveMode = () => {
 
   return {
     challenge,
-    checkIn,
-    checkOut,
     data: query.data,
-    eventCheckIn,
     hidden,
     hideForToday,
     payCaster,

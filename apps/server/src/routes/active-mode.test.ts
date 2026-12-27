@@ -167,7 +167,8 @@ describe("active mode route", () => {
       playersHere: [],
       playersHereCount: 1,
       venue: { id: venueId, name: "Active Mode Park" },
-      viewerHere: false,
+      // Inside the geofence means here, with nothing to tap.
+      viewerHere: true,
     });
 
     await post(`/api/v1/venues/${venueId}/check-in`, viewer.cookie);
@@ -239,13 +240,26 @@ describe("active mode route", () => {
       round: 1,
     });
 
+    // Away from the park, check-in is open but waits for the player.
+    const fromHome = await get(
+      `/api/v1/active-mode?lat=${park.away.lat}&lng=${park.away.lng}`,
+      viewer.cookie
+    );
+    await expect(fromHome.json()).resolves.toMatchObject({ venue: null });
+    const [waiting] = await db
+      .select({ status: eventRegistration.status })
+      .from(eventRegistration)
+      .where(eq(eventRegistration.userId, viewer.id));
+    expect(waiting?.status).toBe("registered");
+
+    // Arriving inside the geofence checks them in.
     const before = await park.at(viewer.cookie);
     expect(before.event).toMatchObject({
       courts: [{ courtLabel: "Court 2", mine: true, sideTwo: "Court Rival" }],
       nextMatch: { courtLabel: "Court 2", viewerSide: "one" },
       phase: "live",
       schedule: [{ id: matchId, opponentLabel: "Court Rival" }],
-      viewer: { state: "check_in_open" },
+      viewer: { checkedIn: true, state: "match_ready" },
     });
 
     const tooFar = await postJson(
@@ -404,6 +418,49 @@ describe("active mode route", () => {
     expect(
       theirs.playersHere.find((row: { id: string }) => row.id === viewer.id)
     ).toMatchObject({ lookingFor: "doubles" });
+  });
+
+  it("counts players who walk in and drops them when they walk out", async () => {
+    const park = await createPark();
+    const viewer = await signUp("Walk In");
+    const other = await signUp("Walk Around");
+    const at = (cookie: string, lat: number, extra = "") =>
+      get(
+        `/api/v1/active-mode?lat=${lat}&lng=${park.longitude}${extra}`,
+        cookie
+      ).then(
+        // oxlint-disable-next-line typescript/no-explicit-any -- Tests read loose JSON.
+        (response) => response.json() as Promise<Record<string, any>>
+      );
+
+    await park.at(other.cookie);
+    const arrived = await park.at(viewer.cookie);
+    expect(arrived).toMatchObject({ playersHereCount: 1, viewerHere: true });
+    // Strangers are counted, never named.
+    expect(arrived.playersHere).toEqual([]);
+    // The visit feeds the busy-hours heat map.
+    expect(Math.max(...arrived.place.busyByHour)).toBe(100);
+
+    // Drifting just past the edge does not drop them.
+    const edge = await at(other.cookie, park.latitude + 0.0024);
+    expect(edge).toMatchObject({
+      venue: { id: park.venueId },
+      viewerHere: true,
+    });
+
+    const left = await at(other.cookie, park.latitude + 0.02);
+    expect(left.venue).toBeNull();
+    const afterLeaving = await park.at(viewer.cookie);
+    expect(afterLeaving.playersHereCount).toBe(0);
+
+    // Coming back counts them again; hiding for today takes them off.
+    await park.at(other.cookie);
+    const before = await park.at(viewer.cookie);
+    expect(before.playersHereCount).toBe(1);
+    const ghost = await at(other.cookie, park.latitude, "&ghost=1");
+    expect(ghost).toMatchObject({ viewerHere: false });
+    const hiddenView = await park.at(viewer.cookie);
+    expect(hiddenView.playersHereCount).toBe(0);
   });
 
   it("lists what is coming up at the park", async () => {

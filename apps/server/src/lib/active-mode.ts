@@ -14,6 +14,12 @@ export const geofenceRadiusMeters = (courtCount: number | null | undefined) =>
 /** Largest radius above, used for the bounding-box prefilter. */
 export const MAX_GEOFENCE_RADIUS_METERS = 300;
 
+/**
+ * A player already at a park stays there until they are this far past its
+ * edge, so GPS drift at the boundary doesn't flip them in and out.
+ */
+export const GEOFENCE_EXIT_BUFFER_METERS = 75;
+
 const toRadians = (degrees: number) => (degrees * Math.PI) / 180;
 
 export const distanceMeters = (
@@ -72,12 +78,25 @@ export const pickVenueInside = <T extends VenueCandidate>(
   return best;
 };
 
+/** True while a player already here is still close enough to stay. */
+export const stillInside = (
+  point: { latitude: number; longitude: number },
+  venue: VenueCandidate
+) =>
+  distanceMeters(point, venue) <=
+  geofenceRadiusMeters(venue.courtCount) + GEOFENCE_EXIT_BUFFER_METERS;
+
 /** How far ahead an upcoming event still counts as "the event here". */
 export const EVENT_LOOKAHEAD_MS = 12 * HOUR_MS;
 /** Events without an end time are treated as running this long. */
 export const DEFAULT_EVENT_LENGTH_MS = 8 * HOUR_MS;
 /** Presence entries older than this are stale (the DO never expires them). */
 export const PRESENCE_TTL_MS = 4 * HOUR_MS;
+/**
+ * The app reports where a player is every couple of minutes while it is
+ * open. A player it hasn't heard from in this long has left the park.
+ */
+export const PRESENCE_SEEN_TTL_MS = 45 * MINUTE_MS;
 
 export type ActiveEventPhase = "upcoming" | "check_in" | "live";
 
@@ -134,11 +153,23 @@ export const pickActiveEvent = <
   return current[0] ?? null;
 };
 
-export const freshPresence = <T extends { enteredAt: string }>(
+/**
+ * Players still here. One the app has been reporting drops out soon after
+ * it stops; a manual or Radar check-in lasts PRESENCE_TTL_MS.
+ */
+export const freshPresence = <
+  T extends { enteredAt: string; lastSeenAt?: string },
+>(
   entries: T[],
   now: Date
 ) =>
   entries.filter((entry) => {
+    if (entry.lastSeenAt) {
+      const seen = Date.parse(entry.lastSeenAt);
+      return (
+        Number.isFinite(seen) && now.getTime() - seen <= PRESENCE_SEEN_TTL_MS
+      );
+    }
     const entered = Date.parse(entry.enteredAt);
     return (
       Number.isFinite(entered) && now.getTime() - entered <= PRESENCE_TTL_MS

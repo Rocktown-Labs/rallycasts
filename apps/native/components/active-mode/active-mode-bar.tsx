@@ -1,48 +1,33 @@
-import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import React, { useEffect, useState } from "react";
-import {
-  Alert,
-  Modal,
-  Pressable,
-  ScrollView,
-  Text,
-  View,
-} from "react-native";
+import { Modal, Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { OPS_GREEN } from "@/components/leagues/ops-ui";
 import {
   activeBarText,
-  CHALLENGE_DELAYS,
   clockOffsetMs,
-  countdownParts,
-  emptyPlayersHint,
-  hereFor,
-  initials,
+  formatCountdown,
   isInsideVenue,
   leagueIsOn,
   livePhase,
-  playersHereSummary,
-  playerTag,
   sheetKicker,
   venueLine,
-  startsLine,
   type ActiveModeData,
-  type ActiveModePlayer,
 } from "@/lib/active-mode";
 import { useActiveMode } from "@/lib/hooks/use-active-mode";
 import { useTabContentInset } from "@/lib/tab-bar-inset";
 
 import {
-  BusyHours,
-  CasterSection,
-  HereAtThisPark,
-  HiddenPlayersNote,
-  LookingToggle,
+  AtThisPark,
+  CasterView,
+  ChallengeView,
+  EventTiles,
+  HeatCard,
+  ParkTiles,
   QuickAction,
   TournamentCard,
-  TournamentDetails,
+  type SheetView,
 } from "./active-mode-sections";
 
 const LIVE_RED = "#da3633";
@@ -62,90 +47,36 @@ const useServerNow = (serverTime: string | undefined, tick: boolean) => {
   return now;
 };
 
-const timeLabel = (iso: string) =>
-  new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-
-const Countdown = ({ ms }: { ms: number }) => {
-  const parts = countdownParts(ms);
-  const tiles: Array<[string, string]> = [
-    [parts.hours, "hrs"],
-    [parts.minutes, "min"],
-    [parts.seconds, "sec"],
-  ];
-  return (
-    <View
-      accessibilityLabel={`Starts in ${parts.hours} hours ${parts.minutes} minutes`}
-      className="mt-3 flex-row gap-2"
-    >
-      {tiles.map(([value, label]) => (
-        <View
-          className="flex-1 items-center rounded-xl border border-border bg-background py-2"
-          key={label}
-        >
-          <Text
-            className="text-2xl font-bold text-foreground"
-            style={{ fontVariant: ["tabular-nums"] }}
-          >
-            {value}
-          </Text>
-          <Text className="text-[11px] text-muted">{label}</Text>
-        </View>
-      ))}
-    </View>
-  );
+/** "Live" with a red dot, or a countdown to the start. */
+const statusLine = (data: ActiveModeData, now: number) => {
+  const { event, league, venue } = data;
+  if (event && event.viewer.state !== "finished") {
+    const live = livePhase(event, now) === "live";
+    return {
+      live,
+      text: live
+        ? `Live · ${venue.name}`
+        : `Starts in ${formatCountdown(Date.parse(event.startsAt) - now)} · ${venue.name}`,
+    };
+  }
+  if (league) {
+    const live = leagueIsOn(league, now);
+    return {
+      live,
+      text: live
+        ? `Week ${league.sessionNumber} is on · ${venue.name}`
+        : `Week ${league.sessionNumber} in ${formatCountdown(
+            Date.parse(league.scheduledAt) - now
+          )} · ${venue.name}`,
+    };
+  }
+  return { live: false, text: venueLine(data) };
 };
 
-const PlayerRow = ({
-  now,
-  onChallenge,
-  onOpen,
-  player,
-}: {
-  now: number;
-  onChallenge: () => void;
-  onOpen: () => void;
-  player: ActiveModePlayer;
-}) => (
-  <View className="flex-row items-center gap-3 border-t border-border py-2.5">
-    <Pressable
-      accessibilityRole="button"
-      className="flex-1 flex-row items-center gap-3"
-      onPress={onOpen}
-    >
-      {player.image ? (
-        <Image
-          contentFit="cover"
-          source={{ uri: player.image }}
-          style={{ borderRadius: 18, height: 36, width: 36 }}
-        />
-      ) : (
-        <View className="h-9 w-9 items-center justify-center rounded-full bg-background">
-          <Text className="text-xs font-bold text-foreground">
-            {initials(player.name)}
-          </Text>
-        </View>
-      )}
-      <View className="flex-1">
-        <Text className="text-sm font-semibold text-foreground" numberOfLines={1}>
-          {player.name}
-        </Text>
-        <Text className="text-xs text-muted" numberOfLines={1}>
-          {[playerTag(player), hereFor(player.enteredAt, now)].filter(Boolean).join(" · ")}
-        </Text>
-      </View>
-    </Pressable>
-    <Pressable
-      accessibilityLabel={`Challenge ${player.name}`}
-      accessibilityRole="button"
-      className="rounded-full px-3 py-1.5"
-      onPress={onChallenge}
-      style={{ backgroundColor: OPS_GREEN }}
-    >
-      <Text className="text-xs font-semibold text-white">Challenge</Text>
-    </Pressable>
-  </View>
-);
-
+/**
+ * A short bottom sheet, not a full page: header, one status card and four
+ * tiles. Challenge and caster open in place with a back arrow.
+ */
 const ActiveModeSheet = ({
   data,
   mode,
@@ -159,220 +90,133 @@ const ActiveModeSheet = ({
 }) => {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const [target, setTarget] = useState<ActiveModePlayer | null>(null);
+  const [view, setView] = useState<SheetView>("home");
   const { event, league, venue } = data;
+  const status = statusLine(data, now);
+  const home = () => setView("home");
 
   const go = (href: string) => {
     onClose();
     router.push(href as never);
   };
 
-  const toggleHere = () => {
-    const mutation = data.viewerHere ? mode.checkOut : mode.checkIn;
-    mutation.mutate(venue.id, {
-      onError: (error) =>
-        Alert.alert("Could not update", error instanceof Error ? error.message : ""),
-    });
-  };
-
-  const sendChallenge = (player: ActiveModePlayer, minutesFromNow: number) => {
-    mode.challenge.mutate(
-      {
-        challengedUserId: player.id,
-        matchMode: player.lookingFor ?? "singles",
-        minutesFromNow,
-        venueId: venue.id,
-        venueLabel: venue.name,
-      },
-      {
-        onError: (error) =>
-          Alert.alert(
-            "Challenge not sent",
-            error instanceof Error ? error.message : "Try again in a moment."
-          ),
-        onSuccess: () => {
-          setTarget(null);
-          Alert.alert("Challenge sent", `${player.name} will get a notification.`);
-        },
-      }
-    );
-  };
-
-  const phase = event ? livePhase(event, now) : null;
-  const leagueStarts = league ? Date.parse(league.scheduledAt) : 0;
-  const leagueLive = Boolean(league && leagueIsOn(league, now));
-  const hereLabel = data.viewerHere ? "Leave" : "I'm here";
-  const herePending = mode.checkIn.isPending || mode.checkOut.isPending;
-
   return (
     <Modal
       animationType="slide"
       onRequestClose={onClose}
-      presentationStyle="pageSheet"
+      presentationStyle="overFullScreen"
+      transparent
       visible
     >
-      <View className="flex-1 bg-background">
-        <View className="flex-row items-start justify-between border-b border-border px-5 pb-3 pt-5">
-          <View className="flex-1 pr-3">
-            <Text className="text-xs font-semibold uppercase text-muted">
-              {sheetKicker(data)}
-            </Text>
-            <Text className="mt-0.5 text-xl font-bold text-foreground">
-              {event?.name ?? league?.name ?? venue.name}
-            </Text>
-            <Text className="mt-0.5 text-xs text-muted">
-              {venueLine(data)}
-            </Text>
-          </View>
-          <Pressable accessibilityRole="button" hitSlop={12} onPress={onClose}>
-            <Text className="text-sm font-semibold text-foreground">Done</Text>
-          </Pressable>
-        </View>
-
-        <ScrollView
-          contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
-          className="flex-1 px-5"
+      <View className="flex-1 justify-end">
+        <Pressable
+          accessibilityLabel="Close"
+          accessibilityRole="button"
+          className="absolute inset-0 bg-black/50"
+          onPress={onClose}
+        />
+        <View
+          className="rounded-t-3xl border-t border-border bg-background"
+          style={{ maxHeight: "85%", paddingBottom: insets.bottom + 12 }}
         >
-          {event ? (
-            <>
-              {event.viewer.state === "finished" ? null : (
-                <View className="mt-4 rounded-2xl border border-border bg-surface p-4">
-                  {phase === "live" ? (
-                    <View className="flex-row items-center gap-2">
-                      <View
-                        className="h-2 w-2 rounded-full"
-                        style={{ backgroundColor: LIVE_RED }}
-                      />
-                      <Text className="text-sm font-semibold text-foreground">Live now</Text>
-                    </View>
-                  ) : (
-                    <Countdown ms={Date.parse(event.startsAt) - now} />
-                  )}
-                  <Text className="mt-3 text-xs text-muted">
-                    {startsLine(
-                      phase ?? "upcoming",
-                      timeLabel(event.startsAt),
-                      timeLabel(event.checkInOpensAt)
-                    )}
-                  </Text>
-                </View>
-              )}
-              <TournamentCard event={event} go={go} mode={mode} />
-            </>
-          ) : league ? (
-            <View className="mt-4 rounded-2xl border border-border bg-surface p-4">
-              <Text className="text-xs font-semibold text-foreground">
-                Week {league.sessionNumber}
+          <View className="items-center pt-2">
+            <View className="h-1 w-10 rounded-full bg-border" />
+          </View>
+          <View className="flex-row items-start justify-between px-5 pb-3 pt-3">
+            <View className="flex-1 pr-3">
+              <Text className="text-[11px] font-semibold uppercase text-muted">
+                {sheetKicker(data)}
               </Text>
-              {leagueLive ? (
-                <Text className="mt-1 text-sm font-semibold text-foreground">
-                  On now
+              <Text
+                className="mt-0.5 text-lg font-bold text-foreground"
+                numberOfLines={1}
+              >
+                {event?.name ?? league?.name ?? venue.name}
+              </Text>
+              <View className="mt-0.5 flex-row items-center gap-1.5">
+                {status.live ? (
+                  <View
+                    className="h-2 w-2 rounded-full"
+                    style={{ backgroundColor: LIVE_RED }}
+                  />
+                ) : null}
+                <Text
+                  className="flex-1 text-xs text-muted"
+                  numberOfLines={1}
+                  style={{ fontVariant: ["tabular-nums"] }}
+                >
+                  {status.text}
                 </Text>
-              ) : (
-                <Countdown ms={leagueStarts - now} />
-              )}
-              <Text className="mt-3 text-xs text-muted">
-                Starts {timeLabel(league.scheduledAt)}
-              </Text>
+              </View>
             </View>
-          ) : null}
-
-          <View className="mt-4 flex-row flex-wrap gap-2">
-            <QuickAction
-              label={hereLabel}
-              loading={herePending}
-              onPress={toggleHere}
-              primary={!data.viewerHere}
-            />
-            {event ? (
-              <QuickAction label="Event page" onPress={() => go(`/events/${event.id}`)} />
-            ) : league ? (
-              <QuickAction label="League" onPress={() => go(`/leagues/${league.id}`)} />
-            ) : (
-              <QuickAction label="Events" onPress={() => go("/(tabs)/events")} />
-            )}
-            <QuickAction label="Park page" onPress={() => go(`/venues/${venue.id}`)} />
+            <Pressable accessibilityRole="button" hitSlop={12} onPress={onClose}>
+              <Text className="text-sm font-semibold text-foreground">Done</Text>
+            </Pressable>
           </View>
 
-          {!event || event.viewer.state === "spectating" ? (
-            <LookingToggle data={data} mode={mode} />
-          ) : null}
-          <CasterSection data={data} mode={mode} now={now} />
-          {event ? <TournamentDetails event={event} go={go} /> : null}
-
-          <Text className="mt-6 text-sm font-bold text-foreground">
-            {playersHereSummary(data.playersHereCount, data.playersHere)}
-          </Text>
-          <HiddenPlayersNote data={data} />
-          {data.playersHereCount === 0 ? (
-            <Text className="mt-2 text-xs text-muted">
-              {emptyPlayersHint(data.viewerHere)}
-            </Text>
-          ) : (
-            <View className="mt-2">
-              {data.playersHere.map((player) => (
-                <View key={player.id}>
-                  <PlayerRow
-                    now={now}
-                    onChallenge={() => setTarget(player)}
-                    onOpen={() =>
-                      player.username ? go(`/players/${player.username}`) : undefined
-                    }
-                    player={player}
-                  />
-                  {target?.id === player.id ? (
-                    <View className="mb-2 rounded-xl border border-border bg-surface p-3">
-                      <Text className="text-xs text-muted">
-                        Play {player.name} here, {player.lookingFor ?? "singles"}:
-                      </Text>
-                      <View className="mt-2 flex-row flex-wrap gap-2">
-                        {CHALLENGE_DELAYS.map((option) => (
-                          <Pressable
-                            accessibilityRole="button"
-                            className="rounded-lg px-3 py-2"
-                            disabled={mode.challenge.isPending}
-                            key={option.minutes}
-                            onPress={() => sendChallenge(player, option.minutes)}
-                            style={{ backgroundColor: OPS_GREEN }}
-                          >
-                            <Text className="text-xs font-semibold text-white">
-                              {option.label}
-                            </Text>
-                          </Pressable>
-                        ))}
-                        <Pressable
-                          accessibilityRole="button"
-                          className="rounded-lg border border-border px-3 py-2"
-                          onPress={() => setTarget(null)}
-                        >
-                          <Text className="text-xs font-semibold text-foreground">
-                            Cancel
-                          </Text>
-                        </Pressable>
-                      </View>
-                    </View>
-                  ) : null}
-                </View>
-              ))}
-            </View>
-          )}
-
-          {event ? null : (
-            <BusyHours busy={data.place.busyByHour} hour={new Date(now).getHours()} />
-          )}
-          <HereAtThisPark data={data} go={go} />
-
-          <Pressable
-            accessibilityRole="button"
-            className="mt-6 items-center py-2"
-            onPress={() => {
-              void mode.hideForToday();
-              onClose();
-            }}
+          <ScrollView
+            className="px-5"
+            contentContainerStyle={{ paddingBottom: 8 }}
+            keyboardShouldPersistTaps="handled"
           >
-            <Text className="text-xs text-muted">Hide for today</Text>
-          </Pressable>
-        </ScrollView>
+            {view === "challenge" ? (
+              <ChallengeView data={data} mode={mode} onBack={home} />
+            ) : null}
+            {view === "caster" ? (
+              <CasterView data={data} mode={mode} now={now} onBack={home} />
+            ) : null}
+            {view === "home" && event ? (
+              <>
+                <TournamentCard event={event} go={go} mode={mode} />
+                <View className="mt-3">
+                  <EventTiles
+                    data={data}
+                    event={event}
+                    go={go}
+                    mode={mode}
+                    onView={setView}
+                  />
+                </View>
+                <View className="mt-3 flex-row">
+                  <QuickAction
+                    label="Event page"
+                    onPress={() => go(`/events/${event.id}`)}
+                  />
+                </View>
+              </>
+            ) : null}
+            {view === "home" && !event ? (
+              <>
+                <HeatCard data={data} hour={new Date(now).getHours()} />
+                <View className="mt-3">
+                  <ParkTiles data={data} mode={mode} onView={setView} />
+                </View>
+                {league ? (
+                  <View className="mt-3 flex-row">
+                    <QuickAction
+                      label="League night"
+                      onPress={() => go(`/leagues/${league.id}`)}
+                    />
+                  </View>
+                ) : (
+                  <AtThisPark data={data} go={go} />
+                )}
+              </>
+            ) : null}
+            {view === "home" ? (
+              <Pressable
+                accessibilityRole="button"
+                className="mt-3 items-center rounded-lg py-2"
+                onPress={() => {
+                  void mode.hideForToday();
+                  onClose();
+                }}
+              >
+                <Text className="text-xs text-muted">Hide me for today</Text>
+              </Pressable>
+            ) : null}
+          </ScrollView>
+        </View>
       </View>
     </Modal>
   );
@@ -380,8 +224,9 @@ const ActiveModeSheet = ({
 
 /**
  * Active Mode bar: a slim card above the tab bar that appears when the player
- * is inside a park's geofence. Tapping it opens quick actions for the park,
- * or for the tournament or league night happening there.
+ * is inside a park's geofence. Being inside is the check-in; walking out
+ * takes it away. Tapping it opens quick actions for the park, or for the
+ * tournament or league night happening there.
  */
 export const ActiveModeBar = () => {
   const mode = useActiveMode();

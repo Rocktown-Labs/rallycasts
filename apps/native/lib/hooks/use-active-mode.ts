@@ -27,13 +27,17 @@ import { leagueApiBase } from "@/lib/league-wave5-api";
  * Active Mode uses foreground location only ("While Using the App"). We check
  * when the tabs open, when the app returns to the foreground and every two
  * minutes while it stays open. We ask for permission once and never nag.
+ * Each read is the geofence: inside a park the server counts the player as
+ * here (and checks them in to their event), outside every park it takes
+ * them off. There is no check-in button.
  */
 const LOCATION_REFRESH_MS = 2 * 60_000;
 const ASKED_KEY = "active-mode:location-asked";
 
 export const activeModeKeys = {
-  at: (lat: number, lng: number) => ["active-mode", lat, lng] as const,
   all: ["active-mode"] as const,
+  at: (lat: number, lng: number, ghost: boolean) =>
+    ["active-mode", lat, lng, ghost] as const,
 };
 
 interface Coordinates {
@@ -129,9 +133,6 @@ const useForegroundLocation = (enabled: boolean) => {
   return coords;
 };
 
-const venueUrl = (venueId: string, action: "check-in" | "check-out") =>
-  `${leagueApiBase()}/api/v1/venues/${encodeURIComponent(venueId)}/${action}`;
-
 const postJson = (url: string, body?: unknown) =>
   readApiJson(
     fetchWithSessionCookies(url, {
@@ -147,9 +148,14 @@ export const useActiveMode = () => {
   const coords = useForegroundLocation(signedIn);
   const queryClient = useQueryClient();
 
+  const [hidden, setHidden] = useState(false);
+
   const query = useQuery({
     enabled: signedIn && coords !== null,
-    queryKey: activeModeKeys.at(coords?.lat ?? 0, coords?.lng ?? 0),
+    // Keep the last answer while the key changes (a new spot or hiding),
+    // so the bar doesn't blink and "hidden" doesn't reset mid-fetch.
+    placeholderData: (previous) => previous,
+    queryKey: activeModeKeys.at(coords?.lat ?? 0, coords?.lng ?? 0, hidden),
     queryFn: () => {
       const url = new URL(`${leagueApiBase()}/api/v1/active-mode`);
       url.searchParams.set("lat", String(coords?.lat));
@@ -157,6 +163,10 @@ export const useActiveMode = () => {
       const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
       if (tz) {
         url.searchParams.set("tz", tz);
+      }
+      if (hidden) {
+        // Hidden for today: not counted at the park either.
+        url.searchParams.set("ghost", "1");
       }
       return readApiJson<ActiveModeResponse>(
         fetchWithSessionCookies(url.toString())
@@ -167,7 +177,6 @@ export const useActiveMode = () => {
   });
 
   const venueId = query.data?.venue?.id ?? null;
-  const [hidden, setHidden] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -196,16 +205,6 @@ export const useActiveMode = () => {
   const invalidate = () =>
     queryClient.invalidateQueries({ queryKey: activeModeKeys.all });
 
-  const checkIn = useMutation({
-    mutationFn: (id: string) => postJson(venueUrl(id, "check-in")),
-    onSettled: invalidate,
-  });
-
-  const checkOut = useMutation({
-    mutationFn: (id: string) => postJson(venueUrl(id, "check-out")),
-    onSettled: invalidate,
-  });
-
   const challenge = useMutation({
     mutationFn: (input: {
       challengedUserId: string;
@@ -225,31 +224,12 @@ export const useActiveMode = () => {
       }),
   });
 
-
   const here = () => {
     if (!coords) {
       throw new Error("We can't see your location yet.");
     }
     return coords;
   };
-
-  /** Tournament check-in. Also marks the player at the park if needed. */
-  const eventCheckIn = useMutation({
-    mutationFn: async (eventId: string) => {
-      const result = await postJson(
-        `${leagueApiBase()}/api/v1/active-mode/events/${encodeURIComponent(eventId)}/check-in`,
-        here()
-      );
-      const data = query.data;
-      if (venueId && !(data && "viewerHere" in data && data.viewerHere)) {
-        await postJson(`${leagueApiBase()}/api/v1/venues/${encodeURIComponent(venueId)}/check-in`).catch(
-          () => null
-        );
-      }
-      return result;
-    },
-    onSettled: invalidate,
-  });
 
   /** Report or confirm a match score; the opponent confirms the same score. */
   const reportScore = useMutation({
@@ -305,10 +285,7 @@ export const useActiveMode = () => {
 
   return {
     challenge,
-    checkIn,
-    checkOut,
     data: query.data,
-    eventCheckIn,
     hidden,
     hideForToday,
     payCaster,

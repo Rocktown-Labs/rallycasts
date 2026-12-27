@@ -311,7 +311,7 @@ export const activeBarText = (data: ActiveModeData, now: number): BarText => {
 
 const playersHereLabel = (count: number) => {
   if (count === 0) {
-    return "No one else checked in";
+    return "No one else here yet";
   }
   return count === 1 ? "1 player here" : `${count} players here`;
 };
@@ -366,12 +366,12 @@ export const registrationLabel = (viewer: ActiveModeEvent["viewer"]) => {
 };
 
 export const EMPTY_PLAYERS_HINT =
-  "No one else has checked in yet. Tap I'm here so others can find you.";
+  "No one else is here yet. Players show up as they arrive.";
 
-/** Empty players line; once you're here, don't ask you to tap I'm here. */
+/** Empty players line. Arriving inside the geofence is what counts you. */
 export const emptyPlayersHint = (viewerHere: boolean) =>
   viewerHere
-    ? "You're the only one checked in right now. Others see you when they arrive."
+    ? "You're the only one here right now. Others see you when they arrive."
     : EMPTY_PLAYERS_HINT;
 
 /** Empty "Here at this park" line, without ignoring the event you're at. */
@@ -425,7 +425,7 @@ const stateNudge = (event: ActiveModeEvent) => {
   const court = event.nextMatch?.courtLabel;
   switch (event.viewer.state) {
     case "check_in_open": {
-      return "Check in now";
+      return "Check-in is open";
     }
     case "match_ready": {
       return court ? `You're up on ${court}` : "You're up";
@@ -463,7 +463,6 @@ export const pendingScoreText = (match: ActiveModeNextMatch) =>
     : null;
 
 export type PrimaryAction =
-  | "check_in"
   | "report_score"
   | "confirm_score"
   | "bracket"
@@ -510,9 +509,9 @@ export const tournamentCard = (event: ActiveModeEvent): TournamentCard => {
     }
     case "check_in_open": {
       return {
-        action: "check_in",
-        actionLabel: "Check in",
-        detail: "Tap when you're at the courts so the organizer knows you're here.",
+        action: null,
+        actionLabel: null,
+        detail: "You're checked in as soon as you're at the courts.",
         title: "Check-in is open",
       };
     }
@@ -702,7 +701,7 @@ export const playersHereSummary = (
   shown: ActiveModePlayer[]
 ) => {
   if (count === 0) {
-    return "No one else checked in";
+    return "No one else here yet";
   }
   const friends = shown.filter((player) => player.friend).length;
   const looking = shown.filter((player) => player.lookingFor).length;
@@ -872,3 +871,16 @@ export const casterStatusLabel = (job: ActiveModeCasterJob) => {
 
 export const casterNeedsPayment = (job: ActiveModeCasterJob) =>
   job.priceCents > 0 && job.paymentStatus === "unpaid";
+
+/* ---------- Condensed sheet ---------- */
+
+/** Caption under the live count on the heat card. Strangers stay a number. */
+export const heatCaption = (count: number) => {
+  if (count === 0) {
+    return "Just you here right now";
+  }
+  return count === 1 ? "other player here now" : "other players here now";
+};
+
+/** Web path where a player starts a live stream. */
+export const GO_LIVE_PATH = "/u/studio/live";
