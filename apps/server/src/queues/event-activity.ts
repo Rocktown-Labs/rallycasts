@@ -71,7 +71,11 @@ const chunk = <T>(rows: readonly T[], size: number): T[][] => {
   return chunks;
 };
 
-const getEventParticipants = (db: Db, eventId: string) =>
+const getEventParticipants = (
+  db: Db,
+  eventId: string,
+  options: { skipCheckedIn?: boolean } = {}
+) =>
   db
     .select({ userId: eventRegistration.userId })
     .from(eventRegistration)
@@ -79,7 +83,10 @@ const getEventParticipants = (db: Db, eventId: string) =>
       and(
         eq(eventRegistration.eventId, eventId),
         ne(eventRegistration.status, "cancelled"),
-        ne(eventRegistration.status, "waitlisted")
+        ne(eventRegistration.status, "waitlisted"),
+        options.skipCheckedIn
+          ? ne(eventRegistration.status, "checked_in")
+          : undefined
       )
     );
 
@@ -95,9 +102,10 @@ const notifyParticipants = async (
     href: string;
     title: string;
     type: "event";
-  }
+  },
+  options: { skipCheckedIn?: boolean } = {}
 ) => {
-  const participants = await getEventParticipants(db, eventId);
+  const participants = await getEventParticipants(db, eventId, options);
 
   for (const participant of participants) {
     // oxlint-disable-next-line eslint/no-await-in-loop -- notification fan-out / queue acking; sequential by design
@@ -689,6 +697,19 @@ const scoreLine = (match: {
     ? ""
     : ` ${match.playerOneScore}-${match.playerTwoScore}`;
 
+/** The score from one player's side, theirs first, like Active Mode shows it. */
+const scoreLineFor = (
+  score: { playerOneScore: number | null; playerTwoScore: number | null },
+  match: { playerTwoUserId: string | null },
+  userId: string
+) =>
+  match.playerTwoUserId === userId
+    ? scoreLine({
+        playerOneScore: score.playerTwoScore,
+        playerTwoScore: score.playerOneScore,
+      })
+    : scoreLine(score);
+
 /**
  * Score notifications reach the players on court, not just the organizer:
  * the opponent is asked to confirm, both players hear the final, and a
@@ -732,7 +753,6 @@ const handleScoreActivity = async (
       .from(user)
       .where(eq(user.id, message.submittedByUserId))
       .limit(1);
-    const line = scoreLine(submission);
     const recipients = players.filter((id) => id !== message.submittedByUserId);
     await sendOnce(
       db,
@@ -740,7 +760,7 @@ const handleScoreActivity = async (
       recipients.map((userId) => ({
         ...base,
         actorUserId: message.submittedByUserId,
-        body: `${sender?.name ?? "Your opponent"} reported${line} for round ${match.round}. Confirm it or send the right score.`,
+        body: `${sender?.name ?? "Your opponent"} reported you ${submission.winnerUserId === userId ? "won" : "lost"}${scoreLineFor(submission, match, userId)} in round ${match.round}. Confirm it or send the right score.`,
         href,
         id: `event-score-submitted:${submission.id}:${userId}`,
         title: "Confirm your score",
@@ -754,7 +774,7 @@ const handleScoreActivity = async (
   const playerNotes = players.map((userId) => ({
     ...base,
     body: confirmed
-      ? `${match.winnerUserId === userId ? "You won" : "Final"}${scoreLine(match)} in round ${match.round} of ${record.name}. Check Active Mode for what's next.`
+      ? `${match.winnerUserId === userId ? "You won" : "Final"}${scoreLineFor(match, match, userId)} in round ${match.round} of ${record.name}. Check Active Mode for what's next.`
       : `The scores for round ${match.round} don't match. The organizer will sort it out.`,
     href,
     id: `event-score-${confirmed ? "confirmed" : "disputed"}:${match.id}:${userId}`,
@@ -859,14 +879,25 @@ const processEventActivity = async (
   }
 
   if (message.type === "event.reminder") {
-    await notifyParticipants(db, env, message.eventId, {
-      body: `Check-in is open for ${record.name}. Open Active Mode at the courts to check in and see your court.`,
-      entityId: message.eventId,
-      entityType: "event",
-      href: `/events/${message.eventId}`,
-      title: "Check-in is open",
-      type: "event",
-    });
+    if (Date.now() >= record.startsAt.getTime()) {
+      // Moved to start already; "Event starting" covers it.
+      return;
+    }
+    await notifyParticipants(
+      db,
+      env,
+      message.eventId,
+      {
+        body: `Check-in is open for ${record.name}. Open Active Mode at the courts to check in and see your court.`,
+        entityId: message.eventId,
+        entityType: "event",
+        href: `/events/${message.eventId}`,
+        title: "Check-in is open",
+        type: "event",
+      },
+      // Players who already checked in don't need the nudge.
+      { skipCheckedIn: true }
+    );
     return;
   }
 

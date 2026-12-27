@@ -10,6 +10,7 @@ import {
   casterNeedsPayment,
   casterOptions,
   casterStatusLabel,
+  emptyPlaceNote,
   feeLabel,
   formatMoney,
   hiddenPlayersNote,
@@ -65,11 +66,12 @@ export const BusyHours = ({ busy, hour }: { busy: number[]; hour: number }) => {
           />
         ))}
       </div>
-      <div className="text-muted-foreground mt-1 flex justify-between text-[10px]">
+      {/* Each label sits over the first of its six hourly cells. */}
+      <div className="text-muted-foreground mt-1 grid grid-cols-4 text-[10px]">
+        <span>{hourLabel(0)}</span>
         <span>{hourLabel(6)}</span>
         <span>{hourLabel(12)}</span>
         <span>{hourLabel(18)}</span>
-        <span>{hourLabel(23)}</span>
       </div>
     </section>
   );
@@ -171,7 +173,7 @@ export const HereAtThisPark = ({
       <h3 className="text-sm font-bold">Here at {data.venue.name}</h3>
       {leagues.length === 0 && upcoming.length === 0 ? (
         <p className="text-muted-foreground mt-2 text-xs">
-          No leagues or events here yet.
+          {emptyPlaceNote(Boolean(data.event))}
         </p>
       ) : null}
       {leagues.length > 0 ? (

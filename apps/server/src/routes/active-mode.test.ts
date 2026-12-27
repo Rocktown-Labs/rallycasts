@@ -383,6 +383,29 @@ describe("active mode route", () => {
     expect(hidden.playersHereCount).toBe(2);
   });
 
+  it("shows a looking player at the park they are at, after a visit elsewhere", async () => {
+    const earlier = await createPark();
+    const park = await createPark();
+    const viewer = await signUp("Park Hopper");
+    const local = await signUp("Local Player");
+    await post(`/api/v1/venues/${earlier.venueId}/check-in`, viewer.cookie);
+    await post(`/api/v1/venues/${park.venueId}/check-in`, local.cookie);
+
+    const looking = await postJson(
+      "/api/v1/active-mode/looking",
+      viewer.cookie,
+      { ...park.here, matchMode: "doubles", on: true, venueId: park.venueId }
+    );
+    expect(looking.status).toBe(200);
+    const mine = await park.at(viewer.cookie);
+    expect(mine).toMatchObject({ viewerHere: true });
+    expect(mine.viewerLookingUntil).toEqual(expect.any(String));
+    const theirs = await park.at(local.cookie);
+    expect(
+      theirs.playersHere.find((row: { id: string }) => row.id === viewer.id)
+    ).toMatchObject({ lookingFor: "doubles" });
+  });
+
   it("lists what is coming up at the park", async () => {
     const db = createDb(env.DB);
     const park = await createPark();

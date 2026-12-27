@@ -12,6 +12,7 @@ import {
   casterOptions,
   casterStatusLabel,
   confirmSubmission,
+  emptyPlaceNote,
   feeLabel,
   formatMoney,
   hiddenPlayersNote,
@@ -20,6 +21,7 @@ import {
   MATCH_MODES,
   matchupLabel,
   peakHourLabel,
+  recordLine,
   scheduleRowLabel,
   tournamentCard,
   type ActiveModeData,
@@ -255,7 +257,7 @@ export const TournamentCard = ({
   const card = tournamentCard(event);
   const match = event.nextMatch;
   const [scoring, setScoring] = useState(false);
-  const { losses, wins } = event.viewer.record;
+  const record = recordLine(event);
 
   const checkIn = () =>
     mode.eventCheckIn.mutate(event.id, {
@@ -322,13 +324,12 @@ export const TournamentCard = ({
       {card.detail ? (
         <Text className="mt-1 text-sm text-muted">{card.detail}</Text>
       ) : null}
-      {wins + losses > 0 || event.viewer.rank ? (
+      {record ? (
         <Text
           className="mt-2 text-xs font-semibold text-foreground"
           style={{ fontVariant: ["tabular-nums"] }}
         >
-          {wins}–{losses}
-          {event.viewer.rank ? ` · #${event.viewer.rank} in standings` : ""}
+          {record}
         </Text>
       ) : null}
       {scoring && match ? (
@@ -502,9 +503,10 @@ export const BusyHours = ({ busy, hour }: { busy: number[]; hour: number }) => {
           />
         ))}
       </View>
-      <View className="mt-1 flex-row justify-between">
-        {[6, 12, 18, 23].map((label) => (
-          <Text className="text-[10px] text-muted" key={label}>
+      {/* Each label sits over the first of its six hourly cells. */}
+      <View className="mt-1 flex-row">
+        {[0, 6, 12, 18].map((label) => (
+          <Text className="flex-1 text-[10px] text-muted" key={label}>
             {hourLabel(label)}
           </Text>
         ))}
@@ -527,7 +529,7 @@ export const HereAtThisPark = ({
       <SectionTitle>Here at {data.venue.name}</SectionTitle>
       {leagues.length === 0 && upcoming.length === 0 ? (
         <Text className="mt-2 text-xs text-muted">
-          No leagues or events here yet.
+          {emptyPlaceNote(Boolean(data.event))}
         </Text>
       ) : null}
       <View className="mt-2">

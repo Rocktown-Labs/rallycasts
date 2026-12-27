@@ -27,6 +27,7 @@ import {
   gt,
   gte,
   inArray,
+  isNull,
   lte,
   ne,
   notInArray,
@@ -432,6 +433,39 @@ const loadEventContext = async (
 const isLooking = (entry: PresenceEntry, now: Date) =>
   Boolean(entry.lookingUntil && Date.parse(entry.lookingUntil) > now.getTime());
 
+/**
+ * Turning on "looking" means the player is here, so it counts as a visit,
+ * the same as a check-in. Without it, an older visit at another park hides
+ * them from this one.
+ */
+const recordVisit = async (
+  db: Db,
+  userId: string,
+  venueId: string,
+  now: Date
+) => {
+  const [latest] = await db
+    .select({ exitedAt: venueVisit.exitedAt, venueId: venueVisit.venueId })
+    .from(venueVisit)
+    .where(eq(venueVisit.userId, userId))
+    .orderBy(desc(venueVisit.enteredAt))
+    .limit(1);
+  if (latest && latest.venueId === venueId && !latest.exitedAt) {
+    return;
+  }
+  // A player is at one park at a time, so close any visit still open.
+  await db
+    .update(venueVisit)
+    .set({ exitedAt: now })
+    .where(and(eq(venueVisit.userId, userId), isNull(venueVisit.exitedAt)));
+  await db.insert(venueVisit).values({
+    enteredAt: now,
+    id: crypto.randomUUID(),
+    userId,
+    venueId,
+  });
+};
+
 /** Players here: friends and "looking" players by name, the rest counted. */
 const loadPresence = async (
   db: Db,
@@ -469,7 +503,9 @@ const loadPresence = async (
           gte(venueVisit.enteredAt, new Date(now.getTime() - PRESENCE_TTL_MS))
         )
       )
-      .orderBy(desc(venueVisit.enteredAt))
+      // Times are stored to the second, so on a tie the open visit
+      // (null exitedAt sorts first) is the latest.
+      .orderBy(desc(venueVisit.enteredAt), asc(venueVisit.exitedAt))
       .limit(PRESENCE_SCAN_LIMIT * 4);
     const latest = latestVenueByUser(visits);
     presence = presence.filter((entry) => {
@@ -1009,6 +1045,9 @@ export const activeModeRouter = new Hono<AppEnv>()
       const until = input.on
         ? new Date(now.getTime() + LOOKING_MS).toISOString()
         : null;
+      if (input.on) {
+        await recordVisit(db, viewer.id, place.id, now);
+      }
       const { started } = await stub.setLooking(
         viewer.id,
         until,

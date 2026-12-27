@@ -17,7 +17,7 @@ import {
   CHALLENGE_DELAYS,
   clockOffsetMs,
   countdownParts,
-  EMPTY_PLAYERS_HINT,
+  emptyPlayersHint,
   hereFor,
   initials,
   isInsideVenue,
@@ -306,7 +306,7 @@ const ActiveModeSheet = ({
           <HiddenPlayersNote data={data} />
           {data.playersHereCount === 0 ? (
             <Text className="mt-2 text-xs text-muted">
-              {EMPTY_PLAYERS_HINT}
+              {emptyPlayersHint(data.viewerHere)}
             </Text>
           ) : (
             <View className="mt-2">

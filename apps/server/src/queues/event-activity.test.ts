@@ -794,7 +794,7 @@ describe("rallycasts-event-activity tournament play", () => {
     const notes = await notesFor(two.id);
     expect(notes).toHaveLength(1);
     expect(notes[0]).toMatchObject({
-      body: "Ana reported 11-6 for round 2. Confirm it or send the right score.",
+      body: "Ana reported you lost 6-11 in round 2. Confirm it or send the right score.",
       href: `/events/${eventId}`,
       title: "Confirm your score",
     });
@@ -809,8 +809,8 @@ describe("rallycasts-event-activity tournament play", () => {
     await db()
       .update(eventMatch)
       .set({
-        playerOneScore: 11,
-        playerTwoScore: 9,
+        playerOneScore: 9,
+        playerTwoScore: 11,
         status: "completed",
         winnerUserId: two.id,
       })
@@ -826,10 +826,10 @@ describe("rallycasts-event-activity tournament play", () => {
       title: "Score confirmed",
     });
     const seen4 = await notesFor(one.id);
-    expect(seen4[0]?.body).toMatch(/^Final 11-9/u);
+    expect(seen4[0]?.body).toMatch(/^Final 9-11/u);
     const seen5 = await notesFor(organizer.id);
     expect(seen5[0]).toMatchObject({
-      body: "Round 2 on Court 4 is final 11-9.",
+      body: "Round 2 on Court 4 is final 9-11.",
       href: `/events/${eventId}/matches`,
     });
 
@@ -845,7 +845,11 @@ describe("rallycasts-event-activity tournament play", () => {
   });
 
   it("sends the check-in reminder on time and drops it after a reschedule", async () => {
-    const { eventId, one } = await seedMatch();
+    const { eventId, one, two } = await seedMatch();
+    await db()
+      .update(eventRegistration)
+      .set({ status: "checked_in" })
+      .where(eq(eventRegistration.userId, two.id));
     const [record] = await db()
       .select()
       .from(event)
@@ -868,5 +872,7 @@ describe("rallycasts-event-activity tournament play", () => {
     const notes = await notesFor(one.id);
     expect(notes).toHaveLength(1);
     expect(notes[0]).toMatchObject({ title: "Check-in is open" });
+    const checkedIn = await notesFor(two.id);
+    expect(checkedIn).toHaveLength(0);
   });
 });

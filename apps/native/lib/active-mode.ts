@@ -368,6 +368,16 @@ export const registrationLabel = (viewer: ActiveModeEvent["viewer"]) => {
 export const EMPTY_PLAYERS_HINT =
   "No one else has checked in yet. Tap I'm here so others can find you.";
 
+/** Empty players line; once you're here, don't ask you to tap I'm here. */
+export const emptyPlayersHint = (viewerHere: boolean) =>
+  viewerHere
+    ? "You're the only one checked in right now. Others see you when they arrive."
+    : EMPTY_PLAYERS_HINT;
+
+/** Empty "Here at this park" line, without ignoring the event you're at. */
+export const emptyPlaceNote = (atEvent: boolean) =>
+  atEvent ? "No other leagues or events here yet." : "No leagues or events here yet.";
+
 /** "here 25 min" / "here 1 hr" for the players list. */
 export const hereFor = (enteredAt: string, now: number) => {
   const minutes = Math.max(0, Math.round((now - Date.parse(enteredAt)) / 60_000));
@@ -582,6 +592,18 @@ export const tournamentCard = (event: ActiveModeEvent): TournamentCard => {
       };
     }
   }
+};
+
+/** "Record 2–1 · #3 in standings"; the finished card already says the record. */
+export const recordLine = (event: ActiveModeEvent) => {
+  const { losses, wins } = event.viewer.record;
+  const rank = event.viewer.rank ? `#${event.viewer.rank} in standings` : null;
+  if (event.viewer.state === "finished") {
+    return rank;
+  }
+  return wins + losses > 0
+    ? [`Record ${wins}–${losses}`, rank].filter(Boolean).join(" · ")
+    : rank;
 };
 
 export type ScoreSubmission =

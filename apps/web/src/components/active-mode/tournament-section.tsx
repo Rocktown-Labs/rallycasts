@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import {
   buildScoreSubmission,
   confirmSubmission,
+  recordLine,
   scheduleRowLabel,
   tournamentCard,
 } from "@/lib/active-mode";
@@ -212,7 +213,7 @@ export const TournamentCard = ({
     return null;
   };
 
-  const { losses, wins } = event.viewer.record;
+  const record = recordLine(event);
   return (
     <section
       className="border-border bg-card border p-4"
@@ -222,11 +223,8 @@ export const TournamentCard = ({
       {card.detail ? (
         <p className="text-muted-foreground mt-1 text-sm">{card.detail}</p>
       ) : null}
-      {wins + losses > 0 || event.viewer.rank ? (
-        <p className="mt-2 text-xs font-semibold tabular-nums">
-          {wins}–{losses}
-          {event.viewer.rank ? ` · #${event.viewer.rank} in standings` : ""}
-        </p>
+      {record ? (
+        <p className="mt-2 text-xs font-semibold tabular-nums">{record}</p>
       ) : null}
       {scoring && match ? (
         <ScoreForm

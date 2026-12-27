@@ -38,6 +38,10 @@ import {
   type ActiveModeEvent,
   type ActiveModeNextMatch,
   type TournamentState,
+  EMPTY_PLAYERS_HINT,
+  emptyPlaceNote,
+  emptyPlayersHint,
+  recordLine,
 } from "../lib/active-mode";
 
 const NOW = Date.parse("2026-12-27T13:00:00Z");
@@ -226,6 +230,16 @@ const inState = (
 });
 
 describe("tournament play", () => {
+  it("shows the record once", () => {
+    const live = inState("between_matches");
+    live.viewer.record = { losses: 0, wins: 1 };
+    live.viewer.rank = 2;
+    expect(recordLine(live)).toBe("Record 1–0 · #2 in standings");
+    const done = inState("finished");
+    done.viewer.record = { losses: 1, wins: 0 };
+    done.viewer.rank = null;
+    expect(recordLine(done)).toBeNull();
+  });
   it("nudges the bar when the player has something to do", () => {
     expect(activeBarText({ ...base, event: inState("check_in_open") }, NOW).subtitle).toBe(
       "Check in now"
@@ -300,6 +314,12 @@ describe("tournament play", () => {
 });
 
 describe("park mode", () => {
+  it("words empty states for where the player is", () => {
+    expect(emptyPlayersHint(true)).toMatch(/^You're the only one/u);
+    expect(emptyPlayersHint(false)).toBe(EMPTY_PLAYERS_HINT);
+    expect(emptyPlaceNote(true)).toBe("No other leagues or events here yet.");
+    expect(emptyPlaceNote(false)).toBe("No leagues or events here yet.");
+  });
   it("summarises players without naming strangers", () => {
     const friend = {
       enteredAt: "2026-12-27T12:30:00Z",
