@@ -60,6 +60,14 @@
       ],
       "expo-video",
       [
+        "expo-image-picker",
+        {
+          "cameraPermission": "RallyCasts uses the camera to record match videos you choose to upload.",
+          "microphonePermission": "RallyCasts records sound with the match videos you choose to upload.",
+          "photosPermission": "RallyCasts opens your library so you can pick match videos to upload."
+        }
+      ],
+      [
         "expo-location",
         {
           "locationAlwaysAndWhenInUsePermission": "RallyCasts uses your location, even when the app is closed, to check you in and open Active Mode when you arrive at a park.",

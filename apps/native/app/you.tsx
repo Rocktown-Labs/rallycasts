@@ -10,9 +10,9 @@ import { EventCard, VideoCard } from "@/components/cards";
 import { ScreenHeader } from "@/components/header";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { authClient } from "@/lib/auth-client";
-import { demoEvents, demoVideos } from "@/lib/demo-data";
+import { demoEvents } from "@/lib/demo-data";
 import { demoDataEnabled } from "@/lib/demo-mode";
-import { useOrganizerData, useProfile } from "@/lib/hooks";
+import { useEvents, useMyVideos, useOrganizerData, useProfile } from "@/lib/hooks";
 
 type HubMode = "player" | "organizer";
 
@@ -25,8 +25,20 @@ export default function YouScreen() {
   const [mode, setMode] = useState<HubMode>("player");
 
   const profile = profileData?.profile;
-  const userName = session?.user?.name || profile?.name || "Cameron Stewart";
-  const userEmail = session?.user?.email || "cameron@rallycasts.com";
+  const userName = session?.user?.name || profile?.name || "Player";
+  const userEmail = session?.user?.email || profile?.email || "";
+  const homeLine = [
+    profile?.homeCourtName,
+    [profile?.homeCity, profile?.homeState].filter(Boolean).join(", "),
+  ]
+    .filter(Boolean)
+    .join(" • ");
+  const { data: eventsData } = useEvents();
+  const { data: myVideosData } = useMyVideos(Boolean(session?.user));
+  const upcomingEvents = (eventsData?.events ?? [])
+    .filter((event) => new Date(event.startsAt).getTime() >= Date.now())
+    .slice(0, 2);
+  const myVideos = (myVideosData?.videos ?? []).slice(0, 2);
   const userInitial = userName.charAt(0).toUpperCase();
 
   const analytics = organizerData?.analytics ?? {
@@ -100,25 +112,27 @@ export default function YouScreen() {
                     <Text className="text-xl font-bold text-foreground">
                       {userName}
                     </Text>
-                    <View className="rounded-md border border-[#005c23]/30 bg-[#005c23]/15 px-2 py-0.5">
-                      <Text className="text-[10px] font-bold text-[#005c23] dark:text-emerald-400">
-                        {profile?.skillLevel || "4.5 Tournament"}
-                      </Text>
-                    </View>
+                    {profile?.skillLevel ? (
+                      <View className="rounded-md border border-[#005c23]/30 bg-[#005c23]/15 px-2 py-0.5">
+                        <Text className="text-[10px] font-bold text-[#005c23] dark:text-emerald-400">
+                          {profile.skillLevel}
+                        </Text>
+                      </View>
+                    ) : null}
                   </View>
 
                   <Text className="text-xs text-muted">
-                    {profile?.homeCourtName || "Little Rock Athletic Club"} •{" "}
-                    {profile?.homeCity || "Little Rock"},{" "}
-                    {profile?.homeState || "AR"}
+                    {homeLine || "Add your home court in Settings"}
                   </Text>
 
                   <View className="mt-2 flex-row flex-wrap items-center gap-2">
-                    <View className="rounded-md bg-surface-secondary px-2 py-0.5">
-                      <Text className="text-[10px] font-semibold text-muted">
-                        {userEmail}
-                      </Text>
-                    </View>
+                    {userEmail ? (
+                      <View className="rounded-md bg-surface-secondary px-2 py-0.5">
+                        <Text className="text-[10px] font-semibold text-muted">
+                          {userEmail}
+                        </Text>
+                      </View>
+                    ) : null}
                     <Pressable
                       onPress={() => navigateTo("/account")}
                       className="flex-row items-center gap-1 rounded-md border border-border/60 bg-surface px-2 py-0.5 active:bg-surface-secondary"
@@ -246,6 +260,21 @@ export default function YouScreen() {
                   </Pressable>
 
                   <Pressable
+                    onPress={() => navigateTo("/u/upload")}
+                    className="flex-1 min-w-[140px] flex-row items-center gap-2.5 rounded-2xl border border-[#005c23]/40 bg-[#005c23]/15 p-3.5 active:opacity-80"
+                  >
+                    <Ionicons name="cloud-upload-outline" size={20} color="#10b981" />
+                    <View>
+                      <Text className="text-xs font-bold text-foreground">
+                        Upload Video
+                      </Text>
+                      <Text className="text-[10px] text-muted">
+                        Share a match or clip
+                      </Text>
+                    </View>
+                  </Pressable>
+
+                  <Pressable
                     onPress={() => navigateTo("/casters")}
                     className="flex-1 min-w-[140px] flex-row items-center gap-2.5 rounded-2xl border border-[#005c23]/40 bg-[#005c23]/15 p-3.5 active:opacity-80"
                   >
@@ -309,9 +338,17 @@ export default function YouScreen() {
                 </View>
 
                 <View className="mb-6 gap-3">
-                  {demoEvents.slice(0, 2).map((event) => (
-                    <EventCard key={event.id} event={event} />
-                  ))}
+                  {upcomingEvents.length > 0 ? (
+                    upcomingEvents.map((event) => (
+                      <EventCard key={event.id} event={event} />
+                    ))
+                  ) : (
+                    <View className="rounded-xl border border-border/60 bg-surface p-4">
+                      <Text className="text-sm text-muted">
+                        No upcoming tournaments yet.
+                      </Text>
+                    </View>
+                  )}
                 </View>
 
                 {/* Player Match Highlights */}
@@ -321,15 +358,27 @@ export default function YouScreen() {
                       Match Highlights
                     </Text>
                     <Text className="text-xs text-muted">
-                      Recorded footage from booked casters
+                      Your uploads and cast matches
                     </Text>
                   </View>
                 </View>
 
                 <View className="mb-6 gap-3">
-                  {demoVideos.slice(0, 2).map((video) => (
-                    <VideoCard key={video.id} video={video} />
-                  ))}
+                  {myVideos.length > 0 ? (
+                    myVideos.map((video) => (
+                      <VideoCard key={video.id} video={video} />
+                    ))
+                  ) : (
+                    <Pressable
+                      onPress={() => navigateTo("/u/upload")}
+                      className="flex-row items-center gap-3 rounded-xl border border-border/60 bg-surface p-4 active:opacity-80"
+                    >
+                      <Ionicons name="cloud-upload-outline" size={18} color="#10b981" />
+                      <Text className="flex-1 text-sm text-muted">
+                        No videos yet. Upload your first match.
+                      </Text>
+                    </Pressable>
+                  )}
                 </View>
 
                 {/* Full Player Dashboard Link */}

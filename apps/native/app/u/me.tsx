@@ -7,8 +7,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { EventCard, VideoCard } from "@/components/cards";
 import { authClient } from "@/lib/auth-client";
-import { demoEvents, demoVideos } from "@/lib/demo-data";
-import { useProfile } from "@/lib/hooks";
+import { useEvents, useMyVideos, usePlayerStats, useProfile } from "@/lib/hooks";
 
 export default function PlayerDashboardScreen() {
   const router = useRouter();
@@ -16,8 +15,23 @@ export default function PlayerDashboardScreen() {
   const { data: profileData } = useProfile();
 
   const profile = profileData?.profile;
-  const userName = session?.user?.name || profile?.name || "Cameron Stewart";
+  const userName = session?.user?.name || profile?.name || "Player";
   const userInitial = userName.charAt(0).toUpperCase();
+  const homeLine = [
+    profile?.homeCourtName,
+    [profile?.homeCity, profile?.homeState].filter(Boolean).join(", "),
+  ]
+    .filter(Boolean)
+    .join(" • ");
+  const { data: stats } = usePlayerStats(profile?.username);
+  const { data: myVideosData } = useMyVideos(Boolean(session?.user));
+  const { data: eventsData } = useEvents();
+  const myVideos = myVideosData?.videos ?? [];
+  const upcomingEvents = (eventsData?.events ?? [])
+    .filter((event) => new Date(event.startsAt).getTime() >= Date.now())
+    .slice(0, 2);
+  const decided = (stats?.wins ?? 0) + (stats?.losses ?? 0);
+  const winRate = decided > 0 ? `${Math.round(((stats?.wins ?? 0) / decided) * 100)}%` : "—";
 
   const quickActionPress = (path: string) => {
     if (Platform.OS === "ios") {
@@ -46,15 +60,17 @@ export default function PlayerDashboardScreen() {
                 <Text className="text-xl font-bold text-foreground">
                   {userName}
                 </Text>
-                <View className="rounded-md border border-[#005c23]/30 bg-[#005c23]/15 px-2 py-0.5">
-                  <Text className="text-[10px] font-bold text-[#005c23] dark:text-emerald-400">
-                    {profile?.skillLevel || "4.5 Tournament"}
-                  </Text>
-                </View>
+                {profile?.skillLevel ? (
+                  <View className="rounded-md border border-[#005c23]/30 bg-[#005c23]/15 px-2 py-0.5">
+                    <Text className="text-[10px] font-bold text-[#005c23] dark:text-emerald-400">
+                      {profile.skillLevel}
+                    </Text>
+                  </View>
+                ) : null}
               </View>
 
               <Text className="text-xs text-muted">
-                {profile?.homeCourtName || "Little Rock Athletic Club"} • {profile?.homeCity || "Little Rock"}, {profile?.homeState || "AR"}
+                {homeLine || "Add your home court in Settings"}
               </Text>
             </View>
           </View>
@@ -63,21 +79,21 @@ export default function PlayerDashboardScreen() {
         {/* Player Stats Grid */}
         <View className="mb-6 flex-row gap-2.5">
           <View className="flex-1 rounded-2xl border border-border/50 bg-surface p-3.5">
-            <Text className="text-xs text-muted">Recorded</Text>
-            <Text className="mt-1 text-2xl font-black text-foreground">48</Text>
+            <Text className="text-xs text-muted">Played</Text>
+            <Text className="mt-1 text-2xl font-black text-foreground">{stats?.matchCount ?? 0}</Text>
             <Text className="mt-0.5 text-[10px] font-medium text-emerald-400">matches</Text>
           </View>
 
           <View className="flex-1 rounded-2xl border border-border/50 bg-surface p-3.5">
             <Text className="text-xs text-muted">Win Rate</Text>
-            <Text className="mt-1 text-2xl font-black text-[#005c23] dark:text-emerald-400">72%</Text>
-            <Text className="mt-0.5 text-[10px] font-medium text-muted">competitive</Text>
+            <Text className="mt-1 text-2xl font-black text-[#005c23] dark:text-emerald-400">{winRate}</Text>
+            <Text className="mt-0.5 text-[10px] font-medium text-muted">{stats?.wins ?? 0}-{stats?.losses ?? 0}</Text>
           </View>
 
           <View className="flex-1 rounded-2xl border border-border/50 bg-surface p-3.5">
-            <Text className="text-xs text-muted">Tourneys</Text>
-            <Text className="mt-1 text-2xl font-black text-foreground">6</Text>
-            <Text className="mt-0.5 text-[10px] font-medium text-muted">brackets</Text>
+            <Text className="text-xs text-muted">Videos</Text>
+            <Text className="mt-1 text-2xl font-black text-foreground">{myVideos.length}</Text>
+            <Text className="mt-0.5 text-[10px] font-medium text-muted">uploaded</Text>
           </View>
         </View>
 
@@ -95,6 +111,17 @@ export default function PlayerDashboardScreen() {
             <View>
               <Text className="text-xs font-bold text-foreground">My Matches</Text>
               <Text className="text-[10px] text-muted">League schedule & scores</Text>
+            </View>
+          </Pressable>
+
+          <Pressable
+            onPress={() => quickActionPress("/u/upload")}
+            className="flex-1 min-w-[140px] flex-row items-center gap-2.5 rounded-2xl border border-[#005c23]/40 bg-[#005c23]/15 p-3.5 active:opacity-80"
+          >
+            <Ionicons name="cloud-upload-outline" size={20} color="#10b981" />
+            <View>
+              <Text className="text-xs font-bold text-foreground">Upload Video</Text>
+              <Text className="text-[10px] text-muted">Share a match or clip</Text>
             </View>
           </Pressable>
 
@@ -147,7 +174,7 @@ export default function PlayerDashboardScreen() {
         <View className="mb-6">
           <View className="mb-3 flex-row items-center justify-between">
             <Text className="text-base font-bold text-foreground">
-              Your Registered Events
+              Upcoming Tournaments
             </Text>
             <Pressable onPress={() => router.push("/events")}>
               <Text className="text-xs font-semibold text-[#005c23] dark:text-emerald-400">
@@ -156,23 +183,41 @@ export default function PlayerDashboardScreen() {
             </Pressable>
           </View>
 
-          {demoEvents.slice(0, 1).map((event) => (
-            <EventCard key={event.id} event={event} />
-          ))}
+          {upcomingEvents.length > 0 ? (
+            upcomingEvents.map((event) => (
+              <EventCard key={event.id} event={event} />
+            ))
+          ) : (
+            <View className="rounded-xl border border-border/60 bg-surface p-4">
+              <Text className="text-sm text-muted">No upcoming tournaments yet.</Text>
+            </View>
+          )}
         </View>
 
         {/* Your Recorded Matches & Clips */}
         <View className="mb-6">
           <View className="mb-3 flex-row items-center justify-between">
             <Text className="text-base font-bold text-foreground">
-              Your Recorded Matches
+              Your Videos
             </Text>
             <Text className="text-xs text-muted">Saved to your profile</Text>
           </View>
 
-          {demoVideos.slice(0, 2).map((video) => (
-            <VideoCard key={video.id} video={video} />
-          ))}
+          {myVideos.length > 0 ? (
+            myVideos.slice(0, 4).map((video) => (
+              <VideoCard key={video.id} video={video} />
+            ))
+          ) : (
+            <Pressable
+              onPress={() => quickActionPress("/u/upload")}
+              className="flex-row items-center gap-3 rounded-xl border border-border/60 bg-surface p-4 active:opacity-80"
+            >
+              <Ionicons name="cloud-upload-outline" size={18} color="#10b981" />
+              <Text className="flex-1 text-sm text-muted">
+                No videos yet. Upload your first match.
+              </Text>
+            </Pressable>
+          )}
         </View>
       </ScrollView>
     </SafeAreaView>

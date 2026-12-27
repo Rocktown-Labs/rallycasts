@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { apiClient } from "@/lib/api-client";
 import { readApiJson } from "@/lib/api";
-import { withDemoItems } from "@/lib/demo-mode";
+import { demoDataEnabled, withDemoItems } from "@/lib/demo-mode";
 import { demoPlayers, type PlayerData } from "@/lib/demo-data";
 
 export interface PlayersResponse {
@@ -72,8 +72,13 @@ export function usePlayer(username: string) {
         if (data?.player) {
           return data.player;
         }
-      } catch {
-        // Fall back
+      } catch (error) {
+        if (!demoDataEnabled) {
+          throw error;
+        }
+      }
+      if (!demoDataEnabled) {
+        throw new Error("Player not found.");
       }
 
       const match = demoPlayers.find(
@@ -85,6 +90,32 @@ export function usePlayer(username: string) {
         return match;
       }
       return demoPlayers[0]!;
+    },
+  });
+}
+
+export interface PlayerStats {
+  losses: number;
+  matchCount: number;
+  wins: number;
+}
+
+/** Match record for one player (the dashboard uses the signed-in player). */
+export function usePlayerStats(username: string | null | undefined) {
+  return useQuery({
+    enabled: Boolean(username),
+    queryKey: ["player", username, "stats"],
+    queryFn: async (): Promise<PlayerStats> => {
+      const data = await readApiJson<{ stats?: Partial<PlayerStats> }>(
+        apiClient.api.v1.players[":username"].$get({
+          param: { username: username ?? "" },
+        })
+      );
+      return {
+        losses: data.stats?.losses ?? 0,
+        matchCount: data.stats?.matchCount ?? 0,
+        wins: data.stats?.wins ?? 0,
+      };
     },
   });
 }
