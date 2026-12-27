@@ -190,6 +190,18 @@ export const sheetKicker = (data: ActiveModeData) => {
   return data.league ? "League night" : "You're at";
 };
 
+/** Venue line under the sheet title, without repeating the park name. */
+export const venueLine = (data: ActiveModeData) => {
+  const courts = data.venue.courtCount
+    ? `${data.venue.courtCount} courts`
+    : null;
+  const parkOnly = !(data.event || data.league);
+  const parts = parkOnly
+    ? [courts, data.venue.city]
+    : [data.venue.name, courts];
+  return parts.filter(Boolean).join(" · ");
+};
+
 /** "Starts 2:30 PM · check-in opens 2:00 PM" once times are formatted. */
 export const startsLine = (
   phase: ActiveEventPhase,

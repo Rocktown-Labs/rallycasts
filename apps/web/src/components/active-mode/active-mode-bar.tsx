@@ -24,6 +24,7 @@ import {
   livePhase,
   registrationLabel,
   sheetKicker,
+  venueLine,
   startsLine,
 } from "@/lib/active-mode";
 import type {
@@ -364,10 +365,7 @@ const ActiveModePanel = ({
       <SheetTitle className="text-lg">
         {data.event?.name ?? data.league?.name ?? data.venue.name}
       </SheetTitle>
-      <SheetDescription className="text-xs">
-        {data.venue.name}
-        {data.venue.courtCount ? ` · ${data.venue.courtCount} courts` : ""}
-      </SheetDescription>
+      <SheetDescription className="text-xs">{venueLine(data)}</SheetDescription>
     </SheetHeader>
 
     <div className="flex-1 overflow-y-auto p-4">

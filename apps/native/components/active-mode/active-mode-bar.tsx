@@ -26,6 +26,7 @@ import {
   livePhase,
   registrationLabel,
   sheetKicker,
+  venueLine,
   startsLine,
   type ActiveModeData,
   type ActiveModePlayer,
@@ -239,8 +240,7 @@ const ActiveModeSheet = ({
               {event?.name ?? league?.name ?? venue.name}
             </Text>
             <Text className="mt-0.5 text-xs text-muted">
-              {venue.name}
-              {venue.courtCount ? ` · ${venue.courtCount} courts` : ""}
+              {venueLine(data)}
             </Text>
           </View>
           <Pressable accessibilityRole="button" hitSlop={12} onPress={onClose}>

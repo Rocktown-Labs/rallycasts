@@ -15,6 +15,7 @@ import {
   registrationLabel,
   roundCoordinate,
   sheetKicker,
+  venueLine,
   startsLine,
   type ActiveModeData,
   type ActiveModeEvent,
@@ -126,6 +127,10 @@ describe("active mode", () => {
 
   it("builds sheet labels", () => {
     expect(sheetKicker(base)).toBe("You're at");
+    expect(venueLine(base)).not.toContain(base.venue.name);
+    expect(
+      venueLine({ ...base, event: tournament("2026-12-27T14:00:00Z") })
+    ).toContain(base.venue.name);
     expect(sheetKicker({ ...base, event: tournament("2026-12-27T14:00:00Z") })).toBe("Tournament");
     expect(startsLine("upcoming", "2:30 PM", "2:00 PM")).toBe(
       "Starts 2:30 PM · check-in opens 2:00 PM"
