@@ -19,12 +19,22 @@ import {
   SectionCard,
   StatusLine,
 } from "@/components/leagues/ops-ui";
+import { useQuery } from "@tanstack/react-query";
+
 import { useLeague } from "@/lib/hooks/use-leagues";
 import {
   useLeagueStandingsView,
   usePlayoffs,
   useSeedPlayoffs,
 } from "@/lib/hooks/use-league-operations";
+import {
+  PER_POOL_OPTIONS,
+  QUALIFIER_MODE_LABELS,
+  QUALIFIER_MODES,
+  type QualifierMode,
+  type Wave5SeedFields,
+} from "@/lib/league-wave5";
+import { fetchQualifiersPreview } from "@/lib/league-wave5-api";
 import {
   DEFAULT_SESSION_TIME,
   formatSessionWhen,
@@ -52,6 +62,10 @@ export default function OrganizerPlayoffsScreen() {
   const allStandings = standingsQuery.data?.standings ?? [];
 
   const [qualifiers, setQualifiers] = useState<number>(4);
+  const [qualifierMode, setQualifierMode] = useState<QualifierMode>("overall");
+  const [perPool, setPerPool] = useState<number>(2);
+  const isPoolPlay = league.data?.league.sessionFormat === "pool_play";
+  const poolMode = isPoolPlay && qualifierMode === "pool_top_n";
   const [divisionId, setDivisionId] = useState<string | null>(null);
   const [includeIneligible, setIncludeIneligible] = useState(false);
   const [publish, setPublish] = useState(false);
@@ -92,6 +106,24 @@ export default function OrganizerPlayoffsScreen() {
   }, [allStandings, divisionId]);
 
   const seededPreview = filteredStandings.slice(0, qualifiers);
+
+  const poolPreviewQuery = useQuery({
+    enabled: poolMode && Boolean(divisionId),
+    queryFn: () =>
+      fetchQualifiersPreview(leagueId, {
+        divisionId: divisionId ?? "",
+        includeIneligible,
+        perPool,
+        qualifierMode: "pool_top_n",
+      }),
+    queryKey: [
+      "league-qualifiers-preview",
+      leagueId,
+      divisionId,
+      perPool,
+      includeIneligible,
+    ],
+  });
   const existingPlayoff = playoffsQuery.data?.playoff ?? null;
 
   const handleSeed = (replaceExisting = false) => {
@@ -116,16 +148,19 @@ export default function OrganizerPlayoffsScreen() {
       });
       return;
     }
+    const body: Parameters<typeof seedPlayoffs.mutate>[0] &
+      Wave5SeedFields = {
+      ...(divisionId ? { divisionId } : {}),
+      includeIneligible,
+      publish,
+      qualifiers,
+      replaceExisting,
+      startAt,
+      ...(resolvedVenueId ? { venueId: resolvedVenueId } : {}),
+      ...(poolMode ? { perPool, qualifierMode: "pool_top_n" as const } : {}),
+    };
     seedPlayoffs.mutate(
-      {
-        ...(divisionId ? { divisionId } : {}),
-        includeIneligible,
-        publish,
-        qualifiers,
-        replaceExisting,
-        startAt,
-        ...(resolvedVenueId ? { venueId: resolvedVenueId } : {}),
-      },
+      body,
       {
         onError: (err) =>
           setStatus({ message: leagueOpsErrorMessage(err), tone: "error" }),
@@ -230,6 +265,76 @@ export default function OrganizerPlayoffsScreen() {
               />
             ))}
           </View>
+
+          {isPoolPlay ? (
+            <>
+              <Text className="mb-1.5 text-xs font-semibold text-muted">
+                Qualify by
+              </Text>
+              <View className="mb-3 flex-row flex-wrap gap-2">
+                {QUALIFIER_MODES.map((mode) => (
+                  <Pill
+                    key={mode}
+                    active={qualifierMode === mode}
+                    label={QUALIFIER_MODE_LABELS[mode]}
+                    onPress={() => setQualifierMode(mode)}
+                  />
+                ))}
+              </View>
+              {poolMode ? (
+                <>
+                  <Text className="mb-1.5 text-xs font-semibold text-muted">
+                    Teams per pool
+                  </Text>
+                  <View className="mb-3 flex-row flex-wrap gap-2">
+                    {PER_POOL_OPTIONS.map((count) => (
+                      <Pill
+                        key={count}
+                        active={perPool === count}
+                        label={`Top ${count}`}
+                        onPress={() => setPerPool(count)}
+                      />
+                    ))}
+                  </View>
+                  <View className="mb-3 rounded-xl border border-border bg-background p-3">
+                    <Text className="mb-2 text-xs font-bold text-foreground">
+                      Qualifier preview
+                    </Text>
+                    {!divisionId ? (
+                      <Text className="text-xs text-muted">
+                        Pick a division to preview pool qualifiers.
+                      </Text>
+                    ) : poolPreviewQuery.isPending ? (
+                      <ActivityIndicator color="#005c23" />
+                    ) : poolPreviewQuery.isError ? (
+                      <Text className="text-xs text-red-400">
+                        {leagueOpsErrorMessage(poolPreviewQuery.error)}
+                      </Text>
+                    ) : (
+                      <View className="gap-1">
+                        <Text className="text-xs text-muted">
+                          {poolPreviewQuery.data?.totalQualifiers ?? 0}{" "}
+                          qualifiers across{" "}
+                          {poolPreviewQuery.data?.pools.length ?? 0} pools
+                        </Text>
+                        {(poolPreviewQuery.data?.qualifiers ?? []).map(
+                          (q) => (
+                            <Text
+                              key={q.subjectId}
+                              className="text-xs text-foreground"
+                            >
+                              {q.poolLabel ? `${q.poolLabel} · ` : ""}
+                              {q.displayName}
+                            </Text>
+                          )
+                        )}
+                      </View>
+                    )}
+                  </View>
+                </>
+              ) : null}
+            </>
+          ) : null}
 
           {divisions.length > 0 ? (
             <>

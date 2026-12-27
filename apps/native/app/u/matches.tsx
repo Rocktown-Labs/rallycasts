@@ -16,6 +16,10 @@ import {
   useMyMatchups,
 } from "@/lib/hooks/use-league-operations";
 import {
+  type Wave5MatchupFields,
+  buildMatchDetailPath,
+} from "@/lib/league-wave5";
+import {
   formatDueCountdown,
   formatSessionWhen,
   sideDisplay,
@@ -101,7 +105,11 @@ export default function MyMatchesScreen() {
                 accessibilityRole="button"
                 onPress={() =>
                   router.push(
-                    `/leagues/${match.leagueId}/matches/${match.id}` as never
+                    buildMatchDetailPath(
+                      match.leagueId,
+                      match.id,
+                      (match as Partial<Wave5MatchupFields>).joinCode
+                    ) as never
                   )
                 }
                 className="mb-3 rounded-2xl border border-border bg-surface p-4 active:opacity-90"

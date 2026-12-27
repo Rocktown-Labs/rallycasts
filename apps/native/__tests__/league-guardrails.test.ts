@@ -24,6 +24,7 @@ const GUARDED_FILES = [
   "app/(tabs)/events.tsx",
   "app/leagues/index.tsx",
   "app/leagues/[id].tsx",
+  "components/leagues/announcements-card.tsx",
   "app/leagues/[id]/matches/[matchupId].tsx",
   "app/leagues/check-in/[token].tsx",
   "app/u/matches.tsx",

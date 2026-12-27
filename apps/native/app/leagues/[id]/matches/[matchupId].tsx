@@ -26,6 +26,10 @@ import {
 } from "@/components/leagues/score-entry-sheet";
 import { useVideos } from "@/lib/hooks";
 import {
+  type Wave5MatchupFields,
+  isStaffedLeague,
+} from "@/lib/league-wave5";
+import {
   useAttachMatchupVideo,
   useAutonomousLeagueMatchups,
   useDisputeMatchup,
@@ -47,15 +51,17 @@ import {
 
 export default function ParkMatchDetailScreen() {
   const router = useRouter();
-  const { id, matchupId } = useLocalSearchParams<{
+  const { id, matchupId, code } = useLocalSearchParams<{
+    code?: string;
     id: string;
     matchupId: string;
   }>();
   const leagueId = id ?? "";
   const matchId = matchupId ?? "";
+  const inviteCode = typeof code === "string" && code ? code : undefined;
 
-  const publicLeague = usePublicLeague(leagueId);
-  const matchupsQuery = useAutonomousLeagueMatchups(leagueId);
+  const publicLeague = usePublicLeague(leagueId, inviteCode);
+  const matchupsQuery = useAutonomousLeagueMatchups(leagueId, inviteCode);
   const videosQuery = useVideos();
 
   const timeZone = publicLeague.data?.league.timeZone ?? null;
@@ -73,7 +79,10 @@ export default function ParkMatchDetailScreen() {
         : null,
     [matchup, weeks]
   );
-  const sessionId = weekGroup?.sessionId ?? "";
+  const sessionId =
+    (matchup as Partial<Wave5MatchupFields> | null)?.sessionId ??
+    weekGroup?.sessionId ??
+    "";
 
   const scheduleMatchup = useScheduleMatchup(leagueId, matchId);
   const scoreMatchup = useScoreMatchup(leagueId);
@@ -173,6 +182,14 @@ export default function ParkMatchDetailScreen() {
         showsVerticalScrollIndicator={false}
       >
         <StatusLine message={status?.message ?? null} tone={status?.tone} />
+        {isStaffedLeague(publicLeague.data?.league.operationMode) ? (
+          <SectionCard title="Plays on Game Day">
+            <Text className="text-xs text-muted">
+              This league is staffed. Scores are entered by the league team on
+              Game Day, so there is nothing to submit from here.
+            </Text>
+          </SectionCard>
+        ) : null}
 
         <SectionCard
           title={`${sideALabel} vs ${sideBLabel}`}
