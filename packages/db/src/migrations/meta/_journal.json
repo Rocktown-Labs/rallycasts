@@ -260,6 +260,13 @@
       "when": 1798218589401,
       "tag": "0036_league_skip_state_and_playoff_index",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "6",
+      "when": 1798354236822,
+      "tag": "0037_video_moat_and_tv_display",
+      "breakpoints": true
     }
   ]
 }

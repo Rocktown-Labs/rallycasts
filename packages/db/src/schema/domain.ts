@@ -1,4 +1,5 @@
 import { relations, sql } from "drizzle-orm";
+import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import {
   index,
   integer,
@@ -9,8 +10,14 @@ import {
 } from "drizzle-orm/sqlite-core";
 
 import { user } from "./auth";
-// oxlint-disable-next-line import/no-cycle -- event_match side_*_team_id FKs reference league_team (lazy callback)
-import { leagueTeam } from "./leagues";
+/* oxlint-disable import/no-cycle -- event_match side_*_team_id FKs and Phase 3 media/display FKs reference league tables (lazy callbacks) */
+import {
+  league,
+  leagueSession,
+  leagueSessionMatchup,
+  leagueTeam,
+} from "./leagues";
+/* oxlint-enable import/no-cycle */
 
 const timestamp = (name: string) =>
   integer(name, { mode: "timestamp_ms" })
@@ -172,12 +179,35 @@ export const organizationMember = sqliteTable(
 export const video = sqliteTable(
   "video",
   {
+    clipEndSeconds: real("clip_end_seconds"),
+    clipStartSeconds: real("clip_start_seconds"),
+    courtLabel: text("court_label"),
     createdAt: timestamp("created_at"),
     description: text("description"),
     durationSeconds: integer("duration_seconds"),
     editRecipe: text("edit_recipe"),
+    eventId: text("event_id").references(() => event.id, {
+      onDelete: "set null",
+    }),
+    eventMatchId: text("event_match_id").references(() => eventMatch.id, {
+      onDelete: "set null",
+    }),
     id: text("id").primaryKey(),
     latitude: real("latitude"),
+    leagueId: text("league_id").references(() => league.id, {
+      onDelete: "set null",
+    }),
+    leagueMatchupId: text("league_matchup_id").references(
+      (): AnySQLiteColumn => leagueSessionMatchup.id,
+      { onDelete: "set null" }
+    ),
+    leagueSessionId: text("league_session_id").references(
+      (): AnySQLiteColumn => leagueSession.id,
+      { onDelete: "set null" }
+    ),
+    liveStreamId: text("live_stream_id").references(() => liveStream.id, {
+      onDelete: "set null",
+    }),
     longitude: real("longitude"),
     mediaType: text("media_type", { enum: ["video", "short", "photo"] })
       .default("video")
@@ -197,6 +227,10 @@ export const video = sqliteTable(
       .references(() => user.id, { onDelete: "cascade" }),
     publishedAt: nullableTimestamp("published_at"),
     r2Key: text("r2_key"),
+    sourceVideoId: text("source_video_id").references(
+      (): AnySQLiteColumn => video.id,
+      { onDelete: "set null" }
+    ),
     status: text("status", {
       enum: ["draft", "uploading", "processing", "ready", "failed", "deleted"],
     })
@@ -220,6 +254,13 @@ export const video = sqliteTable(
     index("video_venue_idx").on(table.venueId),
     index("video_organization_idx").on(table.organizationId),
     uniqueIndex("video_mux_asset_id_idx").on(table.muxAssetId),
+    index("video_live_stream_idx").on(table.liveStreamId),
+    index("video_event_idx").on(table.eventId),
+    index("video_league_idx").on(table.leagueId),
+    index("video_league_session_idx").on(table.leagueSessionId),
+    index("video_event_match_idx").on(table.eventMatchId),
+    index("video_league_matchup_idx").on(table.leagueMatchupId),
+    index("video_source_video_idx").on(table.sourceVideoId),
   ]
 );
 
@@ -331,10 +372,14 @@ export const event = sqliteTable(
 export const liveStream = sqliteTable(
   "live_stream",
   {
+    courtLabel: text("court_label"),
     createdAt: timestamp("created_at"),
     description: text("description"),
     endedAt: nullableTimestamp("ended_at"),
     eventId: text("event_id").references(() => event.id, {
+      onDelete: "set null",
+    }),
+    eventMatchId: text("event_match_id").references(() => eventMatch.id, {
       onDelete: "set null",
     }),
     id: text("id").primaryKey(),
@@ -343,16 +388,27 @@ export const liveStream = sqliteTable(
     })
       .default("low")
       .notNull(),
+    leagueId: text("league_id").references(() => league.id, {
+      onDelete: "set null",
+    }),
+    leagueMatchupId: text("league_matchup_id").references(
+      (): AnySQLiteColumn => leagueSessionMatchup.id,
+      { onDelete: "set null" }
+    ),
     muxLiveStreamId: text("mux_live_stream_id").notNull(),
     muxPlaybackId: text("mux_playback_id"),
     muxStreamKey: text("mux_stream_key").notNull(),
+    organizationId: text("organization_id").references(() => organization.id, {
+      onDelete: "set null",
+    }),
     ownerUserId: text("owner_user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     recordingAssetId: text("recording_asset_id"),
-    recordingVideoId: text("recording_video_id").references(() => video.id, {
-      onDelete: "set null",
-    }),
+    recordingVideoId: text("recording_video_id").references(
+      (): AnySQLiteColumn => video.id,
+      { onDelete: "set null" }
+    ),
     startedAt: nullableTimestamp("started_at"),
     status: text("status", {
       enum: [
@@ -378,6 +434,52 @@ export const liveStream = sqliteTable(
     index("live_stream_owner_idx").on(table.ownerUserId),
     index("live_stream_status_idx").on(table.status),
     index("live_stream_event_idx").on(table.eventId),
+    index("live_stream_organization_idx").on(table.organizationId),
+    index("live_stream_league_idx").on(table.leagueId),
+    index("live_stream_event_match_idx").on(table.eventMatchId),
+    index("live_stream_league_matchup_idx").on(table.leagueMatchupId),
+  ]
+);
+
+export const venueTvDisplay = sqliteTable(
+  "venue_tv_display",
+  {
+    active: integer("active", { mode: "boolean" }).default(true).notNull(),
+    configJson: text("config_json"),
+    createdAt: timestamp("created_at"),
+    createdByUserId: text("created_by_user_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    eventId: text("event_id").references(() => event.id, {
+      onDelete: "cascade",
+    }),
+    id: text("id").primaryKey(),
+    leagueId: text("league_id").references(() => league.id, {
+      onDelete: "cascade",
+    }),
+    mode: text("mode", {
+      enum: ["check_in", "matchups", "bracket", "standings", "combo"],
+    })
+      .default("combo")
+      .notNull(),
+    organizationId: text("organization_id").references(() => organization.id, {
+      onDelete: "set null",
+    }),
+    timerDurationSeconds: integer("timer_duration_seconds")
+      .default(600)
+      .notNull(),
+    timerRemainingSeconds: integer("timer_remaining_seconds")
+      .default(600)
+      .notNull(),
+    timerStartedAt: nullableTimestamp("timer_started_at"),
+    tokenHash: text("token_hash").notNull(),
+    tokenHint: text("token_hint").notNull(),
+    updatedAt: timestamp("updated_at").$onUpdate(() => new Date()),
+  },
+  (table) => [
+    uniqueIndex("venue_tv_display_token_hash_idx").on(table.tokenHash),
+    index("venue_tv_display_event_idx").on(table.eventId),
+    index("venue_tv_display_league_idx").on(table.leagueId),
   ]
 );
 
@@ -1014,11 +1116,28 @@ export const castingJob = sqliteTable(
       onDelete: "set null",
     }),
     chargedCents: integer("charged_cents").default(0).notNull(),
+    courtLabel: text("court_label"),
     createdAt: timestamp("created_at"),
     currency: text("currency").default("usd").notNull(),
     endsAt: integer("ends_at", { mode: "timestamp_ms" }),
+    eventId: text("event_id").references(() => event.id, {
+      onDelete: "set null",
+    }),
+    eventMatchId: text("event_match_id").references(() => eventMatch.id, {
+      onDelete: "set null",
+    }),
     id: text("id").primaryKey(),
+    leagueId: text("league_id").references(() => league.id, {
+      onDelete: "set null",
+    }),
+    leagueMatchupId: text("league_matchup_id").references(
+      (): AnySQLiteColumn => leagueSessionMatchup.id,
+      { onDelete: "set null" }
+    ),
     notes: text("notes"),
+    organizationId: text("organization_id").references(() => organization.id, {
+      onDelete: "set null",
+    }),
     paidAt: nullableTimestamp("paid_at"),
     paidOutAt: nullableTimestamp("paid_out_at"),
     paymentStatus: text("payment_status", {
@@ -1062,6 +1181,12 @@ export const castingJob = sqliteTable(
     index("casting_job_caster_idx").on(table.casterUserId),
     index("casting_job_status_idx").on(table.status),
     index("casting_job_window_idx").on(table.startsAt, table.endsAt),
+    index("casting_job_organization_idx").on(table.organizationId),
+    index("casting_job_event_idx").on(table.eventId),
+    index("casting_job_league_idx").on(table.leagueId),
+    index("casting_job_event_match_idx").on(table.eventMatchId),
+    index("casting_job_league_matchup_idx").on(table.leagueMatchupId),
+    index("casting_job_open_idx").on(table.status, table.casterUserId),
   ]
 );
 
@@ -1279,15 +1404,126 @@ export const venueVisitRelations = relations(venueVisit, ({ one }) => ({
 }));
 
 export const videoRelations = relations(video, ({ one, many }) => ({
+  clips: many(video, { relationName: "videoClips" }),
   comments: many(videoComment),
+  event: one(event, {
+    fields: [video.eventId],
+    references: [event.id],
+  }),
+  eventMatch: one(eventMatch, {
+    fields: [video.eventMatchId],
+    references: [eventMatch.id],
+  }),
+  league: one(league, {
+    fields: [video.leagueId],
+    references: [league.id],
+  }),
+  leagueMatchup: one(leagueSessionMatchup, {
+    fields: [video.leagueMatchupId],
+    references: [leagueSessionMatchup.id],
+  }),
+  leagueSession: one(leagueSession, {
+    fields: [video.leagueSessionId],
+    references: [leagueSession.id],
+  }),
   likes: many(videoLike),
+  liveStream: one(liveStream, {
+    fields: [video.liveStreamId],
+    references: [liveStream.id],
+  }),
   owner: one(user, {
     fields: [video.ownerUserId],
     references: [user.id],
   }),
+  sourceVideo: one(video, {
+    fields: [video.sourceVideoId],
+    references: [video.id],
+    relationName: "videoClips",
+  }),
   venue: one(venue, {
     fields: [video.venueId],
     references: [venue.id],
+  }),
+}));
+
+export const liveStreamRelations = relations(liveStream, ({ one }) => ({
+  event: one(event, {
+    fields: [liveStream.eventId],
+    references: [event.id],
+  }),
+  eventMatch: one(eventMatch, {
+    fields: [liveStream.eventMatchId],
+    references: [eventMatch.id],
+  }),
+  league: one(league, {
+    fields: [liveStream.leagueId],
+    references: [league.id],
+  }),
+  leagueMatchup: one(leagueSessionMatchup, {
+    fields: [liveStream.leagueMatchupId],
+    references: [leagueSessionMatchup.id],
+  }),
+  organization: one(organization, {
+    fields: [liveStream.organizationId],
+    references: [organization.id],
+  }),
+  owner: one(user, {
+    fields: [liveStream.ownerUserId],
+    references: [user.id],
+  }),
+  recordingVideo: one(video, {
+    fields: [liveStream.recordingVideoId],
+    references: [video.id],
+  }),
+}));
+
+export const castingJobRelations = relations(castingJob, ({ one }) => ({
+  caster: one(casterProfile, {
+    fields: [castingJob.casterUserId],
+    references: [casterProfile.userId],
+  }),
+  event: one(event, {
+    fields: [castingJob.eventId],
+    references: [event.id],
+  }),
+  eventMatch: one(eventMatch, {
+    fields: [castingJob.eventMatchId],
+    references: [eventMatch.id],
+  }),
+  league: one(league, {
+    fields: [castingJob.leagueId],
+    references: [league.id],
+  }),
+  leagueMatchup: one(leagueSessionMatchup, {
+    fields: [castingJob.leagueMatchupId],
+    references: [leagueSessionMatchup.id],
+  }),
+  organization: one(organization, {
+    fields: [castingJob.organizationId],
+    references: [organization.id],
+  }),
+  requester: one(user, {
+    fields: [castingJob.requesterUserId],
+    references: [user.id],
+  }),
+}));
+
+export const venueTvDisplayRelations = relations(venueTvDisplay, ({ one }) => ({
+  createdBy: one(user, {
+    fields: [venueTvDisplay.createdByUserId],
+    references: [user.id],
+  }),
+  event: one(event, {
+    fields: [venueTvDisplay.eventId],
+    references: [event.id],
+  }),
+  league: one(league, {
+    fields: [venueTvDisplay.leagueId],
+    references: [league.id],
+  }),
+  organization: one(organization, {
+    fields: [venueTvDisplay.organizationId],
+    references: [organization.id],
   }),
 }));
 
