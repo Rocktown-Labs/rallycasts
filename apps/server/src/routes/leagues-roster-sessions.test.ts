@@ -458,6 +458,50 @@ describe("league roster", () => {
     expect(roster.members.map((member) => member.userId)).toContain(di.id);
   });
 
+  it("exports a manager-only CSV with exact columns and active filtering", async () => {
+    const { club, owner } = await setupClub();
+    const outsider = await signUp("CSV Outsider");
+    const player = await signUp("CSV Player");
+    const record = await createLeague(owner, club.id);
+    const member = await addMemberOk(owner, record.id, player, { rating: 3.5 });
+    const path = `/api/v1/leagues/${record.id}/roster.csv`;
+    const response = await api(path, { cookie: owner.cookie });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toContain(
+      "text/csv; charset=utf-8"
+    );
+    expect(response.headers.get("content-disposition")).toBe(
+      `attachment; filename="league-${record.id}-roster.csv"`
+    );
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+    const header =
+      "display_name,username,team_name,division_name,active,squad_line,is_sub,payment_status,rating,created_at";
+    const csv = await response.text();
+    expect(csv.startsWith(`${header}\r\n`)).toBe(true);
+    expect(csv).toContain(
+      `${player.name},${player.username},,,true,STARTER,false,free,3.5,`
+    );
+    expect(csv).not.toContain(player.id);
+    expect(csv).not.toContain(`${player.username}@example.com`);
+    expect(csv).not.toContain(member.id);
+
+    await testDb()
+      .update(leagueRosterMember)
+      .set({ active: false })
+      .where(eq(leagueRosterMember.id, member.id));
+    const activeOnly = await api(path, { cookie: owner.cookie });
+    expect(await activeOnly.text()).toBe(`${header}\r\n`);
+    const withInactive = await api(`${path}?includeInactive=1`, {
+      cookie: owner.cookie,
+    });
+    expect(await withInactive.text()).toContain(
+      `${player.name},${player.username},,,false,STARTER,false,free,3.5,`
+    );
+    const denied = await api(path, { cookie: outsider.cookie });
+    expect(denied.status).toBe(403);
+    expect(await denied.json()).toMatchObject({ code: "ORG_MANAGER_REQUIRED" });
+  });
+
   it("hard-deletes members without history, deactivates with history, and reactivates", async () => {
     const { club, owner } = await setupClub();
     const record = await createLeague(owner, club.id);
@@ -1009,9 +1053,15 @@ describe("league check-in", () => {
 
     const preview = await json<{
       league: {
+        bestOf: number;
+        containerType: string;
         id: string;
+        matchupType: string;
         organizationSlug: string | null;
+        pointTarget: number;
+        sessionFormat: string | null;
         timeZone: string | null;
+        winBy: number;
       };
       viewer: { authenticated: boolean; rosterStatus: string };
     }>(
@@ -1021,6 +1071,14 @@ describe("league check-in", () => {
       200
     );
     expect(preview.league.id).toBe(record.id);
+    expect(preview.league).toMatchObject({
+      bestOf: record.bestOf,
+      containerType: record.containerType,
+      matchupType: record.matchupType,
+      pointTarget: record.pointTarget,
+      sessionFormat: record.sessionFormat,
+      winBy: record.winBy,
+    });
     expect(preview.league.organizationSlug).toBeTruthy();
     expect(preview.league.timeZone).toBe("America/Chicago");
     expect(preview.viewer).toMatchObject({
