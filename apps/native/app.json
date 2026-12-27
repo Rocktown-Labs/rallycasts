@@ -58,7 +58,13 @@
           "resizeMode": "contain"
         }
       ],
-      "expo-video"
+      "expo-video",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "RallyCasts uses your location to show park and tournament info when you are at a court."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

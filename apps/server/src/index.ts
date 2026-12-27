@@ -21,6 +21,7 @@ import { hasEmailTransport, sendTransactionalEmail } from "./lib/email";
 import type { AppEnv } from "./lib/types";
 import { rateLimit } from "./middleware/rate-limit";
 import { protectMutations, protectWebSocket } from "./middleware/security";
+import { activeModeRouter } from "./routes/active-mode";
 import { adminRouter } from "./routes/admin";
 import { adsRouter } from "./routes/ads";
 import { castersRouter } from "./routes/casters";
@@ -324,6 +325,7 @@ const routes = app
   })
   .route("/api/v1/casters", castersRouter)
   .route("/api/v1/casting-jobs", castingJobsRouter)
+  .route("/api/v1/active-mode", activeModeRouter)
   .route("/api/v1/challenges", challengesRouter)
   .route("/api/v1/creator/analytics", creatorAnalyticsRouter)
   .route("/api/v1/live-streams", liveStreamsRouter)
