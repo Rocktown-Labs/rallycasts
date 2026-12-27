@@ -10,6 +10,7 @@ import {
   busyLevel,
   busyNowLabel,
   casterAvailability,
+  casterTileSub,
   casterNeedsPayment,
   casterOptions,
   casterStatusLabel,
@@ -500,7 +501,7 @@ export const CasterTile = ({
     icon="videocam"
     label={data.caster ? casterStatusLabel(data.caster) : "Request a caster"}
     onPress={onOpen}
-    sub={data.caster ? "Tap for details" : casterAvailability(data.casterQuote)}
+    sub={data.caster ? "Tap for details" : casterTileSub(data.casterQuote)}
   />
 );
 

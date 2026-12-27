@@ -18,6 +18,7 @@ import {
   busyLevel,
   busyNowLabel,
   casterAvailability,
+  casterTileSub,
   casterNeedsPayment,
   casterOptions,
   casterStatusLabel,
@@ -138,7 +139,7 @@ export const HeatCard = ({
 };
 
 const tileClass =
-  "border-border bg-card hover:bg-muted flex min-h-[5.5rem] flex-col items-start justify-between gap-2 rounded-xl border p-3 text-left transition-colors disabled:opacity-60";
+  "border-border bg-card hover:bg-muted flex min-w-0 min-h-[5.5rem] flex-col items-start justify-between gap-2 rounded-xl border p-3 text-left transition-colors disabled:opacity-60";
 
 const TileBody = ({
   icon: Icon,
@@ -153,8 +154,10 @@ const TileBody = ({
     <span className="bg-primary/15 text-primary flex size-8 items-center justify-center rounded-lg">
       <Icon className="size-4" />
     </span>
-    <span className="min-w-0">
-      <span className="block text-sm leading-tight font-semibold">{label}</span>
+    <span className="w-full min-w-0">
+      <span className="block truncate text-sm leading-tight font-semibold">
+        {label}
+      </span>
       <span className="text-muted-foreground block truncate text-[11px]">
         {sub}
       </span>
@@ -271,7 +274,7 @@ export const CasterTile = ({
     icon={Video}
     label={data.caster ? casterStatusLabel(data.caster) : "Request a caster"}
     onClick={onOpen}
-    sub={data.caster ? "Tap for details" : casterAvailability(data.casterQuote)}
+    sub={data.caster ? "Tap for details" : casterTileSub(data.casterQuote)}
   />
 );
 

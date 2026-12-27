@@ -849,6 +849,16 @@ export const casterAvailability = (quote: ActiveModeCasterQuote) => {
     : `${quote.nearbyCount} casters nearby${rate}`;
 };
 
+/** A short line for the caster tile; the sub-view shows the full one. */
+export const casterTileSub = (quote: ActiveModeCasterQuote) => {
+  if (quote.nearbyCount === 0) {
+    return "None nearby yet";
+  }
+  return quote.hourlyRateCents
+    ? `${quote.nearbyCount} nearby · ${formatMoney(quote.hourlyRateCents)}/hr`
+    : `${quote.nearbyCount} nearby`;
+};
+
 export const casterStatusLabel = (job: ActiveModeCasterJob) => {
   switch (job.status) {
     case "accepted": {

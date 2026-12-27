@@ -7,6 +7,7 @@ import {
   busyNowLabel,
   buildScoreSubmission,
   casterAvailability,
+  casterTileSub,
   casterNeedsPayment,
   casterOptions,
   casterStatusLabel,
@@ -372,6 +373,8 @@ describe("park mode", () => {
       { hours: 2, id: "two_hours", label: "2 hours", priceLabel: "price set by the caster" },
     ]);
     expect(casterAvailability(quote)).toBe("2 casters nearby · usually $40/hr");
+    expect(casterTileSub(quote)).toBe("2 nearby · $40/hr");
+    expect(casterTileSub({ ...quote, nearbyCount: 0 })).toBe("None nearby yet");
     const job = {
       casterName: "Ana",
       id: "j1",
