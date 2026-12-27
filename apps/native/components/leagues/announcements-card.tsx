@@ -132,7 +132,24 @@ export function AnnouncementsCard({ leagueId }: { leagueId: string }) {
       </View>
 
       <View className="mt-4 gap-3">
-        {items.length === 0 && !posts.isPending ? (
+        {posts.isError ? (
+          <View className="gap-2">
+            <StatusLine
+              message={leagueOpsErrorMessage(
+                posts.error,
+                "Could not load announcements."
+              )}
+              tone="error"
+            />
+            <GhostButton
+              label="Try again"
+              onPress={() => {
+                posts.refetch().catch(() => undefined);
+              }}
+            />
+          </View>
+        ) : null}
+        {posts.isSuccess && items.length === 0 ? (
           <EmptyNote>No announcements yet.</EmptyNote>
         ) : null}
         {items.map((post) => {
