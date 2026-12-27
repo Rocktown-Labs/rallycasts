@@ -62,8 +62,8 @@
       [
         "expo-image-picker",
         {
-          "cameraPermission": "RallyCasts uses the camera to record match videos you choose to upload.",
-          "microphonePermission": "RallyCasts records sound with the match videos you choose to upload.",
+          "cameraPermission": "RallyCasts uses the camera to record match videos and to stream live when you go live.",
+          "microphonePermission": "RallyCasts records sound with your match videos and live streams.",
           "photosPermission": "RallyCasts opens your library so you can pick match videos to upload."
         }
       ],

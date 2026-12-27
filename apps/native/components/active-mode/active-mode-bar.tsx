@@ -189,7 +189,7 @@ const ActiveModeSheet = ({
               <>
                 <HeatCard data={data} hour={new Date(now).getHours()} />
                 <View className="mt-3">
-                  <ParkTiles data={data} mode={mode} onView={setView} />
+                  <ParkTiles data={data} go={go} mode={mode} onView={setView} />
                 </View>
                 {league ? (
                   <View className="mt-3 flex-row">

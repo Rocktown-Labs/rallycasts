@@ -856,5 +856,3 @@ export const heatCaption = (count: number) => {
   return count === 1 ? "other player here now" : "other players here now";
 };
 
-/** Web path where a player starts a live stream. */
-export const GO_LIVE_PATH = "/u/studio/live";

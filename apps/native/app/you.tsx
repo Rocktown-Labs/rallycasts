@@ -260,6 +260,21 @@ export default function YouScreen() {
                   </Pressable>
 
                   <Pressable
+                    onPress={() => navigateTo("/u/live")}
+                    className="flex-1 min-w-[140px] flex-row items-center gap-2.5 rounded-2xl border border-[#005c23]/40 bg-[#005c23]/15 p-3.5 active:opacity-80"
+                  >
+                    <Ionicons name="radio-outline" size={20} color="#10b981" />
+                    <View>
+                      <Text className="text-xs font-bold text-foreground">
+                        Go Live
+                      </Text>
+                      <Text className="text-[10px] text-muted">
+                        Stream from your phone
+                      </Text>
+                    </View>
+                  </Pressable>
+
+                  <Pressable
                     onPress={() => navigateTo("/u/upload")}
                     className="flex-1 min-w-[140px] flex-row items-center gap-2.5 rounded-2xl border border-[#005c23]/40 bg-[#005c23]/15 p-3.5 active:opacity-80"
                   >
