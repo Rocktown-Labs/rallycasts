@@ -160,6 +160,8 @@ function Broadcaster() {
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [now, setNow] = useState(Date.now());
   const activeId = useRef<string | null>(null);
+  // False once the screen is gone, so a late create never starts a stream.
+  const mounted = useRef(true);
 
   const publisher = usePublisher({
     autoStopOnUnmount: true,
@@ -224,14 +226,15 @@ function Broadcaster() {
   }, []);
 
   // Leaving the screen ends the broadcast so nothing streams in the dark.
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
       if (activeId.current) {
         void complete(activeId.current);
       }
-    },
-    [complete]
-  );
+    };
+  }, [complete]);
 
   const end = useCallback(async () => {
     tap();
@@ -293,20 +296,36 @@ function Broadcaster() {
           throw error;
         }
       }
+      if (!mounted.current) {
+        // The player left while the stream was being created: end it.
+        void complete(created.id);
+        return;
+      }
       activeId.current = created.id;
       setStream(created);
       setStartedAt(null);
-      publisher.start(publishUrl(created.ingestUrl, created.streamKey));
+      try {
+        publisher.start(publishUrl(created.ingestUrl, created.streamKey));
+      } catch (error) {
+        setStream(null);
+        await complete(created.id);
+        throw error;
+      }
       if (Platform.OS === "ios") {
         void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       }
     } catch (error) {
+      if (!mounted.current) {
+        return;
+      }
       Alert.alert(
         "Could not go live",
         error instanceof Error ? error.message : "Try again in a moment."
       );
     } finally {
-      setCreating(false);
+      if (mounted.current) {
+        setCreating(false);
+      }
     }
   };
 
