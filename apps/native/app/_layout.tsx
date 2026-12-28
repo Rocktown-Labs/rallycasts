@@ -111,6 +111,18 @@ function StackLayout() {
         }}
       />
       <Stack.Screen
+        name="u/analytics"
+        options={{
+          headerShown: false,
+        }}
+      />
+      <Stack.Screen
+        name="u/caster"
+        options={{
+          headerShown: false,
+        }}
+      />
+      <Stack.Screen
         name="u/settings"
         options={{
           headerShown: false,

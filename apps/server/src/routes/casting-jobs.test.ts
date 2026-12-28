@@ -413,3 +413,66 @@ describe("Casting request pricing", () => {
     expect(job.requestedHours).toBe(4);
   });
 });
+
+const hub = async (cookie: string) => {
+  const response = await app.request(
+    "/api/v1/casting-jobs/caster/hub",
+    { headers: { Cookie: cookie } },
+    env
+  );
+  expect(response.status).toBe(200);
+  return (await response.json()) as {
+    caster: { payoutsReady: boolean; status: string } | null;
+    earnings: {
+      completedJobs: number;
+      paidOutCents: number;
+      pendingCents: number;
+      upcomingJobs: number;
+    };
+    jobs: { id: string; payoutCents: number; status: string }[];
+    offers: { job: { id: string; payoutCents: number }; offerId: string }[];
+  };
+};
+
+describe("Caster hub", () => {
+  it("returns no caster for players who never applied", async () => {
+    const player = await signUp("Pat Hubless");
+    const body = await hub(player.cookie);
+    expect(body.caster).toBeNull();
+  });
+
+  it("lists open offers, assigned jobs and earnings for the caster", async () => {
+    const { caster, jobId, requester } = await setupPaidJobFixture();
+    const offerId = `offer-${crypto.randomUUID()}`;
+    await env.DB.prepare(
+      "insert into casting_job_offer (id, job_id, caster_user_id, status, distance_miles) values (?, ?, ?, 'pending', 3.2)"
+    )
+      .bind(offerId, jobId, caster.id)
+      .run();
+    const doneId = `job-${crypto.randomUUID()}`;
+    await env.DB.prepare(
+      "insert into casting_job (id, requester_user_id, caster_user_id, status, price_cents, charged_cents, application_fee_cents, requested_hours, starts_at, currency) values (?, ?, ?, 'completed', 2500, 2500, 250, 1, ?, 'usd')"
+    )
+      .bind(doneId, requester.id, caster.id, Date.now() - 86_400_000)
+      .run();
+
+    const before = await hub(caster.cookie);
+    expect(before.caster).toMatchObject({
+      payoutsReady: true,
+      status: "active",
+    });
+    expect(before.offers.map((offer) => offer.offerId)).toEqual([offerId]);
+    // 4000 minus the 10% platform fee, estimated before payment.
+    expect(before.offers[0]?.job.payoutCents).toBe(3600);
+    expect(before.earnings).toMatchObject({
+      completedJobs: 1,
+      paidOutCents: 0,
+      pendingCents: 2250,
+      upcomingJobs: 0,
+    });
+
+    // The requester's own hub stays empty: they are not a caster.
+    const requesterHub = await hub(requester.cookie);
+    expect(requesterHub.caster).toBeNull();
+  });
+});

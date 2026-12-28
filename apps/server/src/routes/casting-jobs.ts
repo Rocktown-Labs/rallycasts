@@ -5,7 +5,8 @@ import {
   castingJob,
   castingJobOffer,
 } from "@rallycaststv/db/schema/domain";
-import { and, eq, or } from "drizzle-orm";
+import { PLATFORM_FEE_BASIS_POINTS } from "@rallycaststv/env/platform-fees";
+import { and, desc, eq, inArray, or } from "drizzle-orm";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import * as HttpStatusCodes from "stoker/http-status-codes";
@@ -58,6 +59,28 @@ const offerResponseSchema = z.object({
 });
 
 type CastingJobStatus = z.infer<typeof statusSchema>["status"];
+
+const ON_SITE_STATUSES = new Set<CastingJobStatus>([
+  "accepted",
+  "arrived",
+  "recording",
+  "uploading",
+]);
+
+/**
+ * What the caster takes home from a job: the real Stripe split once the
+ * requester paid, else the price minus the platform fee as an estimate.
+ */
+export const casterPayoutCents = (job: {
+  applicationFeeCents: number;
+  chargedCents: number;
+  priceCents: number;
+}) =>
+  job.chargedCents > 0
+    ? Math.max(0, job.chargedCents - job.applicationFeeCents)
+    : Math.round(
+        (job.priceCents * (10_000 - PLATFORM_FEE_BASIS_POINTS)) / 10_000
+      );
 
 /**
  * Role-based status transition matrix. The requester drives the booking
@@ -243,6 +266,90 @@ export const castingJobsRouter = new Hono<AppEnv>()
     await db.insert(castingJob).values(job);
 
     return c.json({ job }, HttpStatusCodes.CREATED);
+  })
+  // The caster side of the marketplace: open offers, assigned jobs and
+  // earnings in one read, so web and the app share one caster hub.
+  .get("/caster/hub", async (c) => {
+    const db = createDb(c.env.DB);
+    const { user } = c.var.authSession;
+    const [profile] = await db
+      .select({
+        displayName: casterProfile.displayName,
+        hourlyRateCents: casterProfile.hourlyRateCents,
+        serviceRadiusMiles: casterProfile.serviceRadiusMiles,
+        status: casterProfile.status,
+        stripeConnectAccountId: casterProfile.stripeConnectAccountId,
+      })
+      .from(casterProfile)
+      .where(eq(casterProfile.userId, user.id))
+      .limit(1);
+    if (!profile) {
+      return c.json({ caster: null }, HttpStatusCodes.OK);
+    }
+
+    const offerRows = await db
+      .select({ job: castingJob, offer: castingJobOffer })
+      .from(castingJobOffer)
+      .innerJoin(castingJob, eq(castingJobOffer.jobId, castingJob.id))
+      .where(
+        and(
+          eq(castingJobOffer.casterUserId, user.id),
+          eq(castingJobOffer.status, "pending"),
+          inArray(castingJob.status, ["requested", "offered"])
+        )
+      )
+      .orderBy(castingJob.startsAt)
+      .limit(50);
+    const now = Date.now();
+    const offers = offerRows
+      .filter(
+        ({ offer }) => !offer.expiresAt || offer.expiresAt.getTime() > now
+      )
+      .map(({ job, offer }) => ({
+        distanceMiles: offer.distanceMiles,
+        expiresAt: offer.expiresAt,
+        job: { ...job, payoutCents: casterPayoutCents(job) },
+        offerId: offer.id,
+      }));
+
+    const assigned = await db
+      .select()
+      .from(castingJob)
+      .where(eq(castingJob.casterUserId, user.id))
+      .orderBy(desc(castingJob.startsAt))
+      .limit(100);
+    const jobs = assigned.map((job) => ({
+      ...job,
+      payoutCents: casterPayoutCents(job),
+    }));
+    const completed = jobs.filter((job) => job.status === "completed");
+    const active = jobs.filter((job) => ON_SITE_STATUSES.has(job.status));
+
+    return c.json(
+      {
+        caster: {
+          displayName: profile.displayName,
+          hourlyRateCents: profile.hourlyRateCents,
+          payoutsReady: Boolean(profile.stripeConnectAccountId),
+          serviceRadiusMiles: profile.serviceRadiusMiles,
+          status: profile.status,
+        },
+        earnings: {
+          completedJobs: completed.length,
+          paidOutCents: completed
+            .filter((job) => job.paidOutAt)
+            .reduce((sum, job) => sum + job.payoutCents, 0),
+          pendingCents: [
+            ...active,
+            ...completed.filter((job) => !job.paidOutAt),
+          ].reduce((sum, job) => sum + job.payoutCents, 0),
+          upcomingJobs: active.length,
+        },
+        jobs,
+        offers,
+      },
+      HttpStatusCodes.OK
+    );
   })
   .get("/:id", async (c) => {
     const db = createDb(c.env.DB);

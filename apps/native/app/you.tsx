@@ -712,6 +712,32 @@ export default function YouScreen() {
               </Pressable>
 
               <Pressable
+                onPress={() => navigateTo("/u/analytics")}
+                className="flex-row items-center justify-between border-b border-border/40 p-4 active:bg-surface-secondary"
+              >
+                <View className="flex-row items-center gap-3">
+                  <Ionicons name="stats-chart-outline" size={18} className="text-muted" />
+                  <Text className="text-sm font-semibold text-foreground">
+                    Creator Analytics
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={16} className="text-muted" />
+              </Pressable>
+
+              <Pressable
+                onPress={() => navigateTo("/u/caster")}
+                className="flex-row items-center justify-between border-b border-border/40 p-4 active:bg-surface-secondary"
+              >
+                <View className="flex-row items-center gap-3">
+                  <Ionicons name="cash-outline" size={18} className="text-muted" />
+                  <Text className="text-sm font-semibold text-foreground">
+                    Caster Hub
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={16} className="text-muted" />
+              </Pressable>
+
+              <Pressable
                 onPress={() => navigateTo("/casters")}
                 className="flex-row items-center justify-between p-4 active:bg-surface-secondary"
               >

@@ -16,6 +16,8 @@ const exactNativeRoutes = new Set([
   "/u/organizer/tournaments",
   "/u/organizer/tournaments/new",
   "/u/live",
+  "/u/analytics",
+  "/u/caster",
   "/u/settings",
   "/u/studio",
   "/u/upload",
