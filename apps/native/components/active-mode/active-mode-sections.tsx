@@ -5,6 +5,7 @@ import React, { useState } from "react";
 import { ActivityIndicator, Alert, Pressable, Text, View } from "react-native";
 
 import { OPS_GREEN } from "@/components/leagues/ops-ui";
+import { defaultLiveTitle, goLiveHref } from "@/lib/go-live";
 import {
   buildScoreSubmission,
   busyLevel,
@@ -23,7 +24,6 @@ import {
   confirmSubmission,
   feeLabel,
   formatMoney,
-  GO_LIVE_PATH,
   heatCaption,
   hourLabel,
   initials,
@@ -511,13 +511,24 @@ export const CasterTile = ({
   />
 );
 
-/** The studio lives on the web for now; open it in the in-app browser. */
-export const GoLiveTile = () => (
+/** Streams the phone camera to Mux, titled for the park or event. */
+export const GoLiveTile = ({
+  data,
+  go,
+}: {
+  data: ActiveModeData;
+  go: (href: string) => void;
+}) => (
   <Tile
     icon="radio"
     label="Go live"
     onPress={() =>
-      void WebBrowser.openBrowserAsync(`https://rallycasts.com${GO_LIVE_PATH}`)
+      go(
+        goLiveHref({
+          eventId: data.event?.id,
+          title: defaultLiveTitle(data.event?.name ?? data.venue.name),
+        })
+      )
     }
     sub="Stream from your phone"
   />
@@ -526,10 +537,12 @@ export const GoLiveTile = () => (
 /** The four park actions: find a game, challenge, caster, go live. */
 export const ParkTiles = ({
   data,
+  go,
   mode,
   onView,
 }: {
   data: ActiveModeData;
+  go: (href: string) => void;
   mode: ActiveMode;
   onView: (view: SheetView) => void;
 }) => {
@@ -548,7 +561,7 @@ export const ParkTiles = ({
         }
       />
       <CasterTile data={data} onOpen={() => onView("caster")} />
-      <GoLiveTile />
+      <GoLiveTile data={data} go={go} />
     </View>
   );
 };
@@ -585,7 +598,7 @@ export const EventTiles = ({
       />
     )}
     <CasterTile data={data} onOpen={() => onView("caster")} />
-    <GoLiveTile />
+    <GoLiveTile data={data} go={go} />
   </View>
 );
 

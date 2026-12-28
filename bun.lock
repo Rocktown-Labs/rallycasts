@@ -100,7 +100,9 @@
         "expo-haptics": "~57.0.3",
         "expo-image": "~57.0.5",
         "expo-image-picker": "~57.0.22",
+        "expo-keep-awake": "~57.0.2",
         "expo-linking": "~57.0.13",
+        "expo-live-stream": "~1.4.4",
         "expo-localization": "~57.0.0",
         "expo-location": "~57.0.24",
         "expo-network": "~57.0.3",
@@ -2063,6 +2065,7 @@
 
     "expo-linking": ["expo-linking@57.0.13", "", { "dependencies": { "expo-constants": "~57.0.22", "invariant": "^2.2.4" }, "peerDependencies": { "react": "*", "react-native": "*" } }, "sha512-1cjN7Ely0FZqlZItfPYjl6jjrCFLRevrIE/H5XhA6tgDm9uhTaSyJQXyftgt2FvJZ7liheDft7WMnPB9Uktx+A=="],
 
+    "expo-live-stream": ["expo-live-stream@1.4.4", "", { "peerDependencies": { "react": "*", "react-native": "*" } }, "sha512-e9zoafGEgfSsbb5h2FBousRpdig49zYSqGfS8clbV8IU1/yB9TPQCo4MjofrHs8gd1H9FDTpxTomELqzHPsPTw=="],
     "expo-localization": ["expo-localization@57.0.2", "", { "dependencies": { "rtl-detect": "^1.0.2" }, "peerDependencies": { "expo": "*", "react": "*" } }, "sha512-sIKYH3Ivddoge568WY6j+Kp2MAAZzWWqEnY2bokLkJFwX366tGL1mEnoY2WUi/qHatFFPop2yqDdurzbhnnimQ=="],
 
     "expo-location": ["expo-location@57.0.24", "", { "dependencies": { "@expo/image-utils": "^0.11.7" }, "peerDependencies": { "expo": "*" } }, "sha512-a4YWAOWda7kUt8V2bFEmaFccpUv015G+qCC4M1+icxaVAIP1e7JpBXLctk0jeRSC5ZsALZ0awSE6xx6JoXTb3w=="],

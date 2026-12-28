@@ -142,6 +142,15 @@ function StackLayout() {
         }}
       />
       <Stack.Screen
+        name="u/live"
+        options={{
+          animation: "slide_from_bottom",
+          gestureEnabled: false,
+          headerShown: false,
+          presentation: "fullScreenModal",
+        }}
+      />
+      <Stack.Screen
         name="u/upload"
         options={{
           title: "Upload a video",
