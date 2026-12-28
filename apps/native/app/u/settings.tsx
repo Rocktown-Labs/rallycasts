@@ -130,9 +130,20 @@ export default function SettingsScreen() {
     setForm((prev) => (prev ? { ...prev, [key]: value } : prev));
   const patch = profilePatch(form, original);
   const dirty = Object.keys(patch).length > 0;
+  // A new username waits for the availability check before it can be saved.
+  const checkingUsername =
+    form.username.trim().length >= 3 &&
+    form.username.trim().toLowerCase() !== (original.username ?? "").trim().toLowerCase() &&
+    !usernameProblem &&
+    !availability.isError &&
+    (debouncedUsername !== form.username || availability.data === undefined);
+  const blocked = !dirty || update.isPending || checkingUsername;
 
   const save = () => {
     const problem = profileFormError(form);
+    if (checkingUsername) {
+      return;
+    }
     if (problem || usernameTaken) {
       Alert.alert("Check your profile", problem ?? "That username is taken.");
       return;
@@ -179,8 +190,10 @@ export default function SettingsScreen() {
                 {usernameProblem ??
                   (usernameTaken
                     ? "That username is taken."
-                    : availability.data === true
-                      ? "Available"
+                    : checkingUsername
+                      ? "Checking..."
+                      : availability.data === true
+                        ? "Available"
                       : `rallycasts.com/players/${form.username.trim() || "you"}`)}
               </Text>
             </Field>
@@ -284,9 +297,9 @@ export default function SettingsScreen() {
           </Section>
 
           <Pressable
-            disabled={!dirty || update.isPending}
+            disabled={blocked}
             onPress={save}
-            className={`items-center rounded-lg bg-[#005c23] py-3.5 active:opacity-90 ${!dirty || update.isPending ? "opacity-50" : ""}`}
+            className={`items-center rounded-lg bg-[#005c23] py-3.5 active:opacity-90 ${blocked ? "opacity-50" : ""}`}
           >
             {update.isPending ? (
               <ActivityIndicator color="#ffffff" />

@@ -20,7 +20,7 @@ const toneClass = {
 export default function StudioScreen() {
   const router = useRouter();
   const { data: session } = authClient.useSession();
-  const { data, isLoading, isRefetching, refetch } = useMyVideos(Boolean(session?.user));
+  const { data, error, isLoading, isRefetching, refetch } = useMyVideos(Boolean(session?.user));
   const videos = (data?.videos ?? []) as StudioVideo[];
 
   return (
@@ -44,6 +44,17 @@ export default function StudioScreen() {
           <Text className="text-sm text-muted">Sign in to manage your videos.</Text>
         ) : isLoading ? (
           <ActivityIndicator color="#10b981" />
+        ) : error && videos.length === 0 ? (
+          <View className="rounded-xl border border-border/60 bg-surface p-5">
+            <Text className="text-sm font-bold text-foreground">Could not load your videos</Text>
+            <Text className="mt-1 text-xs text-muted">Check your connection and try again.</Text>
+            <Pressable
+              onPress={() => void refetch()}
+              className="mt-3 items-center rounded-lg border border-border/60 py-2.5 active:opacity-80"
+            >
+              <Text className="text-sm font-bold text-foreground">Try again</Text>
+            </Pressable>
+          </View>
         ) : videos.length === 0 ? (
           <View className="rounded-xl border border-border/60 bg-surface p-5">
             <Text className="text-sm font-bold text-foreground">No videos yet</Text>
