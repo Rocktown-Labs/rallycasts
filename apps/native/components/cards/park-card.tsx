@@ -12,6 +12,10 @@ interface ParkCardProps {
   venue: VenueData;
 }
 
+/** 0.17 → "0.2", 12.46 → "12": one decimal under 10 miles, whole miles above. */
+const formatMiles = (miles: number) =>
+  miles < 10 ? miles.toFixed(1) : String(Math.round(miles));
+
 export function ParkCard({ venue }: ParkCardProps) {
   const router = useRouter();
   const scale = useSharedValue(1);
@@ -69,7 +73,7 @@ export function ParkCard({ venue }: ParkCardProps) {
           {venue.distanceMiles !== undefined && venue.distanceMiles !== null ? (
             <View className="absolute top-2.5 right-2.5 rounded-full bg-black/75 px-2 py-0.5">
               <Text className="text-[10px] font-semibold text-white">
-                {venue.distanceMiles} mi away
+                {formatMiles(venue.distanceMiles)} mi away
               </Text>
             </View>
           ) : null}

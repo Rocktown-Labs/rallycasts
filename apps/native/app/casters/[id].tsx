@@ -2,8 +2,8 @@ import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
 import { useLocalSearchParams } from "expo-router";
 import React from "react";
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Text, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { ActivityIndicator, Text, View } from "react-native";
+import { SafeAreaView } from "@/components/safe-area-view";
 
 import { CastingBookingForm } from "@/components/casting/booking-form";
 import { ScreenHeader } from "@/components/header";
@@ -23,10 +23,7 @@ export default function CasterDetailScreen() {
           <ActivityIndicator color="#10b981" />
         </View>
       ) : caster ? (
-        <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
-          className="flex-1"
-        >
+        <>
           <View className="mx-4 mt-2 flex-row items-center gap-3.5 rounded-xl border border-border/60 bg-surface p-4">
             {caster.imageUrl ? (
               <Image
@@ -61,7 +58,7 @@ export default function CasterDetailScreen() {
             caster nearby gets it.
           </Text>
           <CastingBookingForm caster={caster} />
-        </KeyboardAvoidingView>
+        </>
       ) : (
         <View className="m-4 rounded-xl border border-border/60 bg-surface p-5">
           <Text className="text-base font-bold text-foreground">Caster not found</Text>

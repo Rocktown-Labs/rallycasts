@@ -109,10 +109,18 @@ export const needsPayment = (job: CastingJob) =>
   job.paymentStatus !== "refunded";
 
 /** The requester can send a no-show back to the pool (server checks timing). */
-export const canRedispatch = (job: CastingJob, userId?: string | null) =>
+/** The server opens the no-show window 30 minutes after the start time. */
+export const NO_SHOW_GRACE_MS = 30 * 60 * 1000;
+
+export const canRedispatch = (
+  job: CastingJob,
+  userId?: string | null,
+  now: number = Date.now()
+) =>
   job.status === "accepted" &&
   Boolean(userId) &&
-  job.requesterUserId === userId;
+  job.requesterUserId === userId &&
+  now >= Date.parse(job.startsAt) + NO_SHOW_GRACE_MS;
 
 export const TIP_OPTIONS_CENTS = [0, 500, 1000, 1500] as const;
 

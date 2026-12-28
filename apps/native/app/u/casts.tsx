@@ -10,7 +10,7 @@ import {
   Text,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView } from "@/components/safe-area-view";
 
 import { ScreenHeader } from "@/components/header";
 import { formatMoney } from "@/lib/active-mode";
@@ -43,7 +43,7 @@ function JobCard({ job, userId }: { job: CastingJob; userId?: string | null }) {
   const cancellable =
     isRequester &&
     !["cancelled", "completed", "declined", "failed"].includes(job.status);
-  const place = firstLine(job.notes);
+  const place = firstLine(job.notes) ?? job.courtLabel ?? "Court to be confirmed";
 
   const fail = (title: string) => (error: unknown) =>
     Alert.alert(title, error instanceof Error ? error.message : "Try again in a moment.");
@@ -54,7 +54,7 @@ function JobCard({ job, userId }: { job: CastingJob; userId?: string | null }) {
         <View className="flex-1">
           <Text className="text-sm font-bold text-foreground">{formatJobWhen(job)}</Text>
           <Text className="mt-0.5 text-xs text-muted" numberOfLines={1}>
-            {place ?? "Park TBD"} · {job.requestedHours} hr{job.requestedHours === 1 ? "" : "s"}
+            {place} ·{job.requestedHours} hr{job.requestedHours === 1 ? "" : "s"}
             {job.priceCents ? ` · ${formatMoney(job.priceCents)}` : ""}
           </Text>
           {!isRequester ? (

@@ -10,7 +10,7 @@ import {
   Text,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView } from "@/components/safe-area-view";
 
 import { ScreenHeader } from "@/components/header";
 import { formatMoney } from "@/lib/active-mode";
@@ -19,12 +19,13 @@ import {
   canAcceptOffer,
   casterStatusCopy,
   isActiveCasterJob,
+  casterJobLabel,
   nextCasterStep,
   type CasterHub,
   type CasterJob,
   type CasterOffer,
 } from "@/lib/caster-hub";
-import { castingStatusLabel, formatJobWhen } from "@/lib/casting";
+import { formatJobWhen } from "@/lib/casting";
 import {
   useAdvanceCasterJob,
   useCasterHub,
@@ -32,8 +33,10 @@ import {
   useSetupPayouts,
 } from "@/lib/hooks";
 
-const place = (notes?: string | null) =>
-  notes?.split("\n").find((line) => line.startsWith("Place: "))?.slice(7) ?? "Park TBD";
+const place = (job: CasterJob) =>
+  job.notes?.split("\n").find((line) => line.startsWith("Place: "))?.slice(7) ??
+  job.courtLabel ??
+  "Court to be confirmed";
 
 const fail = (title: string) => (error: unknown) =>
   Alert.alert(title, error instanceof Error ? error.message : "Try again in a moment.");
@@ -67,7 +70,7 @@ function OfferCard({ hub, offer }: { hub: CasterHub; offer: CasterOffer }) {
         <View className="flex-1">
           <Text className="text-sm font-bold text-foreground">{formatJobWhen(offer.job)}</Text>
           <Text className="mt-0.5 text-xs text-muted" numberOfLines={1}>
-            {place(offer.job.notes)} · {offer.job.requestedHours} hr
+            {place(offer.job)} · {offer.job.requestedHours} hr
             {offer.job.requestedHours === 1 ? "" : "s"}
             {offer.distanceMiles != null ? ` · ${offer.distanceMiles.toFixed(1)} mi away` : ""}
           </Text>
@@ -114,13 +117,12 @@ function JobCard({ job }: { job: CasterJob }) {
         <View className="flex-1">
           <Text className="text-sm font-bold text-foreground">{formatJobWhen(job)}</Text>
           <Text className="mt-0.5 text-xs text-muted" numberOfLines={1}>
-            {place(job.notes)}
-            {job.courtLabel ? ` · ${job.courtLabel}` : ""} · {formatMoney(job.payoutCents)}
+            {place(job)} · {formatMoney(job.payoutCents)}
           </Text>
         </View>
         <View className="rounded-full bg-[#005c23]/20 px-2.5 py-1">
           <Text className="text-[11px] font-bold text-emerald-400">
-            {castingStatusLabel(job.status)}
+            {casterJobLabel(job.status)}
           </Text>
         </View>
       </View>

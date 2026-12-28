@@ -61,6 +61,8 @@ function StackLayout() {
   return (
     <Stack
       screenOptions={{
+        // Plain chevron: the default label shows raw route names like "(tabs)".
+        headerBackButtonDisplayMode: "minimal",
         headerStyle: {
           backgroundColor: bg,
         },

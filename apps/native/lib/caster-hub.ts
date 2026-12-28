@@ -68,3 +68,16 @@ export const casterStatusCopy = (caster: NonNullable<CasterHub["caster"]>) => {
 export const canAcceptOffer = (hub: CasterHub, offer: CasterOffer) =>
   hub.caster?.status === "active" &&
   (hub.caster.payoutsReady || !offer.job.priceCents);
+
+/** Status chip on the caster's own jobs, worded for the caster, not the player. */
+const CASTER_JOB_LABEL: Partial<Record<CastingJobStatus, string>> = {
+  accepted: "Booked",
+  arrived: "On site",
+  cancelled: "Cancelled",
+  completed: "Completed",
+  failed: "Didn't finish",
+  recording: "Recording",
+  uploading: "Uploading",
+};
+
+export const casterJobLabel = (status: CastingJobStatus) => CASTER_JOB_LABEL[status] ?? "Offered";

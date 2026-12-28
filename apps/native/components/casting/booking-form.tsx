@@ -174,6 +174,7 @@ export function CastingBookingForm({ caster }: { caster?: CasterData | null }) {
 
   return (
     <ScrollView
+      automaticallyAdjustKeyboardInsets
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={{ padding: 16, paddingBottom: 48 }}
     >

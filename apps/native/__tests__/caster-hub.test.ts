@@ -3,6 +3,7 @@ import { describe, expect, it } from "bun:test";
 
 import {
   canAcceptOffer,
+  casterJobLabel,
   casterStatusCopy,
   isActiveCasterJob,
   nextCasterStep,
@@ -39,6 +40,12 @@ describe("caster hub", () => {
     expect(nextCasterStep("uploading")?.status).toBe("completed");
     expect(nextCasterStep("completed")).toBeNull();
     expect(isActiveCasterJob({ ...offer(2500).job, status: "cancelled" })).toBe(false);
+  });
+
+  it("words job chips for the caster", () => {
+    expect(casterJobLabel("accepted")).toBe("Booked");
+    expect(casterJobLabel("arrived")).toBe("On site");
+    expect(casterJobLabel("completed")).toBe("Completed");
   });
 
   it("needs payouts before claiming a paid job", () => {

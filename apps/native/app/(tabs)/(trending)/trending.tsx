@@ -10,7 +10,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView } from "@/components/safe-area-view";
 
 import { ParkCard, PlayerCard, VideoCard } from "@/components/cards";
 import { ScreenHeader } from "@/components/header";

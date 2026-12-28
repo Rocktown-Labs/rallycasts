@@ -3,7 +3,7 @@ import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
 import React, { useState } from "react";
 import { Platform, Pressable, ScrollView, Text, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView } from "@/components/safe-area-view";
 import * as WebBrowser from "expo-web-browser";
 
 import { EventCard, VideoCard } from "@/components/cards";
@@ -12,7 +12,13 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { authClient } from "@/lib/auth-client";
 import { demoEvents } from "@/lib/demo-data";
 import { demoDataEnabled } from "@/lib/demo-mode";
-import { useEvents, useMyVideos, useOrganizerData, useProfile } from "@/lib/hooks";
+import {
+  useEvents,
+  useMyVideos,
+  useOrganizerData,
+  usePlayerStats,
+  useProfile,
+} from "@/lib/hooks";
 
 type HubMode = "player" | "organizer";
 
@@ -39,6 +45,10 @@ export default function YouScreen() {
     .filter((event) => new Date(event.startsAt).getTime() >= Date.now())
     .slice(0, 2);
   const myVideos = (myVideosData?.videos ?? []).slice(0, 2);
+  const videoCount = myVideosData?.videos?.length ?? 0;
+  const { data: stats } = usePlayerStats(profile?.username);
+  const decided = (stats?.wins ?? 0) + (stats?.losses ?? 0);
+  const winRate = decided > 0 ? `${Math.round(((stats?.wins ?? 0) / decided) * 100)}%` : "—";
   const userInitial = userName.charAt(0).toUpperCase();
 
   const analytics = organizerData?.analytics ?? {
@@ -208,32 +218,32 @@ export default function YouScreen() {
 
                 <View className="mb-5 flex-row gap-2.5">
                   <View className="flex-1 rounded-2xl border border-border/50 bg-surface p-3.5">
-                    <Text className="text-xs text-muted">Matches</Text>
+                    <Text className="text-xs text-muted">Played</Text>
                     <Text className="mt-1 text-2xl font-black text-foreground">
-                      48
+                      {stats?.matchCount ?? 0}
                     </Text>
                     <Text className="mt-0.5 text-[10px] font-medium text-emerald-400">
-                      recorded
+                      matches
                     </Text>
                   </View>
 
                   <View className="flex-1 rounded-2xl border border-border/50 bg-surface p-3.5">
                     <Text className="text-xs text-muted">Win Rate</Text>
                     <Text className="mt-1 text-2xl font-black text-[#005c23] dark:text-emerald-400">
-                      72%
+                      {winRate}
                     </Text>
                     <Text className="mt-0.5 text-[10px] font-medium text-muted">
-                      competitive
+                      {stats?.wins ?? 0}-{stats?.losses ?? 0}
                     </Text>
                   </View>
 
                   <View className="flex-1 rounded-2xl border border-border/50 bg-surface p-3.5">
-                    <Text className="text-xs text-muted">Tourneys</Text>
+                    <Text className="text-xs text-muted">Videos</Text>
                     <Text className="mt-1 text-2xl font-black text-foreground">
-                      6
+                      {videoCount}
                     </Text>
                     <Text className="mt-0.5 text-[10px] font-medium text-muted">
-                      brackets
+                      uploaded
                     </Text>
                   </View>
                 </View>

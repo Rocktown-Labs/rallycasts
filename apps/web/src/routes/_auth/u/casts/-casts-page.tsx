@@ -772,12 +772,17 @@ function SearchablePlayerField({
   );
 }
 
+/** The server opens the no-show window 30 minutes after the start time. */
+const NO_SHOW_GRACE_MS = 30 * 60 * 1000;
+
 const castingJobAction = (job: CastingJobRecord): ReactNode => {
   if ((job.priceCents ?? 0) <= 0) {
     return undefined;
   }
   if (job.status === "accepted") {
-    return <RedispatchJobButton jobId={job.id} />;
+    return Date.now() >= Date.parse(job.startsAt) + NO_SHOW_GRACE_MS ? (
+      <RedispatchJobButton jobId={job.id} />
+    ) : undefined;
   }
   const awaitingPayment =
     (job.status === "requested" || job.status === "offered") &&

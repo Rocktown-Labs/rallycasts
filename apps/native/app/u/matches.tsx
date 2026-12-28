@@ -7,7 +7,7 @@ import {
   Text,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView } from "@/components/safe-area-view";
 
 import { EmptyNote, Pill, PrimaryButton } from "@/components/leagues/ops-ui";
 import { authClient } from "@/lib/auth-client";
