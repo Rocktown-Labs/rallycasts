@@ -1,3 +1,5 @@
+import { formatClockTime } from "@/lib/time-format";
+
 export type LeagueContainer = "league" | "ladder";
 export type LeagueSessionFormat =
   | "social_rotate"
@@ -137,14 +139,15 @@ export const formatLeagueRhythm = (
     typeof dayOfWeek === "number" && dayOfWeek >= 0 && dayOfWeek <= 6
       ? WEEKDAY_LABELS[dayOfWeek]
       : null;
-  if (day && startTime) {
-    return `${day}s · ${startTime}`;
+  const time = formatClockTime(startTime) ?? startTime;
+  if (day && time) {
+    return `${day}s · ${time}`;
   }
   if (day) {
     return `${day}s`;
   }
-  if (startTime) {
-    return startTime;
+  if (time) {
+    return time;
   }
   return null;
 };

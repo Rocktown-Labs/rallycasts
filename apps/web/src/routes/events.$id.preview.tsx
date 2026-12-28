@@ -32,6 +32,7 @@ import type {
   PreviewPlayer,
   PreviewTeam,
 } from "@/lib/preview-roster";
+import { formatDateAndTime } from "@/lib/time-format";
 
 import { useEventContext } from "./events.$id";
 
@@ -366,12 +367,10 @@ function PreviewHero({
   const startsAt = new Date(event.startsAt);
   const dateLabel = Number.isNaN(startsAt.getTime())
     ? "Date to be announced"
-    : startsAt.toLocaleString(undefined, {
-        day: "numeric",
-        hour: "numeric",
-        minute: "2-digit",
+    : formatDateAndTime(startsAt, {
         month: "long",
-        year: "numeric",
+        weekday: false,
+        year: true,
       });
 
   return (

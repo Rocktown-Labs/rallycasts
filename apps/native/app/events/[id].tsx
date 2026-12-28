@@ -25,6 +25,7 @@ import {
   useJoinEvent,
   useLeaveEvent,
 } from "@/lib/hooks/use-events";
+import { formatDateAndTime } from "@/lib/time-format";
 
 const EVENT_TYPE_LABELS: Record<string, string> = {
   clinic: "Clinic",
@@ -46,13 +47,7 @@ const formatDateTime = (iso: string | null | undefined) => {
   if (Number.isNaN(date.getTime())) {
     return "Date to be announced";
   }
-  return new Intl.DateTimeFormat("en-US", {
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    month: "short",
-    weekday: "short",
-  }).format(date);
+  return formatDateAndTime(date);
 };
 
 const parseCourts = (courtLabelsJson: string | null | undefined): string[] => {

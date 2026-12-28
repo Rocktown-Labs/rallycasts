@@ -31,6 +31,7 @@ import {
   usePlayers,
 } from "@/lib/hooks";
 import { readApiJson } from "@/lib/hooks/api";
+import { formatTimeOfDay } from "@/lib/time-format";
 
 import { useEventContext } from "./events.$id";
 
@@ -308,10 +309,7 @@ function EventOverviewTab() {
     weekday: "long",
     year: "numeric",
   });
-  const formattedTime = startsAtDate.toLocaleTimeString("en-US", {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  const formattedTime = formatTimeOfDay(startsAtDate);
 
   const handleRegister = async (
     mode: "singles" | "doubles",
