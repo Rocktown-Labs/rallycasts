@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api-client";
 import { readApiJson } from "@/lib/api";
 import { demoCasters, type CasterData } from "@/lib/demo-data";
+import { demoDataEnabled } from "@/lib/demo-mode";
 
 export interface CastersResponse {
   casters: CasterData[];
@@ -16,12 +17,15 @@ export function useCasters() {
         const data = await readApiJson<CastersResponse>(
           apiClient.api.v1.casters.$get()
         );
-        if (data?.casters?.length) {
-          return data;
+        if (data?.casters?.length || !demoDataEnabled) {
+          return { casters: data?.casters ?? [] };
         }
-      } catch {
-        // Fall back
+      } catch (error) {
+        if (!demoDataEnabled) {
+          throw error;
+        }
       }
+      // Demo casters only fill in for design builds (EXPO_PUBLIC_DEMO_DATA).
       return { casters: demoCasters };
     },
   });

@@ -11,6 +11,7 @@ import { Hono } from "hono";
 import * as HttpStatusCodes from "stoker/http-status-codes";
 import { z } from "zod";
 
+import { casterPrice } from "../lib/active-mode";
 import { createId } from "../lib/ids";
 import { createNotification } from "../lib/notifications";
 import type { AppEnv } from "../lib/types";
@@ -23,6 +24,9 @@ const castingJobSchema = z
     currency: z.string().length(3).default("usd"),
     endsAt: z.coerce.date().optional(),
     notes: z.string().max(1000).optional(),
+    /** Hourly by default; "tournament" is the discounted 4-hour block. */
+    package: z.enum(["hourly", "tournament"]).default("hourly"),
+    /** Anything above the RallyCasts price is a tip for the caster. */
     priceCents: z.number().int().min(0).default(0),
     requestedHours: z.number().positive(),
     startsAt: z.coerce.date(),
@@ -223,11 +227,17 @@ export const castingJobsRouter = new Hono<AppEnv>()
   .post("/", zValidator("json", castingJobSchema), async (c) => {
     const db = createDb(c.env.DB);
     const { user } = c.var.authSession;
-    const data = c.req.valid("json");
+    const { package: pkg, ...data } = c.req.valid("json");
+    // RallyCasts sets the price: the client can add a tip but never pay
+    // less than the hourly rate or the tournament block.
+    const booked = casterPrice(pkg, data.requestedHours);
     const job = {
       id: createId(),
       requesterUserId: user.id,
       ...data,
+      endsAt: new Date(data.startsAt.getTime() + booked.hours * 3_600_000),
+      priceCents: Math.max(data.priceCents, booked.priceCents),
+      requestedHours: booked.hours,
     };
 
     await db.insert(castingJob).values(job);

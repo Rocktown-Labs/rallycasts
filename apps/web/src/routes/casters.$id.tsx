@@ -100,8 +100,8 @@ function CasterDetailPage() {
                     Standard Hourly Rate
                   </h3>
                   <p className="text-muted-foreground mt-0.5 text-xs">
-                    $20 / hour standard rate • Platform split & order by the
-                    hour
+                    $25 / hour, or a 4-hour tournament block for $80 • order by
+                    the hour
                   </p>
                 </div>
               </div>
@@ -153,7 +153,9 @@ function CasterDetailPage() {
             <div className="bg-muted/40 space-y-2 rounded-lg p-3 text-xs">
               <div className="flex items-center justify-between">
                 <span className="text-muted-foreground">Standard Rate:</span>
-                <span className="text-foreground font-bold">$20 / hour</span>
+                <span className="text-foreground font-bold">
+                  $25 / hour · $80 for 4 hours
+                </span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-muted-foreground">Review Guarantee:</span>

@@ -645,6 +645,58 @@ export default function YouScreen() {
               </Pressable>
 
               <Pressable
+                onPress={() => navigateTo("/u/settings")}
+                className="flex-row items-center justify-between border-b border-border/40 p-4 active:bg-surface-secondary"
+              >
+                <View className="flex-row items-center gap-3">
+                  <Ionicons name="person-circle-outline" size={18} className="text-muted" />
+                  <Text className="text-sm font-semibold text-foreground">
+                    Profile Settings
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={16} className="text-muted" />
+              </Pressable>
+
+              <Pressable
+                onPress={() => navigateTo("/u/casts")}
+                className="flex-row items-center justify-between border-b border-border/40 p-4 active:bg-surface-secondary"
+              >
+                <View className="flex-row items-center gap-3">
+                  <Ionicons name="receipt-outline" size={18} className="text-muted" />
+                  <Text className="text-sm font-semibold text-foreground">
+                    Casting Requests
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={16} className="text-muted" />
+              </Pressable>
+
+              <Pressable
+                onPress={() => navigateTo("/u/challenges")}
+                className="flex-row items-center justify-between border-b border-border/40 p-4 active:bg-surface-secondary"
+              >
+                <View className="flex-row items-center gap-3">
+                  <Ionicons name="flash-outline" size={18} className="text-muted" />
+                  <Text className="text-sm font-semibold text-foreground">
+                    Challenges
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={16} className="text-muted" />
+              </Pressable>
+
+              <Pressable
+                onPress={() => navigateTo("/u/studio")}
+                className="flex-row items-center justify-between border-b border-border/40 p-4 active:bg-surface-secondary"
+              >
+                <View className="flex-row items-center gap-3">
+                  <Ionicons name="film-outline" size={18} className="text-muted" />
+                  <Text className="text-sm font-semibold text-foreground">
+                    Video Studio
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={16} className="text-muted" />
+              </Pressable>
+
+              <Pressable
                 onPress={() => navigateTo("/casters")}
                 className="flex-row items-center justify-between p-4 active:bg-surface-secondary"
               >
