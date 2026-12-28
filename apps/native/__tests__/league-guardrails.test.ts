@@ -101,7 +101,7 @@ describe("leagueCapacityCopy & labels", () => {
     );
     expect(ladder?.howItWorks).toContain("Top 2 move up 1 Step");
     expect(leagueStatusLabel("recruiting")).toBe("Open");
-    expect(formatLeagueRhythm(2, "18:30")).toBe("Tuesdays · 18:30");
+    expect(formatLeagueRhythm(2, "18:30")).toMatch(/^Tuesdays · (6:30 PM|18:30)$/u);
   });
 });
 

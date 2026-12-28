@@ -27,6 +27,7 @@ import {
   leagueCapacityCopy,
   leagueFormatLabels,
 } from "@/lib/league-labels";
+import { formatClockTime } from "@/lib/time-format";
 
 const QUICK_CAPACITIES = [8, 16, 24, 32, 64] as const;
 
@@ -741,7 +742,7 @@ export function LeagueWizard() {
               {capacityCopy.plural}
             </Text>
             <Text className="text-xs text-muted">
-              When: {WEEKDAY_LABELS[dayOfWeek]}s at {startTime} · {locationLabel}
+              When: {WEEKDAY_LABELS[dayOfWeek]}s at {formatClockTime(startTime) ?? startTime} · {locationLabel}
             </Text>
           </View>
 

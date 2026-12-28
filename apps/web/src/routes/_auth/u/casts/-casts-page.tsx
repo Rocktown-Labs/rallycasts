@@ -66,7 +66,11 @@ const statusMatchesRoute = (
   return jobStatus === "completed";
 };
 
-const STANDARD_HOURLY_RATE = 20;
+// Same prices the server enforces (apps/server/src/lib/active-mode.ts).
+const STANDARD_HOURLY_RATE = 25;
+const MAX_HOURS = 8;
+const TOURNAMENT_BLOCK_HOURS = 4;
+const TOURNAMENT_BLOCK_PRICE = 80;
 
 interface SelectedPlayer {
   id: string;
@@ -84,6 +88,9 @@ function NewCastingRequestForm({ onClose }: { onClose: () => void }) {
   const [playerQuery, setPlayerQuery] = useState("");
   const [startsAt, setStartsAt] = useState("");
   const [requestedHours, setRequestedHours] = useState("1");
+  const [castingPackage, setCastingPackage] = useState<"hourly" | "tournament">(
+    "hourly"
+  );
   const [tipAmount, setTipAmount] = useState<number>(5);
   const [customTip, setCustomTip] = useState<string>("");
   const [isCustomTip, setIsCustomTip] = useState(false);
@@ -100,8 +107,13 @@ function NewCastingRequestForm({ onClose }: { onClose: () => void }) {
   const playerResults =
     (playerData as { players?: SelectedPlayer[] } | undefined)?.players ?? [];
 
-  const hours = Number(requestedHours || 1);
-  const basePrice = hours * STANDARD_HOURLY_RATE;
+  const isTournament = castingPackage === "tournament";
+  const hours = isTournament
+    ? TOURNAMENT_BLOCK_HOURS
+    : Math.min(MAX_HOURS, Math.max(1, Math.round(Number(requestedHours || 1))));
+  const basePrice = isTournament
+    ? TOURNAMENT_BLOCK_PRICE
+    : hours * STANDARD_HOURLY_RATE;
   const activeTip = isCustomTip
     ? Math.max(0, Number(customTip || 0))
     : tipAmount;
@@ -125,7 +137,9 @@ function NewCastingRequestForm({ onClose }: { onClose: () => void }) {
       `Place: ${selectedPlace.addressLabel} (${selectedPlace.formattedAddress})`,
       court.trim() ? `Court: ${court.trim()}` : null,
       playerNames ? `Players: ${playerNames}` : null,
-      `Duration: ${hours} hour${hours === 1 ? "" : "s"} ($${basePrice.toFixed(2)} @ $${STANDARD_HOURLY_RATE}/hr)`,
+      isTournament
+        ? `Package: Tournament block (${hours} hrs, $${basePrice.toFixed(2)})`
+        : `Duration: ${hours} hour${hours === 1 ? "" : "s"} ($${basePrice.toFixed(2)} @ $${STANDARD_HOURLY_RATE}/hr)`,
       activeTip > 0 ? `Caster Tip: $${activeTip.toFixed(2)}` : null,
       `Total Paid at Checkout: $${totalPrice.toFixed(2)} (taxes calculated at checkout)`,
       `Payment: ${
@@ -138,25 +152,26 @@ function NewCastingRequestForm({ onClose }: { onClose: () => void }) {
       .filter(Boolean)
       .join("\n");
 
-    const startMs = new Date(startsAt).getTime();
-    const newJob: CastingJobRecord = {
-      endsAt: new Date(startMs + hours * 3_600_000).toISOString(),
-      id: crypto.randomUUID(),
-      notes: requestDetails,
-      priceCents: Math.round(totalPrice * 100),
-      requestedHours: hours,
-      startsAt: new Date(startsAt).toISOString(),
-      status: "requested",
-    };
-
     // Pay up front, Uber style: the job is created, then the requester
-    // pays immediately so the dispatch pool only ever sees paid work.
+    // pays immediately so the dispatch pool only ever sees paid work. The
+    // server assigns the job id, so pay with the id it returns.
     void (async () => {
       try {
-        await castingJobsCollection.insert(newJob);
+        const created = await readApiJson(
+          apiClient.api.v1["casting-jobs"].$post({
+            json: {
+              notes: requestDetails,
+              package: castingPackage,
+              priceCents: Math.round(totalPrice * 100),
+              requestedHours: hours,
+              startsAt: new Date(startsAt),
+            },
+          })
+        );
+        void castingJobsCollection.utils.refetch();
         const response = await readApiJson(
           apiClient.api.v1.stripe["casting-jobs"][":jobId"].pay.$post({
-            param: { jobId: newJob.id },
+            param: { jobId: created.job.id },
           })
         );
         const checkoutUrl = (response as { url?: string }).url;
@@ -309,38 +324,60 @@ function NewCastingRequestForm({ onClose }: { onClose: () => void }) {
               className="text-foreground text-sm font-semibold"
               htmlFor="casting-hours"
             >
-              Recording Duration ($20/hr standard rate)
+              Recording Duration (${STANDARD_HOURLY_RATE}/hr, or the{" "}
+              {TOURNAMENT_BLOCK_HOURS}-hour tournament block for $
+              {TOURNAMENT_BLOCK_PRICE})
             </label>
             <span className="text-muted-foreground text-xs">
               {hours} hr{hours === 1 ? "" : "s"} = ${basePrice.toFixed(2)}
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {[1, 1.5, 2, 3, 4].map((hrs) => (
+            {[1, 2, 3, 4, 6, 8].map((hrs) => (
               <button
                 key={hrs}
                 type="button"
                 className={cn(
                   "cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all",
-                  hours === hrs
+                  !isTournament && hours === hrs
                     ? "border-primary bg-primary text-primary-foreground shadow-2xs"
                     : "border-border bg-muted/20 hover:border-primary/50 text-foreground"
                 )}
-                onClick={() => setRequestedHours(String(hrs))}
+                onClick={() => {
+                  setCastingPackage("hourly");
+                  setRequestedHours(String(hrs));
+                }}
               >
                 {hrs} {hrs === 1 ? "hour" : "hours"} ($
                 {hrs * STANDARD_HOURLY_RATE})
               </button>
             ))}
+            <button
+              type="button"
+              className={cn(
+                "cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all",
+                isTournament
+                  ? "border-primary bg-primary text-primary-foreground shadow-2xs"
+                  : "border-border bg-muted/20 hover:border-primary/50 text-foreground"
+              )}
+              onClick={() => setCastingPackage("tournament")}
+            >
+              Tournament block ({TOURNAMENT_BLOCK_HOURS} hrs, $
+              {TOURNAMENT_BLOCK_PRICE})
+            </button>
             <div className="ml-2 flex items-center gap-1.5">
               <span className="text-muted-foreground text-xs">Custom:</span>
               <Input
                 id="casting-hours"
-                min="0.5"
-                step="0.5"
+                max={MAX_HOURS}
+                min="1"
+                step="1"
                 type="number"
                 value={requestedHours}
-                onChange={(e) => setRequestedHours(e.target.value)}
+                onChange={(e) => {
+                  setCastingPackage("hourly");
+                  setRequestedHours(e.target.value);
+                }}
                 className="h-8 w-20 rounded-lg text-xs"
               />
             </div>
@@ -499,8 +536,9 @@ function NewCastingRequestForm({ onClose }: { onClose: () => void }) {
         <div className="border-border/80 bg-muted/30 space-y-2 rounded-xl border p-4 md:col-span-2">
           <div className="text-muted-foreground flex items-center justify-between text-xs">
             <span>
-              Casting Service ({hours} hr{hours === 1 ? "" : "s"} @ $
-              {STANDARD_HOURLY_RATE}/hr)
+              {isTournament
+                ? `Tournament block (${hours} hrs)`
+                : `Casting Service (${hours} hr${hours === 1 ? "" : "s"} @ $${STANDARD_HOURLY_RATE}/hr)`}
             </span>
             <span>${basePrice.toFixed(2)}</span>
           </div>

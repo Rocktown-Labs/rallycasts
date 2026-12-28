@@ -2,6 +2,7 @@ import type {
   LeagueSessionFormat,
   LeagueStatus,
 } from "@/lib/hooks/use-leagues";
+import { formatClockTime } from "@/lib/time-format";
 
 export const leagueFormatLabels: Record<LeagueSessionFormat, string> = {
   fixed_shuffle: "Fixed teams shuffle",
@@ -188,21 +189,9 @@ export const WEEKDAY_NAMES = [
   "Saturday",
 ] as const;
 
-/** "18:30" → "6:30 PM"; returns null for anything that isn't HH:MM. */
-export const formatLeagueTime = (startTime: string | null | undefined) => {
-  const match = /^(?<hh>\d{2}):(?<mm>\d{2})$/u.exec(startTime ?? "");
-  if (!match?.groups) {
-    return null;
-  }
-  const { hh, mm: minutes } = match.groups;
-  const hours = Number(hh);
-  if (hours > 23 || Number(minutes) > 59) {
-    return null;
-  }
-  const suffix = hours >= 12 ? "PM" : "AM";
-  const displayHours = hours % 12 === 0 ? 12 : hours % 12;
-  return `${displayHours}:${minutes} ${suffix}`;
-};
+/** "18:30" → "6:30 PM" (or "18:30" on a 24-hour clock); null unless HH:MM. */
+export const formatLeagueTime = (startTime: string | null | undefined) =>
+  formatClockTime(startTime);
 
 /** Weekly rhythm in plain words, e.g. "Tuesdays at 6:30 PM". */
 export const formatLeagueRhythm = ({

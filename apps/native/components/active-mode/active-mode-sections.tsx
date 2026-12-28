@@ -40,6 +40,7 @@ import {
   type MatchMode,
 } from "@/lib/active-mode";
 import type { useActiveMode } from "@/lib/hooks/use-active-mode";
+import { formatDateAndTime, formatTimeOfDay } from "@/lib/time-format";
 
 type ActiveMode = ReturnType<typeof useActiveMode>;
 type IconName = React.ComponentProps<typeof Ionicons>["name"];
@@ -52,7 +53,7 @@ const errorText = (error: unknown, fallback: string) =>
   error instanceof Error && error.message ? error.message : fallback;
 
 const timeLabel = (iso: string) =>
-  new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  formatTimeOfDay(iso);
 
 const hoursText = (hours: number) => `${hours} hr${hours === 1 ? "" : "s"}`;
 
@@ -903,13 +904,7 @@ export const AtThisPark = ({
         icon: "calendar-outline" as IconName,
         id: item.id,
         name: item.name,
-        sub: `${new Date(item.startsAt).toLocaleString([], {
-          day: "numeric",
-          hour: "numeric",
-          minute: "2-digit",
-          month: "short",
-          weekday: "short",
-        })} · ${feeLabel(item.entryFeeCents)}`,
+        sub: `${formatDateAndTime(item.startsAt)} · ${feeLabel(item.entryFeeCents)}`,
       })),
   ].slice(0, 2);
   return (

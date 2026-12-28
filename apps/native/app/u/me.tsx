@@ -179,6 +179,50 @@ export default function PlayerDashboardScreen() {
               <Text className="text-[10px] text-muted">Challenge local</Text>
             </View>
           </Pressable>
+
+          <Pressable
+            onPress={() => quickActionPress("/u/challenges")}
+            className="flex-1 min-w-[140px] flex-row items-center gap-2.5 rounded-2xl border border-border/60 bg-surface p-3.5 active:opacity-80"
+          >
+            <Ionicons name="flash-outline" size={20} color="#10b981" />
+            <View>
+              <Text className="text-xs font-bold text-foreground">Challenges</Text>
+              <Text className="text-[10px] text-muted">Accept & report</Text>
+            </View>
+          </Pressable>
+
+          <Pressable
+            onPress={() => quickActionPress("/u/casts")}
+            className="flex-1 min-w-[140px] flex-row items-center gap-2.5 rounded-2xl border border-border/60 bg-surface p-3.5 active:opacity-80"
+          >
+            <Ionicons name="receipt-outline" size={20} color="#10b981" />
+            <View>
+              <Text className="text-xs font-bold text-foreground">Casting Requests</Text>
+              <Text className="text-[10px] text-muted">Pay & track</Text>
+            </View>
+          </Pressable>
+
+          <Pressable
+            onPress={() => quickActionPress("/u/studio")}
+            className="flex-1 min-w-[140px] flex-row items-center gap-2.5 rounded-2xl border border-border/60 bg-surface p-3.5 active:opacity-80"
+          >
+            <Ionicons name="film-outline" size={20} color="#10b981" />
+            <View>
+              <Text className="text-xs font-bold text-foreground">Video Studio</Text>
+              <Text className="text-[10px] text-muted">Edit & publish</Text>
+            </View>
+          </Pressable>
+
+          <Pressable
+            onPress={() => quickActionPress("/u/settings")}
+            className="flex-1 min-w-[140px] flex-row items-center gap-2.5 rounded-2xl border border-border/60 bg-surface p-3.5 active:opacity-80"
+          >
+            <Ionicons name="settings-outline" size={20} color="#10b981" />
+            <View>
+              <Text className="text-xs font-bold text-foreground">Settings</Text>
+              <Text className="text-[10px] text-muted">Profile & home court</Text>
+            </View>
+          </Pressable>
         </View>
 
         {/* Registered Events */}
@@ -211,7 +255,11 @@ export default function PlayerDashboardScreen() {
             <Text className="text-base font-bold text-foreground">
               Your Videos
             </Text>
-            <Text className="text-xs text-muted">Saved to your profile</Text>
+            <Pressable onPress={() => router.push("/u/studio" as never)}>
+              <Text className="text-xs font-semibold text-[#005c23] dark:text-emerald-400">
+                Manage
+              </Text>
+            </Pressable>
           </View>
 
           {myVideos.length > 0 ? (

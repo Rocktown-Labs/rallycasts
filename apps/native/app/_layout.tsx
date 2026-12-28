@@ -87,6 +87,48 @@ function StackLayout() {
         }}
       />
       <Stack.Screen
+        name="casters/[id]"
+        options={{
+          headerShown: false,
+        }}
+      />
+      <Stack.Screen
+        name="u/casts"
+        options={{
+          headerShown: false,
+        }}
+      />
+      <Stack.Screen
+        name="u/casts/new"
+        options={{
+          headerShown: false,
+        }}
+      />
+      <Stack.Screen
+        name="u/challenges"
+        options={{
+          headerShown: false,
+        }}
+      />
+      <Stack.Screen
+        name="u/settings"
+        options={{
+          headerShown: false,
+        }}
+      />
+      <Stack.Screen
+        name="u/studio"
+        options={{
+          headerShown: false,
+        }}
+      />
+      <Stack.Screen
+        name="u/studio/videos/[id]"
+        options={{
+          headerShown: false,
+        }}
+      />
+      <Stack.Screen
         name="account"
         options={{
           presentation: "modal",

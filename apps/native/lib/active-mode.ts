@@ -6,6 +6,8 @@
  * Pure helpers only (no React Native imports) so Bun can test them.
  */
 
+import { formatClockTime, formatHourLabel } from "@/lib/time-format";
+
 export type ActiveEventPhase = "upcoming" | "check_in" | "live";
 
 export interface ActiveModePlayer {
@@ -663,11 +665,7 @@ export const scheduleRowLabel = (row: ActiveModeScheduleRow) => {
 
 /* ---------- Park mode ---------- */
 
-export const hourLabel = (hour: number) => {
-  const suffix = hour >= 12 ? "PM" : "AM";
-  const display = hour % 12 === 0 ? 12 : hour % 12;
-  return `${display} ${suffix}`;
-};
+export const hourLabel = (hour: number) => formatHourLabel(hour);
 
 /** "Usually busy around now", from the anonymous busy-by-hour curve. */
 export const busyNowLabel = (busy: number[], hour: number) => {
@@ -756,13 +754,7 @@ export const leagueWhen = (
     dayOfWeek !== null && dayOfWeek >= 0 && dayOfWeek <= 6
       ? `${WEEKDAYS[dayOfWeek]}s`
       : null;
-  const parts = startTime
-    ? /^(?<hours>\d{1,2}):(?<minutes>\d{2})/u.exec(startTime)?.groups
-    : undefined;
-  const hours = Number(parts?.hours);
-  const time = parts
-    ? `${hours % 12 === 0 ? 12 : hours % 12}:${parts.minutes} ${hours >= 12 ? "PM" : "AM"}`
-    : null;
+  const time = formatClockTime(startTime?.slice(0, 5));
   return [day, time].filter(Boolean).join(" · ") || "Schedule coming soon";
 };
 
