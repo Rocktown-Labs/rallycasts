@@ -54,7 +54,7 @@ function JobCard({ job, userId }: { job: CastingJob; userId?: string | null }) {
         <View className="flex-1">
           <Text className="text-sm font-bold text-foreground">{formatJobWhen(job)}</Text>
           <Text className="mt-0.5 text-xs text-muted" numberOfLines={1}>
-            {place} ·{job.requestedHours} hr{job.requestedHours === 1 ? "" : "s"}
+            {place} · {job.requestedHours} hr{job.requestedHours === 1 ? "" : "s"}
             {job.priceCents ? ` · ${formatMoney(job.priceCents)}` : ""}
           </Text>
           {!isRequester ? (

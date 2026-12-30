@@ -295,7 +295,9 @@ export const castingJobsRouter = new Hono<AppEnv>()
         and(
           eq(castingJobOffer.casterUserId, user.id),
           eq(castingJobOffer.status, "pending"),
-          inArray(castingJob.status, ["requested", "offered"])
+          inArray(castingJob.status, ["requested", "offered"]),
+          // Paid jobs are claimable only after the requester paid.
+          or(eq(castingJob.priceCents, 0), eq(castingJob.paymentStatus, "paid"))
         )
       )
       .orderBy(castingJob.startsAt)
@@ -464,20 +466,27 @@ export const castingJobsRouter = new Hono<AppEnv>()
       const { status } = c.req.valid("json");
       const now = new Date();
 
-      await db
-        .update(castingJobOffer)
-        .set({
-          respondedAt: now,
-          status,
-          updatedAt: now,
-        })
-        .where(
-          and(
-            eq(castingJobOffer.id, offerId),
-            eq(castingJobOffer.jobId, id),
-            eq(castingJobOffer.casterUserId, user.id)
-          )
-        );
+      // Record the answer only once a claim can succeed: an offer rejected
+      // for a missing payment or payout setup must stay pending.
+      const recordResponse = () =>
+        db
+          .update(castingJobOffer)
+          .set({
+            respondedAt: now,
+            status,
+            updatedAt: now,
+          })
+          .where(
+            and(
+              eq(castingJobOffer.id, offerId),
+              eq(castingJobOffer.jobId, id),
+              eq(castingJobOffer.casterUserId, user.id)
+            )
+          );
+
+      if (status !== "accepted") {
+        await recordResponse();
+      }
 
       if (status === "accepted") {
         // Paid jobs are dispatched only to payout-ready casters, and only
@@ -519,6 +528,7 @@ export const castingJobsRouter = new Hono<AppEnv>()
             );
           }
         }
+        await recordResponse();
         await db
           .update(castingJob)
           .set({

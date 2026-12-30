@@ -340,6 +340,33 @@ describe("Casting payouts", () => {
     expect(response.status).toBe(409);
   });
 
+  it("keeps an unpaid offer pending when a caster tries to accept it", async () => {
+    const { caster, jobId } = await setupPaidJobFixture();
+    const offerId = `offer-${crypto.randomUUID()}`;
+    await env.DB.prepare(
+      "insert into casting_job_offer (id, job_id, caster_user_id, status, distance_miles) values (?, ?, ?, 'pending', 1)"
+    )
+      .bind(offerId, jobId, caster.id)
+      .run();
+
+    const response = await app.request(
+      `/api/v1/casting-jobs/${jobId}/offers/${offerId}/respond`,
+      {
+        body: JSON.stringify({ status: "accepted" }),
+        headers: { "Content-Type": "application/json", Cookie: caster.cookie },
+        method: "POST",
+      },
+      env
+    );
+    expect(response.status).toBe(409);
+    const offer = await env.DB.prepare(
+      "select status from casting_job_offer where id = ?"
+    )
+      .bind(offerId)
+      .first<{ status: string }>();
+    expect(offer?.status).toBe("pending");
+  });
+
   it("refuses to pay a job that is not awaiting payment", async () => {
     const { caster, jobId, requester } = await setupPaidJobFixture();
     await env.DB.prepare(
@@ -456,13 +483,22 @@ describe("Caster hub", () => {
       .bind(doneId, requester.id, caster.id, Date.now() - 86_400_000)
       .run();
 
+    // Unpaid jobs stay hidden: a caster could not claim them yet.
+    const unpaid = await hub(caster.cookie);
+    expect(unpaid.offers).toEqual([]);
+    await env.DB.prepare(
+      "update casting_job set payment_status = 'paid' where id = ?"
+    )
+      .bind(jobId)
+      .run();
+
     const before = await hub(caster.cookie);
     expect(before.caster).toMatchObject({
       payoutsReady: true,
       status: "active",
     });
     expect(before.offers.map((offer) => offer.offerId)).toEqual([offerId]);
-    // 4000 minus the 10% platform fee, estimated before payment.
+    // 4000 minus the 10% platform fee.
     expect(before.offers[0]?.job.payoutCents).toBe(3600);
     expect(before.earnings).toMatchObject({
       completedJobs: 1,
