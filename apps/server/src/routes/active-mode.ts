@@ -42,6 +42,8 @@ import {
   CASTER_HOURLY_CENTS,
   CASTER_MAX_HOURS,
   casterPrice,
+  TOURNAMENT_BLOCK_HOURS,
+  TOURNAMENT_MAX_BLOCKS,
   distanceMeters,
   eventPhase,
   freshPresence,
@@ -55,6 +57,12 @@ import {
   stillInside,
   tournamentState,
 } from "../lib/active-mode";
+import {
+  insertWithOrderCode,
+  MAX_TIP_CENTS,
+  makeMeetupCode,
+  makeOrderCode,
+} from "../lib/casting-orders";
 import { createId } from "../lib/ids";
 import { createNotification } from "../lib/notifications";
 import type { AppEnv } from "../lib/types";
@@ -103,10 +111,22 @@ const lookingSchema = z.object({
 
 const casterRequestSchema = z.object({
   ...pointSchema,
+  /** The court number the player typed; omitted means "Not sure". */
+  courtLabel: z.string().trim().min(1).max(20).optional(),
   eventId: z.string().min(1).optional(),
-  hours: z.number().int().min(1).max(CASTER_MAX_HOURS).optional(),
+  hours: z
+    .number()
+    .int()
+    .min(1)
+    .max(
+      Math.max(CASTER_MAX_HOURS, TOURNAMENT_BLOCK_HOURS * TOURNAMENT_MAX_BLOCKS)
+    )
+    .optional(),
   matchId: z.string().min(1).optional(),
+  mode: z.enum(["record", "live"]).default("record"),
   package: z.enum(["hourly", "tournament"]),
+  /** Optional tip on top of the RallyCasts price, all of it to the caster. */
+  tipCents: z.number().int().min(0).max(MAX_TIP_CENTS).default(0),
   venueId: z.string().min(1),
 });
 
@@ -824,12 +844,17 @@ const loadCaster = async (
     db
       .select({
         casterName: casterProfile.displayName,
+        code: castingJob.code,
+        courtLabel: castingJob.courtLabel,
         id: castingJob.id,
+        meetupCode: castingJob.meetupCode,
+        mode: castingJob.mode,
         paymentStatus: castingJob.paymentStatus,
         priceCents: castingJob.priceCents,
         requestedHours: castingJob.requestedHours,
         startsAt: castingJob.startsAt,
         status: castingJob.status,
+        tipCents: castingJob.tipCents,
       })
       .from(castingJob)
       .leftJoin(
@@ -1326,12 +1351,6 @@ export const activeModeRouter = new Hono<AppEnv>()
         );
       }
 
-      if (input.package === "tournament" && !eventRow) {
-        return c.json(
-          { message: "The tournament block is for events." },
-          HttpStatusCodes.BAD_REQUEST
-        );
-      }
       const { hours, priceCents } = casterPrice(input.package, input.hours);
       const startsAt =
         match?.scheduledAt && match.scheduledAt > now ? match.scheduledAt : now;
@@ -1347,20 +1366,27 @@ export const activeModeRouter = new Hono<AppEnv>()
           : null,
         input.package === "tournament" ? "Tournament block" : null,
       ].filter(Boolean);
-      const job = {
+      const draft = {
+        code: makeOrderCode(),
+        courtLabel: input.courtLabel ?? match?.courtLabel ?? null,
         endsAt: new Date(startsAt.getTime() + hours * HOUR_MS),
         id: createId(),
+        meetupCode: makeMeetupCode(),
+        mode: input.mode,
         notes: details.length
           ? details.join(" · ")
           : `Pickup games at ${place.name}`,
-        priceCents,
+        priceCents: priceCents + input.tipCents,
         requestedHours: hours,
         requesterUserId: viewer.id,
         startsAt,
         status: "requested" as const,
+        tipCents: input.tipCents,
         venueId: place.id,
       };
-      await db.insert(castingJob).values(job);
+      const job = await insertWithOrderCode(draft, (row) =>
+        db.insert(castingJob).values(row)
+      );
 
       const offered = existing.nearby.slice(0, CASTER_OFFER_LIMIT);
       if (offered.length > 0) {
@@ -1411,12 +1437,17 @@ export const activeModeRouter = new Hono<AppEnv>()
         {
           job: {
             casterName: null,
+            code: job.code,
+            courtLabel: job.courtLabel,
             id: job.id,
+            meetupCode: job.meetupCode,
+            mode: job.mode,
             paymentStatus: "unpaid" as const,
             priceCents: job.priceCents,
             requestedHours: hours,
             startsAt: startsAt.toISOString(),
             status: job.status,
+            tipCents: job.tipCents,
           },
           nearbyCount: existing.nearby.length,
         },

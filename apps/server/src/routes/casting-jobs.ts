@@ -13,6 +13,15 @@ import * as HttpStatusCodes from "stoker/http-status-codes";
 import { z } from "zod";
 
 import { casterPrice } from "../lib/active-mode";
+import {
+  insertWithOrderCode,
+  makeMeetupCode,
+  makeOrderCode,
+  PRESENCE_CHECKED_STATUSES,
+  PRESENCE_GRACE_MS,
+  presenceExpired,
+  redactForViewer,
+} from "../lib/casting-orders";
 import { createId } from "../lib/ids";
 import { createNotification } from "../lib/notifications";
 import type { AppEnv } from "../lib/types";
@@ -54,6 +63,15 @@ const statusSchema = z.object({
   ]),
 });
 
+const meetupSchema = z.object({
+  code: z.string().regex(/^\d{4}$/u, "Enter the 4-digit code"),
+});
+
+const presenceSchema = z.object({
+  /** False when the requester's phone left the park geofence. */
+  inside: z.boolean(),
+});
+
 const offerResponseSchema = z.object({
   status: z.enum(["accepted", "declined"]),
 });
@@ -75,11 +93,15 @@ export const casterPayoutCents = (job: {
   applicationFeeCents: number;
   chargedCents: number;
   priceCents: number;
+  tipCents?: number;
 }) =>
   job.chargedCents > 0
     ? Math.max(0, job.chargedCents - job.applicationFeeCents)
-    : Math.round(
-        (job.priceCents * (10_000 - PLATFORM_FEE_BASIS_POINTS)) / 10_000
+    : (job.tipCents ?? 0) +
+      Math.round(
+        ((job.priceCents - (job.tipCents ?? 0)) *
+          (10_000 - PLATFORM_FEE_BASIS_POINTS)) /
+          10_000
       );
 
 /**
@@ -229,6 +251,62 @@ const settleCastingStatusChange = async (
   return null;
 };
 
+type CastingJobRow = typeof castingJob.$inferSelect;
+
+/**
+ * Cancel an order whose requester left the park and never confirmed they
+ * were still there. Refunds like any other cancel; returns the row as
+ * stored afterwards (unchanged when the refund failed).
+ */
+const expireAbsentRequester = async (
+  c: Context<AppEnv>,
+  db: ReturnType<typeof createDb>,
+  job: CastingJobRow
+): Promise<CastingJobRow> => {
+  if (!presenceExpired(job)) {
+    return job;
+  }
+  const settlementError = await settleCastingStatusChange(
+    c,
+    db,
+    job.id,
+    job,
+    "cancelled"
+  );
+  if (settlementError) {
+    return job;
+  }
+  const now = new Date();
+  await db
+    .update(castingJob)
+    .set({ presenceDeadlineAt: null, status: "cancelled", updatedAt: now })
+    .where(eq(castingJob.id, job.id));
+  if (job.casterUserId) {
+    await createNotification(
+      db,
+      {
+        body: "The player left the park, so the order was cancelled.",
+        entityId: job.id,
+        entityType: "casting_job",
+        href: "/u/casts",
+        id: `caster-order-cancelled:${job.id}`,
+        title: "Order cancelled",
+        type: "casting_job",
+        userId: job.casterUserId,
+      },
+      c.env
+    ).catch((error: unknown) =>
+      console.warn("Presence cancel notification failed:", error)
+    );
+  }
+  const [stored] = await db
+    .select()
+    .from(castingJob)
+    .where(eq(castingJob.id, job.id))
+    .limit(1);
+  return stored ?? job;
+};
+
 export const castingJobsRouter = new Hono<AppEnv>()
   .use(requireAuth)
   .get("/", async (c) => {
@@ -245,7 +323,13 @@ export const castingJobsRouter = new Hono<AppEnv>()
       )
       .limit(100);
 
-    return c.json({ jobs }, HttpStatusCodes.OK);
+    const current = await Promise.all(
+      jobs.map((job) => expireAbsentRequester(c, db, job))
+    );
+    return c.json(
+      { jobs: current.map((job) => redactForViewer(job, user.id)) },
+      HttpStatusCodes.OK
+    );
   })
   .post("/", zValidator("json", castingJobSchema), async (c) => {
     const db = createDb(c.env.DB);
@@ -254,16 +338,22 @@ export const castingJobsRouter = new Hono<AppEnv>()
     // RallyCasts sets the price: the client can add a tip but never pay
     // less than the hourly rate or the tournament block.
     const booked = casterPrice(pkg, data.requestedHours);
-    const job = {
+    const priceCents = Math.max(data.priceCents, booked.priceCents);
+    const draft = {
+      code: makeOrderCode(),
       id: createId(),
+      meetupCode: makeMeetupCode(),
       requesterUserId: user.id,
       ...data,
       endsAt: new Date(data.startsAt.getTime() + booked.hours * 3_600_000),
-      priceCents: Math.max(data.priceCents, booked.priceCents),
+      priceCents,
       requestedHours: booked.hours,
+      tipCents: priceCents - booked.priceCents,
     };
 
-    await db.insert(castingJob).values(job);
+    const job = await insertWithOrderCode(draft, (row) =>
+      db.insert(castingJob).values(row)
+    );
 
     return c.json({ job }, HttpStatusCodes.CREATED);
   })
@@ -310,7 +400,11 @@ export const castingJobsRouter = new Hono<AppEnv>()
       .map(({ job, offer }) => ({
         distanceMiles: offer.distanceMiles,
         expiresAt: offer.expiresAt,
-        job: { ...job, payoutCents: casterPayoutCents(job) },
+        job: {
+          ...job,
+          meetupCode: null,
+          payoutCents: casterPayoutCents(job),
+        },
         offerId: offer.id,
       }));
 
@@ -321,7 +415,7 @@ export const castingJobsRouter = new Hono<AppEnv>()
       .orderBy(desc(castingJob.startsAt))
       .limit(100);
     const jobs = assigned.map((job) => ({
-      ...job,
+      ...redactForViewer(job, user.id),
       payoutCents: casterPayoutCents(job),
     }));
     const completed = jobs.filter((job) => job.status === "completed");
@@ -378,7 +472,95 @@ export const castingJobsRouter = new Hono<AppEnv>()
       );
     }
 
-    return c.json({ job }, HttpStatusCodes.OK);
+    const current = await expireAbsentRequester(c, db, job);
+    return c.json(
+      { job: redactForViewer(current, user.id) },
+      HttpStatusCodes.OK
+    );
+  })
+  // The requester's phone reports leaving or re-entering the park. Leaving
+  // before recording starts opens a 5-minute "still there?" window; no
+  // answer cancels the order with a refund.
+  .post("/:id/presence", zValidator("json", presenceSchema), async (c) => {
+    const db = createDb(c.env.DB);
+    const { user } = c.var.authSession;
+    const id = c.req.param("id");
+    const { inside } = c.req.valid("json");
+    const [found] = await db
+      .select()
+      .from(castingJob)
+      .where(
+        and(eq(castingJob.id, id), eq(castingJob.requesterUserId, user.id))
+      )
+      .limit(1);
+    if (!found) {
+      return c.json(
+        { message: "Casting job not found" },
+        HttpStatusCodes.NOT_FOUND
+      );
+    }
+    const job = await expireAbsentRequester(c, db, found);
+    if (!PRESENCE_CHECKED_STATUSES.has(job.status)) {
+      return c.json(
+        { presenceDeadlineAt: null, status: job.status },
+        HttpStatusCodes.OK
+      );
+    }
+    const presenceDeadlineAt = inside
+      ? null
+      : (job.presenceDeadlineAt ?? new Date(Date.now() + PRESENCE_GRACE_MS));
+    await db
+      .update(castingJob)
+      .set({ presenceDeadlineAt, updatedAt: new Date() })
+      .where(eq(castingJob.id, id));
+    return c.json(
+      { presenceDeadlineAt, status: job.status },
+      HttpStatusCodes.OK
+    );
+  })
+  // The caster at the court enters the code shown on the requester's
+  // ticket. That proves they met, and unlocks recording.
+  .post("/:id/meetup", zValidator("json", meetupSchema), async (c) => {
+    const db = createDb(c.env.DB);
+    const { user } = c.var.authSession;
+    const id = c.req.param("id");
+    const { code } = c.req.valid("json");
+    const [job] = await db
+      .select({
+        meetupCode: castingJob.meetupCode,
+        metAt: castingJob.metAt,
+        status: castingJob.status,
+      })
+      .from(castingJob)
+      .where(and(eq(castingJob.id, id), eq(castingJob.casterUserId, user.id)))
+      .limit(1);
+    if (!job) {
+      return c.json(
+        { message: "Casting job not found" },
+        HttpStatusCodes.NOT_FOUND
+      );
+    }
+    if (job.status !== "accepted" && job.status !== "arrived") {
+      return c.json(
+        { message: "You can confirm the meet-up once you're at the court." },
+        HttpStatusCodes.CONFLICT
+      );
+    }
+    if (job.meetupCode && job.meetupCode !== code) {
+      return c.json(
+        {
+          message:
+            "That code doesn't match. Ask the player to check their ticket.",
+        },
+        HttpStatusCodes.UNPROCESSABLE_ENTITY
+      );
+    }
+    const metAt = job.metAt ?? new Date();
+    await db
+      .update(castingJob)
+      .set({ metAt, status: "arrived", updatedAt: new Date() })
+      .where(eq(castingJob.id, id));
+    return c.json({ metAt, status: "arrived" }, HttpStatusCodes.OK);
   })
   .patch("/:id/status", zValidator("json", statusSchema), async (c) => {
     const db = createDb(c.env.DB);
@@ -392,6 +574,8 @@ export const castingJobsRouter = new Hono<AppEnv>()
         casterUserId: castingJob.casterUserId,
         chargedCents: castingJob.chargedCents,
         currency: castingJob.currency,
+        meetupCode: castingJob.meetupCode,
+        metAt: castingJob.metAt,
         paidOutAt: castingJob.paidOutAt,
         paymentStatus: castingJob.paymentStatus,
         priceCents: castingJob.priceCents,
@@ -434,6 +618,18 @@ export const castingJobsRouter = new Hono<AppEnv>()
       );
     }
 
+    // Orders with a meet-up code record only after the caster confirmed
+    // the code at the court (older orders have no code).
+    if (status === "recording" && job.meetupCode && !job.metAt) {
+      return c.json(
+        {
+          message:
+            "Enter the player's 4-digit code first to confirm you met them.",
+        },
+        HttpStatusCodes.CONFLICT
+      );
+    }
+
     const settlementError = await settleCastingStatusChange(
       c,
       db,
@@ -448,6 +644,9 @@ export const castingJobsRouter = new Hono<AppEnv>()
     await db
       .update(castingJob)
       .set({
+        ...(PRESENCE_CHECKED_STATUSES.has(status)
+          ? {}
+          : { presenceDeadlineAt: null }),
         status,
         updatedAt: new Date(),
       })

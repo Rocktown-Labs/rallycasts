@@ -816,12 +816,18 @@ export const CASTER_HOURLY_CENTS = 2500;
 export const CASTER_MAX_HOURS = 8;
 export const TOURNAMENT_BLOCK_HOURS = 4;
 export const TOURNAMENT_BLOCK_CENTS = 8000;
+/** A long tournament day books up to 3 blocks (12 hours). */
+export const TOURNAMENT_MAX_BLOCKS = 3;
 
 export const casterPrice = (pkg: CasterPackage, hours = 1) => {
   if (pkg === "tournament") {
+    const blocks = Math.min(
+      TOURNAMENT_MAX_BLOCKS,
+      Math.max(1, Math.ceil(hours / TOURNAMENT_BLOCK_HOURS))
+    );
     return {
-      hours: TOURNAMENT_BLOCK_HOURS,
-      priceCents: TOURNAMENT_BLOCK_CENTS,
+      hours: blocks * TOURNAMENT_BLOCK_HOURS,
+      priceCents: blocks * TOURNAMENT_BLOCK_CENTS,
     };
   }
   const booked = Math.min(CASTER_MAX_HOURS, Math.max(1, Math.round(hours)));

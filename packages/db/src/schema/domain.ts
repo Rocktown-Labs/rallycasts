@@ -1116,6 +1116,8 @@ export const castingJob = sqliteTable(
       onDelete: "set null",
     }),
     chargedCents: integer("charged_cents").default(0).notNull(),
+    /** Short order id shown on the ticket, e.g. RC-4F7K. */
+    code: text("code"),
     courtLabel: text("court_label"),
     createdAt: timestamp("created_at"),
     currency: text("currency").default("usd").notNull(),
@@ -1134,6 +1136,14 @@ export const castingJob = sqliteTable(
       (): AnySQLiteColumn => leagueSessionMatchup.id,
       { onDelete: "set null" }
     ),
+    /** The 4-digit code the requester shows the caster at the court. */
+    meetupCode: text("meetup_code"),
+    /** When the caster entered the meet-up code: recording unlocks. */
+    metAt: nullableTimestamp("met_at"),
+    /** Record it, or live stream to the requester's channel. */
+    mode: text("mode", { enum: ["record", "live"] })
+      .default("record")
+      .notNull(),
     notes: text("notes"),
     organizationId: text("organization_id").references(() => organization.id, {
       onDelete: "set null",
@@ -1145,7 +1155,14 @@ export const castingJob = sqliteTable(
     })
       .default("unpaid")
       .notNull(),
+    /**
+     * Set when the requester leaves the park before recording starts; the
+     * order auto-cancels at this time unless they confirm they're still there.
+     */
+    presenceDeadlineAt: nullableTimestamp("presence_deadline_at"),
     priceCents: integer("price_cents").default(0).notNull(),
+    /** The raw recording delivered to the requester (private video). */
+    rawVideoId: text("raw_video_id"),
     refundedAt: nullableTimestamp("refunded_at"),
     requestedHours: real("requested_hours").notNull(),
     requesterUserId: text("requester_user_id")
@@ -1171,12 +1188,15 @@ export const castingJob = sqliteTable(
       .notNull(),
     stripePaymentIntentId: text("stripe_payment_intent_id"),
     stripeTransferId: text("stripe_transfer_id"),
+    /** Part of priceCents that is a tip, all of it paid to the caster. */
+    tipCents: integer("tip_cents").default(0).notNull(),
     updatedAt: timestamp("updated_at").$onUpdate(() => new Date()),
     venueId: text("venue_id").references(() => venue.id, {
       onDelete: "set null",
     }),
   },
   (table) => [
+    uniqueIndex("casting_job_code_idx").on(table.code),
     index("casting_job_requester_idx").on(table.requesterUserId),
     index("casting_job_caster_idx").on(table.casterUserId),
     index("casting_job_status_idx").on(table.status),

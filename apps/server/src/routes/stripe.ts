@@ -1037,13 +1037,15 @@ export const stripeRouter = new Hono<AppEnv>()
       // The platform fee is computed at payment time and stored on the job:
       // the caster's payout is always 90% of the quoted price. RallyCasts
       // Pro members pay 5% less up front, so the platform's cut halves.
+      // Tips are never fee'd or discounted: the caster keeps all of it.
       const proRequester = await userProEntitled(db, authUser.id);
+      const feeBaseCents = job.priceCents - job.tipCents;
       const casterPayoutCents =
         job.priceCents -
-        Math.round((job.priceCents * APPLICATION_FEE_BASIS_POINTS) / 10_000);
+        Math.round((feeBaseCents * APPLICATION_FEE_BASIS_POINTS) / 10_000);
       const proDiscountCents = proRequester
         ? Math.round(
-            (job.priceCents * PRO_CASTING_DISCOUNT_BASIS_POINTS) / 10_000
+            (feeBaseCents * PRO_CASTING_DISCOUNT_BASIS_POINTS) / 10_000
           )
         : 0;
       const chargedCents = job.priceCents - proDiscountCents;

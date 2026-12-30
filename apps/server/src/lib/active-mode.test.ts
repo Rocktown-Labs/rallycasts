@@ -246,5 +246,13 @@ describe("park and caster helpers", () => {
     expect(casterPrice("hourly", 40)).toEqual({ hours: 8, priceCents: 20_000 });
     // The tournament block is 4 hours for less than 4 x the hourly rate.
     expect(casterPrice("tournament")).toEqual({ hours: 4, priceCents: 8000 });
+    expect(casterPrice("tournament", 8)).toEqual({
+      hours: 8,
+      priceCents: 16_000,
+    });
+    expect(casterPrice("tournament", 99)).toEqual({
+      hours: 12,
+      priceCents: 24_000,
+    });
   });
 });

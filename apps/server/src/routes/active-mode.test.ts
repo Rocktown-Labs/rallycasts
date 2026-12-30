@@ -545,13 +545,34 @@ describe("active mode route", () => {
     );
     // Still the same open job: one request per park at a time.
     expect(block.status).toBe(200);
+    // A tournament block works anywhere now: two blocks, court typed in,
+    // live stream, with a tip the caster keeps in full.
     const walkUp = await signUp("No Event Here");
     const noEvent = await postJson(
       "/api/v1/active-mode/caster-requests",
       walkUp.cookie,
-      { ...request, package: "tournament" }
+      {
+        ...request,
+        courtLabel: "3",
+        hours: 8,
+        mode: "live",
+        package: "tournament",
+        tipCents: 3200,
+      }
     );
-    expect(noEvent.status).toBe(400);
+    expect(noEvent.status).toBe(201);
+    const { job: blockJob } = (await noEvent.json()) as {
+      job: Record<string, unknown>;
+    };
+    expect(blockJob).toMatchObject({
+      courtLabel: "3",
+      mode: "live",
+      priceCents: 19_200,
+      requestedHours: 8,
+      tipCents: 3200,
+    });
+    expect(blockJob.code).toMatch(/^RC-/u);
+    expect(blockJob.meetupCode).toMatch(/^\d{4}$/u);
     const seen7 = await park.at(viewer.cookie);
     expect(seen7.caster).toMatchObject({
       id: job.id,
