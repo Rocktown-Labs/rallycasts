@@ -61,6 +61,8 @@ function StackLayout() {
   return (
     <Stack
       screenOptions={{
+        // Plain chevron: the default label shows raw route names like "(tabs)".
+        headerBackButtonDisplayMode: "minimal",
         headerStyle: {
           backgroundColor: bg,
         },
@@ -106,6 +108,18 @@ function StackLayout() {
       />
       <Stack.Screen
         name="u/challenges"
+        options={{
+          headerShown: false,
+        }}
+      />
+      <Stack.Screen
+        name="u/analytics"
+        options={{
+          headerShown: false,
+        }}
+      />
+      <Stack.Screen
+        name="u/caster"
         options={{
           headerShown: false,
         }}

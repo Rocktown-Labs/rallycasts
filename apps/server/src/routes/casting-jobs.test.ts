@@ -340,6 +340,33 @@ describe("Casting payouts", () => {
     expect(response.status).toBe(409);
   });
 
+  it("keeps an unpaid offer pending when a caster tries to accept it", async () => {
+    const { caster, jobId } = await setupPaidJobFixture();
+    const offerId = `offer-${crypto.randomUUID()}`;
+    await env.DB.prepare(
+      "insert into casting_job_offer (id, job_id, caster_user_id, status, distance_miles) values (?, ?, ?, 'pending', 1)"
+    )
+      .bind(offerId, jobId, caster.id)
+      .run();
+
+    const response = await app.request(
+      `/api/v1/casting-jobs/${jobId}/offers/${offerId}/respond`,
+      {
+        body: JSON.stringify({ status: "accepted" }),
+        headers: { "Content-Type": "application/json", Cookie: caster.cookie },
+        method: "POST",
+      },
+      env
+    );
+    expect(response.status).toBe(409);
+    const offer = await env.DB.prepare(
+      "select status from casting_job_offer where id = ?"
+    )
+      .bind(offerId)
+      .first<{ status: string }>();
+    expect(offer?.status).toBe("pending");
+  });
+
   it("refuses to pay a job that is not awaiting payment", async () => {
     const { caster, jobId, requester } = await setupPaidJobFixture();
     await env.DB.prepare(
@@ -411,5 +438,77 @@ describe("Casting request pricing", () => {
     });
     expect(job.priceCents).toBe(8000);
     expect(job.requestedHours).toBe(4);
+  });
+});
+
+const hub = async (cookie: string) => {
+  const response = await app.request(
+    "/api/v1/casting-jobs/caster/hub",
+    { headers: { Cookie: cookie } },
+    env
+  );
+  expect(response.status).toBe(200);
+  return (await response.json()) as {
+    caster: { payoutsReady: boolean; status: string } | null;
+    earnings: {
+      completedJobs: number;
+      paidOutCents: number;
+      pendingCents: number;
+      upcomingJobs: number;
+    };
+    jobs: { id: string; payoutCents: number; status: string }[];
+    offers: { job: { id: string; payoutCents: number }; offerId: string }[];
+  };
+};
+
+describe("Caster hub", () => {
+  it("returns no caster for players who never applied", async () => {
+    const player = await signUp("Pat Hubless");
+    const body = await hub(player.cookie);
+    expect(body.caster).toBeNull();
+  });
+
+  it("lists open offers, assigned jobs and earnings for the caster", async () => {
+    const { caster, jobId, requester } = await setupPaidJobFixture();
+    const offerId = `offer-${crypto.randomUUID()}`;
+    await env.DB.prepare(
+      "insert into casting_job_offer (id, job_id, caster_user_id, status, distance_miles) values (?, ?, ?, 'pending', 3.2)"
+    )
+      .bind(offerId, jobId, caster.id)
+      .run();
+    const doneId = `job-${crypto.randomUUID()}`;
+    await env.DB.prepare(
+      "insert into casting_job (id, requester_user_id, caster_user_id, status, price_cents, charged_cents, application_fee_cents, requested_hours, starts_at, currency) values (?, ?, ?, 'completed', 2500, 2500, 250, 1, ?, 'usd')"
+    )
+      .bind(doneId, requester.id, caster.id, Date.now() - 86_400_000)
+      .run();
+
+    // Unpaid jobs stay hidden: a caster could not claim them yet.
+    const unpaid = await hub(caster.cookie);
+    expect(unpaid.offers).toEqual([]);
+    await env.DB.prepare(
+      "update casting_job set payment_status = 'paid' where id = ?"
+    )
+      .bind(jobId)
+      .run();
+
+    const before = await hub(caster.cookie);
+    expect(before.caster).toMatchObject({
+      payoutsReady: true,
+      status: "active",
+    });
+    expect(before.offers.map((offer) => offer.offerId)).toEqual([offerId]);
+    // 4000 minus the 10% platform fee.
+    expect(before.offers[0]?.job.payoutCents).toBe(3600);
+    expect(before.earnings).toMatchObject({
+      completedJobs: 1,
+      paidOutCents: 0,
+      pendingCents: 2250,
+      upcomingJobs: 0,
+    });
+
+    // The requester's own hub stays empty: they are not a caster.
+    const requesterHub = await hub(requester.cookie);
+    expect(requesterHub.caster).toBeNull();
   });
 });

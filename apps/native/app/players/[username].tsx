@@ -4,7 +4,7 @@ import { Image } from "expo-image";
 import { useLocalSearchParams } from "expo-router";
 import React, { useState } from "react";
 import { Alert, Platform, Pressable, ScrollView, Text, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView } from "@/components/safe-area-view";
 import * as WebBrowser from "expo-web-browser";
 
 import { VideoCard } from "@/components/cards";

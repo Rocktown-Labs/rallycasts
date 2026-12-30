@@ -18,3 +18,5 @@ export * from "./use-recent-searches";
 export * from "./use-casting";
 export * from "./use-challenges";
 export * from "./use-studio";
+export * from "./use-caster-hub";
+export * from "./use-creator-analytics";

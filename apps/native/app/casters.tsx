@@ -12,7 +12,7 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView } from "@/components/safe-area-view";
 
 import { CasterCard } from "@/components/cards";
 import { ScreenHeader } from "@/components/header";
@@ -164,7 +164,7 @@ export default function CastersScreen() {
           ) : (
             casters.map((caster) => (
               <CasterCard
-                key={caster.id}
+                key={caster.userId}
                 caster={caster}
                 onBook={() => book(caster.userId)}
               />

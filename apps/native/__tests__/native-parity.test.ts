@@ -55,10 +55,14 @@ describe("casting requests", () => {
     expect(needsPayment(job({ priceCents: 2500, status: "accepted" }))).toBe(false);
   });
 
-  test("only the requester can re-dispatch an accepted job", () => {
-    expect(canRedispatch(job({ status: "accepted" }), "me")).toBe(true);
-    expect(canRedispatch(job({ status: "accepted" }), "caster")).toBe(false);
-    expect(canRedispatch(job({ status: "requested" }), "me")).toBe(false);
+  test("only the requester can re-dispatch an accepted job after the no-show window", () => {
+    const start = Date.parse("2026-12-28T15:00:00.000Z");
+    const late = start + 31 * 60 * 1000;
+    expect(canRedispatch(job({ status: "accepted" }), "me", late)).toBe(true);
+    expect(canRedispatch(job({ status: "accepted" }), "caster", late)).toBe(false);
+    expect(canRedispatch(job({ status: "requested" }), "me", late)).toBe(false);
+    expect(canRedispatch(job({ status: "accepted" }), "me", start)).toBe(false);
+    expect(canRedispatch(job({ status: "accepted" }), "me", start + 29 * 60 * 1000)).toBe(false);
   });
 
   test("prices follow $25 an hour or the $80 tournament block, plus tip", () => {

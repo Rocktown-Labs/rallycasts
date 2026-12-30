@@ -11,7 +11,7 @@ import {
   Text,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView } from "@/components/safe-area-view";
 
 import { readApiJson } from "@/lib/api";
 import { apiClient, fetchWithSessionCookies } from "@/lib/api-client";

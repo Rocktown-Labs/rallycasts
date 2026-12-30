@@ -3,7 +3,7 @@ import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
 import React from "react";
 import { Platform, Pressable, ScrollView, Text, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView } from "@/components/safe-area-view";
 
 import { EventCard, VideoCard } from "@/components/cards";
 import { authClient } from "@/lib/auth-client";
@@ -210,6 +210,28 @@ export default function PlayerDashboardScreen() {
             <View>
               <Text className="text-xs font-bold text-foreground">Video Studio</Text>
               <Text className="text-[10px] text-muted">Edit & publish</Text>
+            </View>
+          </Pressable>
+
+          <Pressable
+            onPress={() => quickActionPress("/u/analytics")}
+            className="flex-1 min-w-[140px] flex-row items-center gap-2.5 rounded-2xl border border-border/60 bg-surface p-3.5 active:opacity-80"
+          >
+            <Ionicons name="stats-chart-outline" size={20} color="#10b981" />
+            <View>
+              <Text className="text-xs font-bold text-foreground">Analytics</Text>
+              <Text className="text-[10px] text-muted">Views & followers</Text>
+            </View>
+          </Pressable>
+
+          <Pressable
+            onPress={() => quickActionPress("/u/caster")}
+            className="flex-1 min-w-[140px] flex-row items-center gap-2.5 rounded-2xl border border-border/60 bg-surface p-3.5 active:opacity-80"
+          >
+            <Ionicons name="cash-outline" size={20} color="#10b981" />
+            <View>
+              <Text className="text-xs font-bold text-foreground">Caster Hub</Text>
+              <Text className="text-[10px] text-muted">Offers & earnings</Text>
             </View>
           </Pressable>
 
