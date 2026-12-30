@@ -22,6 +22,7 @@ import { Route as OrganizersRouteImport } from './routes/organizers'
 import { Route as PlayersRouteImport } from './routes/players'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as ShopRouteImport } from './routes/shop'
+import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as TrendingRouteImport } from './routes/trending'
 import { Route as AuthOnboardingRouteImport } from './routes/_auth/onboarding'
 import { Route as AuthURouteImport } from './routes/_auth/u'
@@ -186,6 +187,11 @@ const ResetPasswordRoute = ResetPasswordRouteImport.update({
 const ShopRoute = ShopRouteImport.update({
   id: '/shop',
   path: '/shop',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
+  id: '/sitemap.xml',
+  path: '/sitemap.xml',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TrendingRoute = TrendingRouteImport.update({
@@ -729,6 +735,7 @@ export interface FileRoutesByFullPath {
   '/players': typeof PlayersRouteWithChildren
   '/reset-password': typeof ResetPasswordRoute
   '/shop': typeof ShopRouteWithChildren
+  '/sitemap.xml': typeof SitemapDotxmlRoute
   '/trending': typeof TrendingRoute
   '/onboarding': typeof AuthOnboardingRoute
   '/u': typeof AuthURouteWithChildren
@@ -840,6 +847,7 @@ export interface FileRoutesByTo {
   '/me': typeof MeRoute
   '/organizers': typeof OrganizersRouteWithChildren
   '/reset-password': typeof ResetPasswordRoute
+  '/sitemap.xml': typeof SitemapDotxmlRoute
   '/trending': typeof TrendingRoute
   '/onboarding': typeof AuthOnboardingRoute
   '/casters/$id': typeof CastersIdRoute
@@ -949,6 +957,7 @@ export interface FileRoutesById {
   '/players': typeof PlayersRouteWithChildren
   '/reset-password': typeof ResetPasswordRoute
   '/shop': typeof ShopRouteWithChildren
+  '/sitemap.xml': typeof SitemapDotxmlRoute
   '/trending': typeof TrendingRoute
   '/_auth/onboarding': typeof AuthOnboardingRoute
   '/_auth/u': typeof AuthURouteWithChildren
@@ -1066,6 +1075,7 @@ export interface FileRouteTypes {
     | '/players'
     | '/reset-password'
     | '/shop'
+    | '/sitemap.xml'
     | '/trending'
     | '/onboarding'
     | '/u'
@@ -1177,6 +1187,7 @@ export interface FileRouteTypes {
     | '/me'
     | '/organizers'
     | '/reset-password'
+    | '/sitemap.xml'
     | '/trending'
     | '/onboarding'
     | '/casters/$id'
@@ -1285,6 +1296,7 @@ export interface FileRouteTypes {
     | '/players'
     | '/reset-password'
     | '/shop'
+    | '/sitemap.xml'
     | '/trending'
     | '/_auth/onboarding'
     | '/_auth/u'
@@ -1402,6 +1414,7 @@ export interface RootRouteChildren {
   PlayersRoute: typeof PlayersRouteWithChildren
   ResetPasswordRoute: typeof ResetPasswordRoute
   ShopRoute: typeof ShopRouteWithChildren
+  SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   TrendingRoute: typeof TrendingRoute
   LeaguesIdRoute: typeof LeaguesIdRoute
   LiveIdRoute: typeof LiveIdRoute
@@ -1504,6 +1517,13 @@ declare module '@tanstack/react-router' {
       path: '/shop'
       fullPath: '/shop'
       preLoaderRoute: typeof ShopRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sitemap.xml': {
+      id: '/sitemap.xml'
+      path: '/sitemap.xml'
+      fullPath: '/sitemap.xml'
+      preLoaderRoute: typeof SitemapDotxmlRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/trending': {
@@ -2581,6 +2601,7 @@ const rootRouteChildren: RootRouteChildren = {
   PlayersRoute: PlayersRouteWithChildren,
   ResetPasswordRoute: ResetPasswordRoute,
   ShopRoute: ShopRouteWithChildren,
+  SitemapDotxmlRoute: SitemapDotxmlRoute,
   TrendingRoute: TrendingRoute,
   LeaguesIdRoute: LeaguesIdRoute,
   LiveIdRoute: LiveIdRoute,
