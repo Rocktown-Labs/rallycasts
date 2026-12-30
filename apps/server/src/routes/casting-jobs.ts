@@ -17,6 +17,7 @@ import {
   insertWithOrderCode,
   makeMeetupCode,
   makeOrderCode,
+  MAX_TIP_CENTS,
   PRESENCE_CHECKED_STATUSES,
   PRESENCE_GRACE_MS,
   presenceExpired,
@@ -339,6 +340,12 @@ export const castingJobsRouter = new Hono<AppEnv>()
     // less than the hourly rate or the tournament block.
     const booked = casterPrice(pkg, data.requestedHours);
     const priceCents = Math.max(data.priceCents, booked.priceCents);
+    if (priceCents - booked.priceCents > MAX_TIP_CENTS) {
+      return c.json(
+        { message: "That tip is too high. Check the total and try again." },
+        HttpStatusCodes.UNPROCESSABLE_ENTITY
+      );
+    }
     const draft = {
       code: makeOrderCode(),
       id: createId(),

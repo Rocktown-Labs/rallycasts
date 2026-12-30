@@ -649,4 +649,15 @@ describe("Casting orders: meet-up code and presence", () => {
     expect(job.priceCents).toBe(6000);
     expect(job.tipCents).toBe(1000);
   });
+
+  it("refuses a total that implies a tip over the cap", async () => {
+    const requester = await signUp("Nia Typo");
+    const response = await postJson("/api/v1/casting-jobs", requester.cookie, {
+      // $5,050 for 2 hours: a $5,000 tip, over the $500 cap.
+      priceCents: 505_000,
+      requestedHours: 2,
+      startsAt: new Date(Date.now() + 3_600_000).toISOString(),
+    });
+    expect(response.status).toBe(422);
+  });
 });
