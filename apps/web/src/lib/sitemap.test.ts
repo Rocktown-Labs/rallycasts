@@ -18,4 +18,10 @@ describe("buildSitemapXml", () => {
     expect(xml).not.toContain("/videos");
     expect(xml).not.toContain("/venues");
   });
+
+  it("escapes XML characters in URLs", () => {
+    expect(buildSitemapXml(["/events?a=1&b=2"])).toContain(
+      "<loc>https://rallycasts.com/events?a=1&amp;b=2</loc>"
+    );
+  });
 });
