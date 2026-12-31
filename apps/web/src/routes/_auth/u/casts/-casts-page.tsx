@@ -24,6 +24,7 @@ import { EmptyState, RequestCard } from "@/components/rally/cards";
 import { apiClient } from "@/lib/api-client";
 import { castingJobsCollection, useLiveQuery } from "@/lib/collections";
 import type { CastingJobRecord } from "@/lib/collections";
+import { mapGooglePlaceToCourtSuggestion } from "@/lib/google-places";
 import type { CourtSuggestion } from "@/lib/google-places";
 import { useSearch, usePlaceSearch } from "@/lib/hooks";
 import { readApiJson } from "@/lib/hooks/api";
@@ -97,10 +98,12 @@ function NewCastingRequestForm({ onClose }: { onClose: () => void }) {
   const [paymentSplit, setPaymentSplit] = useState<"host" | "split">("host");
   const [notes, setNotes] = useState("");
 
-  // Park search hits the same place API the onboarding location step uses.
+  // Park search hits the same place API the onboarding location step uses,
+  // which returns { places } in the Google shape, so map it the same way.
   const { data: placeData } = usePlaceSearch(place);
-  const placeSuggestions =
-    (placeData as { results?: CourtSuggestion[] } | undefined)?.results ?? [];
+  const placeSuggestions = (placeData?.places ?? []).map(
+    mapGooglePlaceToCourtSuggestion
+  );
 
   // Player search goes through the entity search API and filters to players.
   const { data: playerData } = useSearch(playerQuery, "players");
