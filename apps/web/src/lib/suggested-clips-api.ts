@@ -165,3 +165,38 @@ export const formatRallyRange = (clip: {
     range: `${formatRallyTime(clip.startSeconds)} – ${formatRallyTime(clip.endSeconds)}`,
   };
 };
+
+/**
+ * A failed accept must never turn into a second, untracked clip.
+ * 409: the rally was already cut, so return the clip it became.
+ * 404: the rally is gone, so report it as stale.
+ */
+export const existingClipForSuggestion = async (
+  error: unknown,
+  videoId: string,
+  suggestionId: string
+): Promise<{ video: { id: string } }> => {
+  if (!(error instanceof SuggestedClipsError)) {
+    throw error;
+  }
+  if (error.status === 409) {
+    const latest = await suggestedClipsApi.list(videoId);
+    const clipVideoId = latest.clips.find(
+      (item) => item.id === suggestionId
+    )?.clipVideoId;
+    if (clipVideoId) {
+      return { video: { id: clipVideoId } };
+    }
+    throw new SuggestedClipsError(
+      "This rally was already cut into a clip.",
+      409
+    );
+  }
+  if (error.status === 404) {
+    throw new SuggestedClipsError(
+      "That rally is no longer available. Pick another one or trim by hand.",
+      404
+    );
+  }
+  throw error;
+};

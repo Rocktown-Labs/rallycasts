@@ -28,6 +28,7 @@ import { readApiJson } from "@/lib/hooks/api";
 import {
   SUGGESTED_CLIP_MIN_SECONDS,
   SuggestedClipsError,
+  existingClipForSuggestion,
   formatRallyRange,
   suggestedClipsApi,
   suggestedClipsQueryKey,
@@ -146,8 +147,13 @@ const VideoClipperPage = () => {
     refetchInterval: (query) =>
       suggestedClipsRefetchInterval(query.state.data?.status, source?.status),
   });
+  // Rallies that already became clips stay out of the editor so they can't be
+  // cut twice.
   const suggestions = useMemo(
-    () => suggestionsQuery.data?.clips ?? [],
+    () =>
+      (suggestionsQuery.data?.clips ?? []).filter(
+        (item) => item.status !== "accepted"
+      ),
     [suggestionsQuery.data?.clips]
   );
   const activeSuggestion =
@@ -204,7 +210,9 @@ const VideoClipperPage = () => {
     const requested = search.suggestionId
       ? suggestions.find((item) => item.id === search.suggestionId)
       : undefined;
-    const first = suggestions.at(0);
+    // A requested rally that is gone keeps the trim from the link instead of
+    // jumping somewhere else.
+    const first = search.suggestionId ? undefined : suggestions.at(0);
     const target = requested ?? first;
     if (target) {
       selectSuggestion(target);
@@ -289,7 +297,7 @@ const VideoClipperPage = () => {
     mutationFn: async (): Promise<{ video: { id: string } }> => {
       const startTime = Math.round(selection.start);
       const endTime = Math.round(selection.end);
-      if (activeSuggestion && activeSuggestion.status !== "accepted") {
+      if (activeSuggestion) {
         try {
           // Marks the rally as used so it leaves the AI list.
           return await suggestedClipsApi.accept(id, activeSuggestion.id, {
@@ -299,14 +307,12 @@ const VideoClipperPage = () => {
             visibility: "public",
           });
         } catch (error) {
-          if (
-            !(
-              error instanceof SuggestedClipsError &&
-              (error.status === 404 || error.status === 409)
-            )
-          ) {
-            throw error;
-          }
+          // Never fall back to a plain clip here: that would mint a duplicate.
+          return await existingClipForSuggestion(
+            error,
+            id,
+            activeSuggestion.id
+          );
         }
       }
       return readApiJson(
@@ -315,6 +321,12 @@ const VideoClipperPage = () => {
           param: { id },
         })
       );
+    },
+    onError: async (error) => {
+      if (error instanceof SuggestedClipsError && error.status === 404) {
+        setActiveSuggestionId(null);
+      }
+      await queryClient.invalidateQueries({ queryKey: suggestionsKey });
     },
     onSuccess: async (result) => {
       await queryClient.invalidateQueries({ queryKey: suggestionsKey });

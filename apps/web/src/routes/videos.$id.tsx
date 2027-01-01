@@ -26,6 +26,7 @@ import { toast } from "sonner";
 
 import { SponsoredPlayer } from "@/components/ads/sponsored-player";
 import { authClient } from "@/lib/auth-client";
+import { clipDownloadName, downloadFile } from "@/lib/download-file";
 import {
   useAddVideoComment,
   useFriends,
@@ -361,8 +362,12 @@ function VideoMetaHeader({
           {downloadUrl ? (
             <a
               className="border-input bg-background hover:bg-muted inline-flex h-9 touch-manipulation items-center gap-2 rounded-lg border px-4 text-xs font-bold transition-all select-none active:scale-[0.97]"
-              download
+              download={clipDownloadName(video.title)}
               href={downloadUrl}
+              onClick={(event) => {
+                event.preventDefault();
+                void downloadFile(downloadUrl, clipDownloadName(video.title));
+              }}
               rel="noopener"
             >
               <Download className="size-4" />

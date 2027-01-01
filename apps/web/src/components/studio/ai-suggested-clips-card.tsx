@@ -128,49 +128,56 @@ export function AiSuggestedClipsCard({
                   {accepted ? " · Clip made" : ""}
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <Link
-                  className={cn(
-                    buttonVariants({ size: "sm", variant: "outline" }),
-                    "rounded-lg"
-                  )}
-                  params={{ id: videoId }}
-                  search={{
-                    end: clip.endSeconds,
-                    start: clip.startSeconds,
-                    suggestionId: clip.id,
-                  }}
-                  to="/u/studio/videos/$id/clips"
-                >
-                  Edit in Clip it
-                </Link>
-                <Button
-                  className="rounded-lg"
-                  disabled={accepted || cut.isPending}
-                  onClick={() => cut.mutate(clip)}
-                  size="sm"
-                  type="button"
-                >
-                  {cut.isPending && cut.variables?.id === clip.id ? (
-                    <LoaderCircle className="size-4 animate-spin" />
-                  ) : (
-                    <Scissors className="size-4" />
-                  )}
-                  Cut clip
-                </Button>
-                <Button
-                  aria-label={`Dismiss ${clip.label}`}
-                  className="rounded-lg"
-                  disabled={dismiss.isPending}
-                  onClick={() => dismiss.mutate(clip)}
-                  size="sm"
-                  type="button"
-                  variant="ghost"
-                >
-                  <X className="size-4" />
-                  Dismiss
-                </Button>
-              </div>
+              {accepted ? (
+                <AcceptedRallyAction
+                  clipVideoId={clip.clipVideoId}
+                  videoId={videoId}
+                />
+              ) : (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Link
+                    className={cn(
+                      buttonVariants({ size: "sm", variant: "outline" }),
+                      "rounded-lg"
+                    )}
+                    params={{ id: videoId }}
+                    search={{
+                      end: clip.endSeconds,
+                      start: clip.startSeconds,
+                      suggestionId: clip.id,
+                    }}
+                    to="/u/studio/videos/$id/clips"
+                  >
+                    Edit in Clip it
+                  </Link>
+                  <Button
+                    className="rounded-lg"
+                    disabled={cut.isPending}
+                    onClick={() => cut.mutate(clip)}
+                    size="sm"
+                    type="button"
+                  >
+                    {cut.isPending && cut.variables?.id === clip.id ? (
+                      <LoaderCircle className="size-4 animate-spin" />
+                    ) : (
+                      <Scissors className="size-4" />
+                    )}
+                    Cut clip
+                  </Button>
+                  <Button
+                    aria-label={`Dismiss ${clip.label}`}
+                    className="rounded-lg"
+                    disabled={dismiss.isPending}
+                    onClick={() => dismiss.mutate(clip)}
+                    size="sm"
+                    type="button"
+                    variant="ghost"
+                  >
+                    <X className="size-4" />
+                    Dismiss
+                  </Button>
+                </div>
+              )}
             </li>
           );
         })}
@@ -222,5 +229,30 @@ export function AiSuggestedClipsCard({
       </div>
       {body}
     </section>
+  );
+}
+
+/** A rally that already became a clip links to that clip, never to a recut. */
+function AcceptedRallyAction({
+  clipVideoId,
+  videoId,
+}: {
+  clipVideoId?: string | null;
+  videoId: string;
+}) {
+  if (!clipVideoId) {
+    return null;
+  }
+  return (
+    <Link
+      className={cn(
+        buttonVariants({ size: "sm", variant: "outline" }),
+        "rounded-lg"
+      )}
+      params={{ clipId: clipVideoId, id: videoId }}
+      to="/u/studio/videos/$id/clips/$clipId"
+    >
+      View clip
+    </Link>
   );
 }
