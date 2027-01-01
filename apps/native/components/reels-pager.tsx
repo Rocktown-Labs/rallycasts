@@ -6,25 +6,22 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { FlatList, Text, View } from "react-native";
 
 import type { VideoData } from "@/lib/demo-data";
+import { resolveNativePlaybackUrl } from "@/lib/video-player";
 
 interface ReelsPagerProps {
   clips: VideoData[];
 }
 
-function muxStreamUrl(muxPlaybackId: string | null | undefined) {
-  return muxPlaybackId
-    ? `https://stream.mux.com/${muxPlaybackId}.m3u8`
-    : null;
-}
-
 function ReelVideo({
   active,
   muxPlaybackId,
+  playbackUrl,
 }: {
   active: boolean;
   muxPlaybackId: string | null | undefined;
+  playbackUrl?: string | null;
 }) {
-  const url = muxStreamUrl(muxPlaybackId);
+  const url = resolveNativePlaybackUrl({ muxPlaybackId, playbackUrl }) || null;
   const player = useVideoPlayer(url ?? "", (configuredPlayer) => {
     configuredPlayer.loop = true;
     configuredPlayer.muted = true;
@@ -92,7 +89,11 @@ function ReelItem({
         </View>
       )}
 
-      <ReelVideo active={active} muxPlaybackId={clip.muxPlaybackId} />
+      <ReelVideo
+        active={active}
+        muxPlaybackId={clip.muxPlaybackId}
+        playbackUrl={clip.playbackUrl}
+      />
 
       <View className="absolute inset-x-0 bottom-0 bg-black/75 px-4 pb-20 pt-10">
         <Text className="text-xs font-semibold text-emerald-400">

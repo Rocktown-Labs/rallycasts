@@ -17,7 +17,14 @@ import {
 import { SafeAreaView } from "@/components/safe-area-view";
 
 import { ScreenHeader } from "@/components/header";
-import { useDeleteStudioVideo, useSaveStudioVideo, useStudioVideo } from "@/lib/hooks";
+import { formatClipTime } from "@/lib/clips";
+import {
+  useAnalyzeSuggestedClips,
+  useDeleteStudioVideo,
+  useSaveStudioVideo,
+  useStudioVideo,
+  useSuggestedClips,
+} from "@/lib/hooks";
 import {
   isPublishable,
   MAX_VIDEO_DESCRIPTION,
@@ -39,6 +46,12 @@ export default function StudioVideoScreen() {
   const { data: video, error, isLoading } = useStudioVideo(videoId);
   const save = useSaveStudioVideo(videoId);
   const remove = useDeleteStudioVideo(videoId);
+  const isClip = Boolean(video?.sourceVideoId);
+  const { data: suggestedData } = useSuggestedClips(
+    videoId,
+    Boolean(video && !isClip)
+  );
+  const analyzeSuggestions = useAnalyzeSuggestedClips(videoId);
   const [draft, setDraft] = useState<StudioDraft | null>(null);
 
   useEffect(() => {
@@ -76,6 +89,10 @@ export default function StudioVideoScreen() {
   const publishable = isPublishable(video);
   const busy = save.isPending || remove.isPending;
   const watchUrl = `https://rallycasts.com/videos/${video.id}`;
+  const suggestions = suggestedData?.clips ?? [];
+  const suggestionsPending =
+    suggestedData?.status === "pending" ||
+    video.clipSuggestionsStatus === "pending";
 
   const submit = (publish?: boolean) => {
     const problem = studioDraftError(draft);
@@ -217,9 +234,91 @@ export default function StudioVideoScreen() {
             </Pressable>
           ) : null}
 
-          <Text className="mt-4 text-[11px] text-muted">
-            Thumbnails, player tags and the clip editor are on rallycasts.com/u/studio.
-          </Text>
+          {!isClip ? (
+            <View className="mt-5 rounded-xl border border-border/60 bg-surface p-4">
+              <View className="flex-row items-center justify-between">
+                <Text className="text-sm font-bold text-foreground">
+                  AI Suggested Clips
+                </Text>
+                {suggestions.length > 0 ? (
+                  <View className="rounded-full bg-[#005c23]/20 px-2.5 py-0.5">
+                    <Text className="text-[11px] font-bold text-emerald-400">
+                      {suggestions.length} rallies
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+
+              {suggestionsPending ? (
+                <View className="mt-3 flex-row items-center gap-2.5">
+                  <ActivityIndicator color="#10b981" size="small" />
+                  <Text className="text-xs text-muted">
+                    Finding your best rallies...
+                  </Text>
+                </View>
+              ) : suggestions.length > 0 ? (
+                <View className="mt-3 gap-2">
+                  {suggestions.map((clip) => (
+                    <Pressable
+                      key={clip.id}
+                      accessibilityRole="button"
+                      onPress={() =>
+                        router.push(
+                          `/videos/${video.id}/clips?suggestionId=${clip.id}` as never
+                        )
+                      }
+                      className="flex-row items-center justify-between rounded-xl border border-border/60 bg-background px-3.5 py-2.5 active:opacity-80"
+                    >
+                      <View className="flex-1 pr-2">
+                        <Text className="text-sm font-semibold text-foreground" numberOfLines={1}>
+                          {clip.label || "Rally highlight"}
+                        </Text>
+                        <Text
+                          className="mt-0.5 text-xs text-muted"
+                          style={{ fontVariant: ["tabular-nums"] }}
+                        >
+                          {`${formatClipTime(clip.startSeconds)} – ${formatClipTime(clip.endSeconds)}`}
+                        </Text>
+                      </View>
+                      <Ionicons color="#10b981" name="cut-outline" size={18} />
+                    </Pressable>
+                  ))}
+                </View>
+              ) : video.status === "ready" ? (
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={analyzeSuggestions.isPending}
+                  onPress={() => analyzeSuggestions.mutate()}
+                  className="mt-3 flex-row items-center justify-center gap-2 rounded-lg border border-border/60 bg-background py-2.5 active:opacity-80"
+                >
+                  {analyzeSuggestions.isPending ? (
+                    <ActivityIndicator color="#10b981" size="small" />
+                  ) : (
+                    <Ionicons color="#10b981" name="sparkles-outline" size={16} />
+                  )}
+                  <Text className="text-sm font-semibold text-foreground">
+                    Find rallies with AI
+                  </Text>
+                </Pressable>
+              ) : (
+                <Text className="mt-2 text-xs text-muted">
+                  AI rally suggestions start once your video finishes processing.
+                </Text>
+              )}
+
+              {video.status === "ready" ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => router.push(`/videos/${video.id}/clips` as never)}
+                  className="mt-3 items-center rounded-lg bg-[#005c23] py-3 active:opacity-90"
+                >
+                  <Text className="text-sm font-bold text-white">
+                    Open Clip it editor
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
 
           <Pressable disabled={busy} onPress={confirmDelete} className="mt-6 items-center py-2">
             <Text className="text-sm font-semibold text-red-400">Delete video</Text>

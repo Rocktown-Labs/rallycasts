@@ -214,14 +214,25 @@ export default function UploadVideoScreen() {
             Uploaded
           </Text>
           <Text className="mt-1 text-center text-sm text-muted">
-            We're getting it ready to stream. It plays in a minute or two.
+            We're preparing your video and finding highlight rallies.
           </Text>
           <Pressable
             accessibilityRole="button"
             className="mt-5 w-full items-center rounded-lg bg-[#005c23] py-3 active:opacity-80"
+            onPress={() => router.replace(`/u/studio/videos/${stage.videoId}`)}
+          >
+            <Text className="text-sm font-bold text-white">
+              Clip it (AI rallies)
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            className="mt-2 w-full items-center rounded-lg border border-border/60 py-3 active:opacity-80"
             onPress={() => router.replace(`/videos/${stage.videoId}`)}
           >
-            <Text className="text-sm font-bold text-white">Open video</Text>
+            <Text className="text-sm font-semibold text-foreground">
+              Open video
+            </Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"
