@@ -25,6 +25,7 @@ import {
 } from "./email";
 import type { EmailTransportEnv } from "./email";
 import { createId } from "./ids";
+import { resolveLeagueWebOrigin } from "./league-email";
 import { createNotification } from "./notifications";
 import type { NotificationDispatchEnv } from "./notifications";
 import { stripeForm } from "./stripe-form";
@@ -36,6 +37,7 @@ export type CastingJobStatus = CastingJobRow["status"];
 
 export type CastingEnv = EmailTransportEnv &
   NotificationDispatchEnv & {
+    CORS_ORIGIN?: string;
     STRIPE_SECRET_KEY?: string;
   };
 
@@ -497,11 +499,12 @@ export const sendHeadToParkReminder = async (
   if (!(requester?.email && isDeliverableEmail(requester.email))) {
     return;
   }
+  const orderUrl = `${resolveLeagueWebOrigin(env)}/u/casts`;
   await sendTransactionalEmail(env, {
-    html: `<p>Hi ${escapeHtml(requester.name)},</p><p>${escapeHtml(body)}</p><p><a href="https://rallycasts.com/u/casts">Open your order</a></p>`,
+    html: `<p>Hi ${escapeHtml(requester.name)},</p><p>${escapeHtml(body)}</p><p><a href="${orderUrl}">Open your order</a></p>`,
     idempotencyKey: `casting-reminder:${job.id}`,
     subject: `Head to ${where}: your caster booking starts soon`,
-    text: `Hi ${requester.name},\n\n${body}\n\nOpen your order: https://rallycasts.com/u/casts`,
+    text: `Hi ${requester.name},\n\n${body}\n\nOpen your order: ${orderUrl}`,
     to: [requester.email],
   }).catch((error: unknown) =>
     console.warn("Casting reminder email failed:", error)
