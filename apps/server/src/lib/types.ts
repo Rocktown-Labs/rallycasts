@@ -2,6 +2,7 @@ import "../../worker-configuration.d.ts";
 import type { createAuth } from "@rallycaststv/auth";
 
 import type { AdEventMessage as AppAdEventMessage } from "./ads";
+import type { ClipExportMessage } from "./clip-export";
 import type { EventActivityMessage } from "./event-activity";
 
 type Auth = ReturnType<typeof createAuth>;
@@ -36,6 +37,7 @@ export interface AppEnv {
     BETTER_AUTH_URL: string;
     CASTING_ORDER_COORDINATOR: DurableObjectNamespace;
     CHAT_ROOMS: DurableObjectNamespace;
+    CLIP_EXPORT_QUEUE?: Queue<ClipExportMessage>;
     CORS_ORIGIN?: string;
     EVENT_ACTIVITY_QUEUE?: Queue<EventActivityMessage>;
     EVENT_COORDINATOR: DurableObjectNamespace;

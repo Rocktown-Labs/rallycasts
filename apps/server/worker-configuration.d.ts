@@ -6,6 +6,7 @@ interface __BaseEnv_WranglerEnv {
 	DB: D1Database;
 	GEOFENCE_EVENTS: Queue;
 	EVENT_ACTIVITY_QUEUE: Queue;
+	CLIP_EXPORT_QUEUE: Queue;
 	VENUE_PRESENCE: DurableObjectNamespace<import("./src/index").VenuePresence>;
 	EVENT_COORDINATOR: DurableObjectNamespace<import("./src/index").EventCoordinator>;
 	CHAT_ROOMS: DurableObjectNamespace<import("./src/index").ChatRoom>;

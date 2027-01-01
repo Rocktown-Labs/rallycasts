@@ -24,7 +24,11 @@ import {
   VENUE_DISCOVERY_VERSION,
 } from "../lib/google-places";
 import { createId } from "../lib/ids";
-import { toPublicVenue, toPublicVideo } from "../lib/public-data";
+import {
+  resolveMediaBaseUrl,
+  toPublicVenue,
+  toPublicVideo,
+} from "../lib/public-data";
 import { syncVenueSearchDocument } from "../lib/search-index";
 import type { AppEnv } from "../lib/types";
 
@@ -751,7 +755,9 @@ export const trendingRouter = new Hono<AppEnv>().get("/", async (c) => {
       },
       venueRadius,
       venues: paginatedVenues.map(toPublicVenue),
-      videos: videos.map(toPublicVideo),
+      videos: videos.map((record) =>
+        toPublicVideo(record, resolveMediaBaseUrl(c.env))
+      ),
     },
     HttpStatusCodes.OK
   );

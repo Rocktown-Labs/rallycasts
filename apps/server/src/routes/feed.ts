@@ -22,7 +22,11 @@ import {
 } from "../lib/ads";
 import { generateEmbedding } from "../lib/embeddings";
 import { haversineDistance } from "../lib/geo";
-import { toPublicVenue, toPublicVideo } from "../lib/public-data";
+import {
+  resolveMediaBaseUrl,
+  toPublicVenue,
+  toPublicVideo,
+} from "../lib/public-data";
 import { DEFAULT_SHOWCASE_VIDEO } from "../lib/showcase-videos";
 import type { AppEnv } from "../lib/types";
 import { requireAuth } from "../middleware/auth";
@@ -420,7 +424,7 @@ export const feedRouter = new Hono<AppEnv>().get(
         ...rankItem(
           {
             entity: {
-              ...toPublicVideo(row.video),
+              ...toPublicVideo(row.video, resolveMediaBaseUrl(c.env)),
               owner: row.owner,
               taggedUserIds: parseTaggedUserIds(row.video.taggedUserIds),
               venue: row.venue ? toPublicVenue(row.venue) : row.venue,

@@ -37,6 +37,7 @@ interface VideoInternalFields {
   thumbnailUrl: unknown;
   title?: null | string;
   viewCount?: unknown;
+  visibility?: unknown;
 }
 
 /** The fallback poster frame Mux serves when no custom thumbnail is set. */
@@ -61,7 +62,14 @@ export const muxThumbnailUrl = (
   )}/thumbnail.webp?time=${time}`;
 };
 
-export const toPublicVideo = <T extends VideoInternalFields>(record: T) => {
+export const resolveMediaBaseUrl = (env: {
+  BETTER_AUTH_URL?: null | string;
+}): string => (env.BETTER_AUTH_URL ?? "").replace(/\/+$/u, "");
+
+export const toPublicVideo = <T extends VideoInternalFields>(
+  record: T,
+  mediaBaseUrl = ""
+) => {
   const {
     editRecipe: _editRecipe,
     muxAssetId: _muxAssetId,
@@ -69,12 +77,16 @@ export const toPublicVideo = <T extends VideoInternalFields>(record: T) => {
     muxPlaybackPolicy,
     muxStatus: _muxStatus,
     muxUploadId: _muxUploadId,
-    r2Key: _r2Key,
+    r2Key,
     thumbnailTimeSeconds,
     thumbnailUrl,
     viewCount,
     ...publicRecord
   } = record;
+  const hasR2Clip =
+    record.visibility === "public" &&
+    typeof r2Key === "string" &&
+    r2Key.startsWith("clips/");
   const hasPublicPlayback =
     muxPlaybackPolicy === "public" && typeof muxPlaybackId === "string";
 
@@ -82,7 +94,17 @@ export const toPublicVideo = <T extends VideoInternalFields>(record: T) => {
     ...publicRecord,
     slug: buildVideoSlug(record),
     viewsCount: typeof viewCount === "number" ? viewCount : 0,
-    ...(hasPublicPlayback
+    ...(hasR2Clip
+      ? {
+          playbackUrl: `${mediaBaseUrl}/${r2Key}`,
+          previewUrl: `${mediaBaseUrl}/clips/${record.id}/animated.webp`,
+          thumbnailUrl:
+            typeof thumbnailUrl === "string" && thumbnailUrl
+              ? thumbnailUrl
+              : `${mediaBaseUrl}/clips/${record.id}/thumbnail.webp`,
+        }
+      : {}),
+    ...(!hasR2Clip && hasPublicPlayback
       ? {
           muxPlaybackId,
           thumbnailUrl:

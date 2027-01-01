@@ -189,6 +189,16 @@ describe("Suggested clips API", () => {
     );
     expect(dismissed.status).toBe(200);
 
+    const acceptDismissed = await post(
+      `/api/v1/videos/${videoId}/suggested-clips/${third?.id}/accept`,
+      owner.cookie,
+      {}
+    );
+    expect(acceptDismissed.status).toBe(409);
+    expect(await acceptDismissed.json()).toEqual({
+      message: "This suggested clip was dismissed",
+    });
+
     const listed = await app.request(
       `/api/v1/videos/${videoId}/suggested-clips`,
       { headers: { Cookie: owner.cookie } },
@@ -313,6 +323,107 @@ describe("Suggested clips API", () => {
     expect(body.video).toMatchObject({
       title: "Whole match",
       visibility: "friends",
+    });
+  });
+
+  it("requests a static rendition when republishing an existing clip public", async () => {
+    const owner = await signUp("Static Publisher");
+    const videoId = await seedRawVideo(owner.id);
+    mockAnalysis();
+    const analyzed = await post(
+      `/api/v1/videos/${videoId}/suggested-clips/analyze`,
+      owner.cookie
+    );
+    const { clips } = (await analyzed.json()) as { clips: SuggestedClip[] };
+    const [suggestion] = clips;
+    expect(suggestion).toBeTruthy();
+    const existingClipId = `existing-clip-${crypto.randomUUID()}`;
+    await env.DB.prepare(
+      "insert into video (id, owner_user_id, title, status, visibility, media_type, source_video_id, mux_asset_id, mux_playback_id, mux_playback_policy) values (?, ?, 'Existing clip', 'ready', 'private', 'short', ?, 'asset-existing', 'pb-old', 'signed')"
+    )
+      .bind(existingClipId, owner.id, videoId)
+      .run();
+    await env.DB.prepare(
+      "update video_suggested_clip set clip_video_id = ?, status = 'accepted' where id = ?"
+    )
+      .bind(existingClipId, suggestion?.id)
+      .run();
+    vi.restoreAllMocks();
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation((input, init) => {
+        const url = String(input);
+        const method = init?.method ?? "GET";
+        if (
+          url.endsWith("/video/v1/assets/asset-existing") &&
+          method === "GET"
+        ) {
+          return Promise.resolve(
+            Response.json({
+              data: {
+                id: "asset-existing",
+                playback_ids: [{ id: "pb-old", policy: "signed" }],
+                status: "ready",
+              },
+            })
+          );
+        }
+        if (
+          url.endsWith("/video/v1/assets/asset-existing/playback-ids") &&
+          method === "POST"
+        ) {
+          return Promise.resolve(
+            Response.json({ data: { id: "pb-new", policy: "public" } })
+          );
+        }
+        if (
+          url.endsWith("/video/v1/assets/asset-existing/playback-ids/pb-old") &&
+          method === "DELETE"
+        ) {
+          return Promise.resolve(new Response(null, { status: 204 }));
+        }
+        if (
+          url.endsWith("/video/v1/assets/asset-existing/static-renditions") &&
+          method === "POST"
+        ) {
+          return Promise.resolve(
+            Response.json({ data: { status: "ready" } }, { status: 201 })
+          );
+        }
+        return Promise.resolve(
+          new Response(`unexpected ${method} ${url}`, { status: 500 })
+        );
+      });
+    const send = vi.fn().mockResolvedValue();
+    const response = await app.request(
+      `/api/v1/videos/${videoId}/publish`,
+      {
+        body: JSON.stringify({
+          clipIds: [suggestion?.id],
+          mode: "selected",
+          title: "Static publish",
+          visibility: "public",
+        }),
+        headers: {
+          "Content-Type": "application/json",
+          Cookie: owner.cookie,
+        },
+        method: "POST",
+      },
+      { ...env, CLIP_EXPORT_QUEUE: { send } as unknown as Queue }
+    );
+    expect(response.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://api.mux.com/video/v1/assets/asset-existing/static-renditions",
+      expect.objectContaining({
+        body: JSON.stringify({ resolution: "highest" }),
+        method: "POST",
+      })
+    );
+    expect(send).toHaveBeenCalledWith({
+      muxAssetId: "asset-existing",
+      muxPlaybackId: "pb-new",
+      videoId: existingClipId,
     });
   });
 });

@@ -1,14 +1,11 @@
 import { createDb } from "@rallycaststv/db";
-import {
-  castingJob,
-  video,
-  webhookEvent,
-} from "@rallycaststv/db/schema/domain";
+import { video, webhookEvent } from "@rallycaststv/db/schema/domain";
 import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import * as HttpStatusCodes from "stoker/http-status-codes";
 
+import { hasReadyHighestStaticRendition } from "../lib/clip-export";
 import { createId } from "../lib/ids";
 import { readJsonPayload } from "../lib/json";
 import { applyMuxLiveStreamUpdate } from "../lib/live-streams";
@@ -18,7 +15,10 @@ import {
   removeSearchDocument,
   upsertSearchDocument,
 } from "../lib/search-index";
-import { queueClipSuggestions } from "../lib/suggested-clips";
+import {
+  queueClipSuggestions,
+  SUGGESTED_CLIP_MIN_SECONDS,
+} from "../lib/suggested-clips";
 import type { AppEnv } from "../lib/types";
 
 const getRecord = (value: unknown, key: string) => {
@@ -48,6 +48,46 @@ const getNumberProperty = (value: unknown, key: string) => {
 
   const property = (value as Record<string, unknown>)[key];
   return typeof property === "number" ? property : null;
+};
+
+const getPublicPlaybackId = (data: Record<string, unknown> | null) => {
+  const playbackIds = data?.playback_ids;
+  if (!Array.isArray(playbackIds)) {
+    return null;
+  }
+  for (const entry of playbackIds) {
+    if (
+      entry &&
+      typeof entry === "object" &&
+      (entry as Record<string, unknown>).policy === "public"
+    ) {
+      const id = getStringProperty(entry, "id");
+      if (id) {
+        return id;
+      }
+    }
+  }
+  return null;
+};
+
+const isStaticRenditionEvent = (eventType: string) =>
+  eventType.startsWith("video.asset.static_renditions.") ||
+  eventType.startsWith("video.asset.static_rendition.");
+
+const isStaticRenditionReadyEvent = (eventType: string) =>
+  eventType === "video.asset.static_renditions.ready" ||
+  eventType === "video.asset.static_rendition.ready";
+
+const getStaticRenditionAssetId = (
+  eventType: string,
+  data: Record<string, unknown> | null
+) => {
+  if (!data) {
+    return null;
+  }
+  return eventType.startsWith("video.asset.static_rendition.")
+    ? getStringProperty(data, "asset_id")
+    : getStringProperty(data, "id");
 };
 
 const hexToBytes = (value: string) => {
@@ -311,24 +351,41 @@ const verifyMuxSignature = async (
 };
 
 /**
- * Delivered casting footage (or any video a player asked to analyze
- * before it finished processing) gets AI clip suggestions once ready.
+ * Every ready non-clip VOD gets AI clip suggestions once, whether it was
+ * uploaded by a player or delivered by a caster. Clips shorter than the
+ * minimum suggestion length clear any pending analysis; cut clips are never
+ * auto-analyzed.
  */
 const maybeQueueClipSuggestions = async (
   c: Context<AppEnv>,
   db: ReturnType<typeof createDb>,
-  updatedVideo: { clipSuggestionsStatus: null | string; id: string }
-) => {
-  let wanted = updatedVideo.clipSuggestionsStatus === "pending";
-  if (!wanted && updatedVideo.clipSuggestionsStatus === null) {
-    const [job] = await db
-      .select({ id: castingJob.id })
-      .from(castingJob)
-      .where(eq(castingJob.rawVideoId, updatedVideo.id))
-      .limit(1);
-    wanted = Boolean(job);
+  updatedVideo: {
+    clipSuggestionsStatus: null | string;
+    durationSeconds: null | number;
+    id: string;
+    mediaType: string;
+    sourceVideoId: null | string;
   }
-  if (wanted) {
+) => {
+  if (
+    updatedVideo.sourceVideoId !== null ||
+    updatedVideo.mediaType === "photo"
+  ) {
+    return;
+  }
+  if ((updatedVideo.durationSeconds ?? 0) < SUGGESTED_CLIP_MIN_SECONDS) {
+    if (updatedVideo.clipSuggestionsStatus !== null) {
+      await db
+        .update(video)
+        .set({ clipSuggestionsStatus: null })
+        .where(eq(video.id, updatedVideo.id));
+    }
+    return;
+  }
+  if (
+    updatedVideo.clipSuggestionsStatus === null ||
+    updatedVideo.clipSuggestionsStatus === "pending"
+  ) {
     queueClipSuggestions(c, updatedVideo.id);
   }
 };
@@ -464,6 +521,66 @@ export const muxRouter = new Hono<AppEnv>()
       );
     }
 
+    if (
+      isStaticRenditionEvent(eventType) ||
+      eventType === "video.asset.deleted"
+    ) {
+      try {
+        if (isStaticRenditionReadyEvent(eventType)) {
+          const assetId = getStaticRenditionAssetId(eventType, data);
+          if (assetId) {
+            const [record] = await db
+              .select()
+              .from(video)
+              .where(eq(video.muxAssetId, assetId))
+              .limit(1);
+            if (
+              record &&
+              record.sourceVideoId !== null &&
+              record.visibility === "public" &&
+              record.status === "ready" &&
+              !record.r2Key &&
+              record.muxAssetId &&
+              c.env.CLIP_EXPORT_QUEUE
+            ) {
+              await c.env.CLIP_EXPORT_QUEUE.send({
+                muxAssetId: record.muxAssetId,
+                muxPlaybackId:
+                  getPublicPlaybackId(data) ?? record.muxPlaybackId,
+                videoId: record.id,
+              });
+            }
+          }
+        }
+      } catch (error) {
+        await db
+          .update(webhookEvent)
+          .set({ status: "failed" })
+          .where(eq(webhookEvent.id, webhookEventId ?? ""));
+        console.error(
+          JSON.stringify({
+            event: "mux_static_rendition_webhook_processing_failed",
+            message: error instanceof Error ? error.message : "unknown error",
+            providerEventId,
+          })
+        );
+        return c.json(
+          { message: "Mux webhook processing failed" },
+          HttpStatusCodes.SERVICE_UNAVAILABLE
+        );
+      }
+
+      await db
+        .update(webhookEvent)
+        .set({ processedAt: new Date(), status: "processed" })
+        .where(eq(webhookEvent.id, webhookEventId ?? ""));
+
+      return c.json(
+        { eventType, providerEventId, received: true },
+        HttpStatusCodes.ACCEPTED
+      );
+    }
+
     let updatedVideo: Awaited<ReturnType<typeof applyMuxVideoUpdate>>;
     try {
       updatedVideo = await applyMuxVideoUpdate(db, c.env, {
@@ -500,6 +617,23 @@ export const muxRouter = new Hono<AppEnv>()
 
     if (updatedVideo?.status === "ready") {
       await maybeQueueClipSuggestions(c, db, updatedVideo);
+    }
+
+    if (
+      updatedVideo &&
+      updatedVideo.status === "ready" &&
+      updatedVideo.visibility === "public" &&
+      updatedVideo.sourceVideoId !== null &&
+      !updatedVideo.r2Key &&
+      updatedVideo.muxAssetId &&
+      hasReadyHighestStaticRendition(data) &&
+      c.env.CLIP_EXPORT_QUEUE
+    ) {
+      await c.env.CLIP_EXPORT_QUEUE.send({
+        muxAssetId: updatedVideo.muxAssetId,
+        muxPlaybackId: getPublicPlaybackId(data) ?? updatedVideo.muxPlaybackId,
+        videoId: updatedVideo.id,
+      });
     }
 
     if (

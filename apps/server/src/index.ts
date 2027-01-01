@@ -27,6 +27,7 @@ import { adsRouter } from "./routes/ads";
 import { castersRouter } from "./routes/casters";
 import { castingJobsRouter } from "./routes/casting-jobs";
 import { challengesRouter } from "./routes/challenges";
+import { clipsMediaRouter } from "./routes/clips-media";
 import { creatorAnalyticsRouter } from "./routes/creator-analytics";
 import { e2eRouter } from "./routes/e2e";
 import { emailsRouter } from "./routes/emails";
@@ -99,10 +100,19 @@ export { UserNotifications } from "./durable-objects/user-notifications";
 export { LeagueCoordinator } from "./durable-objects/league-coordinator";
 export { CastingOrderCoordinator } from "./durable-objects/casting-order-coordinator";
 
+const isClipMediaPath = (path: string) =>
+  path === "/clips" || path.startsWith("/clips/");
+const secureHeadersMiddleware = secureHeaders();
+
 app.use(requestId());
 app.use(timing());
 app.use(logger());
-app.use("/*", secureHeaders());
+app.use("/*", (c, next) =>
+  // Clip media is fetched cross-origin by web/native players and declares
+  // its own CORP/CORS headers; the app-wide same-origin defaults would
+  // override them.
+  isClipMediaPath(c.req.path) ? next() : secureHeadersMiddleware(c, next)
+);
 app.use("/api/v1/*", bodyLimit({ maxSize: 6 * 1024 * 1024 }));
 app.use("/webhooks/*", bodyLimit({ maxSize: 1 * 1024 * 1024 }));
 app.use("/api/auth/*", protectMutations);
@@ -128,6 +138,9 @@ app.use("/health", async (c, next) => {
   c.header("Cache-Control", "no-store");
 });
 app.use("/*", (c, next) => {
+  if (isClipMediaPath(c.req.path)) {
+    return next();
+  }
   const corsMiddleware = cors({
     allowHeaders: ["Content-Type", "Authorization"],
     allowMethods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
@@ -352,6 +365,7 @@ const routes = app
   .route("/api/v1/emails", emailsRouter)
   .route("/api/v1/admin", adminRouter)
   .route("/api/v1/ads", adsRouter)
+  .route("/clips", clipsMediaRouter)
   .route("/api/v1/internal/e2e", e2eRouter)
   .route("/webhooks", webhooksRouter);
 

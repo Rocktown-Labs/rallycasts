@@ -167,6 +167,7 @@ export const uploadRouter = new Hono<AppEnv>()
           playbackPolicy
         );
         const draft = {
+          clipSuggestionsStatus: "pending" as const,
           description: data.description,
           editRecipe: data.editRecipe
             ? serializeEditRecipe(data.editRecipe)

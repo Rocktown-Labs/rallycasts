@@ -90,7 +90,127 @@ interface MuxAssetResponse {
     }[];
     duration: number;
     max_stored_resolution: string;
+    static_renditions?: {
+      status?: string;
+      files?: {
+        name?: string;
+        resolution?: string;
+        status?: string;
+      }[];
+    };
   };
+}
+
+const getObjectRecord = (
+  value: unknown,
+  key: string
+): Record<string, unknown> | null => {
+  if (!value || typeof value !== "object" || !(key in value)) {
+    return null;
+  }
+  const property = (value as Record<string, unknown>)[key];
+  return property && typeof property === "object"
+    ? (property as Record<string, unknown>)
+    : null;
+};
+
+const isHighestStaticRendition = (record: Record<string, unknown>) =>
+  record.resolution === "highest" ||
+  record.name === "highest" ||
+  record.name === "highest.mp4";
+
+const hasReadyHighestStaticRendition = (data: unknown) => {
+  const staticRenditions = getObjectRecord(data, "static_renditions");
+  if (staticRenditions) {
+    const { files } = staticRenditions;
+    if (Array.isArray(files) && files.length > 0) {
+      return files.some((file) => {
+        if (!file || typeof file !== "object") {
+          return false;
+        }
+        const record = file as Record<string, unknown>;
+        if (!isHighestStaticRendition(record)) {
+          return false;
+        }
+        const status =
+          typeof record.status === "string"
+            ? record.status
+            : (staticRenditions.status ?? "ready");
+        return status === "ready";
+      });
+    }
+    return (
+      isHighestStaticRendition(staticRenditions) &&
+      staticRenditions.status === "ready"
+    );
+  }
+  const list = (data as { static_renditions?: unknown } | null)
+    ?.static_renditions;
+  return (
+    Array.isArray(list) &&
+    list.some(
+      (item) =>
+        item &&
+        typeof item === "object" &&
+        isHighestStaticRendition(item as Record<string, unknown>) &&
+        ((item as Record<string, unknown>).status ?? "ready") === "ready"
+    )
+  );
+};
+
+export async function ensureMuxStaticRendition(
+  assetId: string,
+  tokenId: string,
+  tokenSecret: string
+): Promise<{ status: "preparing" | "ready" }> {
+  const response = await fetch(
+    `${MUX_API_BASE}/assets/${encodeURIComponent(assetId)}/static-renditions`,
+    {
+      body: JSON.stringify({ resolution: "highest" }),
+      headers: {
+        Authorization: `Basic ${btoa(`${tokenId}:${tokenSecret}`)}`,
+        "Content-Type": "application/json",
+      },
+      method: "POST",
+      signal: AbortSignal.timeout(MUX_REQUEST_TIMEOUT_MS),
+    }
+  );
+
+  if (response.ok) {
+    let data: unknown = null;
+    try {
+      const text = await response.text();
+      data = text ? JSON.parse(text) : null;
+    } catch {
+      data = null;
+    }
+    const payload =
+      getObjectRecord(data, "data") ??
+      (data && typeof data === "object"
+        ? (data as Record<string, unknown>)
+        : null);
+    if (hasReadyHighestStaticRendition(payload)) {
+      return { status: "ready" };
+    }
+    const status = payload?.status;
+    return { status: status === "ready" ? "ready" : "preparing" };
+  }
+
+  if (response.status === 400 || response.status === 409) {
+    const asset = await getMuxAsset(assetId, tokenId, tokenSecret);
+    if (asset && hasReadyHighestStaticRendition(asset)) {
+      return { status: "ready" };
+    }
+    if (asset?.static_renditions?.files?.some(isHighestStaticRendition)) {
+      return { status: "preparing" };
+    }
+    throw new Error(`Mux static rendition creation failed: ${response.status}`);
+  }
+
+  const error = await response.text();
+  throw new Error(
+    `Mux static rendition creation failed: ${response.status} ${error}`
+  );
 }
 
 export async function createMuxClip(
@@ -100,7 +220,8 @@ export async function createMuxClip(
   tokenId: string,
   tokenSecret: string,
   videoId: string,
-  playbackPolicy: "public" | "signed" = "public"
+  playbackPolicy: "public" | "signed" = "public",
+  staticRenditions = playbackPolicy === "public"
 ): Promise<{ assetId: string; playbackId: string | null; status: string }> {
   const response = await fetch(`${MUX_API_BASE}/assets`, {
     body: JSON.stringify({
@@ -113,6 +234,9 @@ export async function createMuxClip(
       ],
       passthrough: videoId,
       playback_policies: [playbackPolicy],
+      ...(staticRenditions
+        ? { static_renditions: [{ resolution: "highest" }] }
+        : {}),
       video_quality: "basic",
     }),
     headers: {
@@ -149,6 +273,7 @@ export async function createMuxUploadUrl(
       new_asset_settings: {
         passthrough: videoId,
         playback_policy: [playbackPolicy],
+        video_quality: "basic",
       },
     }),
     headers: {
