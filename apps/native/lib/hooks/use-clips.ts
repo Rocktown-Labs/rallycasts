@@ -123,6 +123,34 @@ export function useCreateClip(videoId: string) {
   });
 }
 
+export function usePublishSavedClip() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      clipVideoId,
+      ...body
+    }: {
+      clipVideoId: string;
+      publish: boolean;
+      taggedUserIds?: string[];
+      title: string;
+      visibility: Visibility;
+    }) =>
+      serverJson<{ video: { id: string } }>(
+        `/api/v1/videos/${encodeURIComponent(clipVideoId)}`,
+        {
+          body: JSON.stringify(body),
+          method: "PATCH",
+        }
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["videos"] });
+      void queryClient.invalidateQueries({ queryKey: ["casting-jobs"] });
+      void queryClient.invalidateQueries({ queryKey: ["studio"] });
+    },
+  });
+}
+
 export function usePublishVideo(videoId: string) {
   const queryClient = useQueryClient();
   return useMutation({

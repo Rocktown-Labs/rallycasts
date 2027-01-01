@@ -81,6 +81,7 @@ export interface CastingJob {
   rawVideoPlaybackId?: string | null;
   rawVideoReady?: boolean | null;
   rawVideoToken?: string | null;
+  recordingStartedAt?: string | null;
   refundedCents?: number | null;
   reminderSentAt?: string | null;
   requestedHours: number;
@@ -89,9 +90,34 @@ export interface CastingJob {
   startsAt: string;
   status: CastingJobStatus;
   tipCents?: number | null;
+  updatedAt?: string | null;
   venueId?: string | null;
   venueName?: string | null;
 }
+
+export const getDeliveredVideoId = (
+  job: Pick<CastingJob, "rawVideoId" | "status"> | null | undefined
+): string | null => {
+  if (!job || job.status !== "completed") {
+    return null;
+  }
+  const id = typeof job.rawVideoId === "string" ? job.rawVideoId.trim() : "";
+  return id.length > 0 ? id : null;
+};
+
+export const computeRecordingElapsedSeconds = (
+  job: Pick<CastingJob, "recordingStartedAt" | "status" | "updatedAt"> | null | undefined,
+  fallbackStartMs: number | null,
+  nowMs: number = Date.now()
+): number => {
+  if (!job || job.status !== "recording") {
+    return 0;
+  }
+  const rawTimestamp = job.recordingStartedAt ?? job.updatedAt;
+  const parsedMs = rawTimestamp ? Date.parse(rawTimestamp) : Number.NaN;
+  const startMs = Number.isFinite(parsedMs) ? parsedMs : (fallbackStartMs ?? nowMs);
+  return Math.max(0, Math.floor((nowMs - startMs) / 1000));
+};
 
 export type CastingTab = "all" | "approved" | "completed" | "pending";
 

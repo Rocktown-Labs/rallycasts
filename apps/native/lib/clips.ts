@@ -31,7 +31,122 @@ export interface SavedClipItem {
   title: string;
 }
 
+export type PostableClipKind = "saved_clip" | "suggestion";
+
+export interface PostableClipItem extends SavedClipItem {
+  kind: PostableClipKind;
+}
+
 export type PublishMode = "as_is" | "selected";
+
+export const buildPostableClips = (
+  savedClips: SavedClipItem[],
+  suggestions: VideoSuggestedClip[]
+): PostableClipItem[] => {
+  const merged: PostableClipItem[] = savedClips.map((clip) => ({
+    ...clip,
+    kind: "saved_clip",
+  }));
+  for (const s of suggestions) {
+    if (merged.some((m) => m.suggestionId === s.id)) {
+      continue;
+    }
+    if (s.status === "accepted" && s.clipVideoId) {
+      merged.push({
+        durationSeconds: s.endSeconds - s.startSeconds,
+        endSeconds: s.endSeconds,
+        id: s.clipVideoId,
+        kind: "saved_clip",
+        startSeconds: s.startSeconds,
+        suggestionId: s.id,
+        title: s.label,
+      });
+    } else {
+      merged.push({
+        durationSeconds: s.endSeconds - s.startSeconds,
+        endSeconds: s.endSeconds,
+        id: s.id,
+        kind: "suggestion",
+        startSeconds: s.startSeconds,
+        suggestionId: s.id,
+        title: s.label,
+      });
+    }
+  }
+  return merged;
+};
+
+export const replaceSuggestionSelection = (
+  selectedIds: string[],
+  suggestionId: string,
+  createdVideoId: string
+): string[] => {
+  const next: string[] = [];
+  let replaced = false;
+  for (const id of selectedIds) {
+    const mapped = id === suggestionId ? createdVideoId : id;
+    if (id === suggestionId) {
+      replaced = true;
+    }
+    if (!next.includes(mapped)) {
+      next.push(mapped);
+    }
+  }
+  if (!replaced && !next.includes(createdVideoId)) {
+    next.push(createdVideoId);
+  }
+  return next;
+};
+
+export const partitionPublishTargets = (
+  selectedIds: string[],
+  postableClips: PostableClipItem[],
+  includeFullMatch: boolean
+): {
+  publishMode: PublishMode | null;
+  savedClipVideoIds: string[];
+  shouldPublishMain: boolean;
+  suggestionIds: string[];
+} => {
+  const byId = new Map(postableClips.map((item) => [item.id, item]));
+  const savedClipVideoIds: string[] = [];
+  const suggestionIds: string[] = [];
+  for (const id of selectedIds) {
+    const item = byId.get(id);
+    if (!item) {
+      continue;
+    }
+    if (item.kind === "saved_clip") {
+      if (!savedClipVideoIds.includes(item.id)) {
+        savedClipVideoIds.push(item.id);
+      }
+    } else if (!suggestionIds.includes(item.id)) {
+      suggestionIds.push(item.id);
+    }
+  }
+  const shouldPublishMain = includeFullMatch || suggestionIds.length > 0;
+  const publishMode: PublishMode | null = shouldPublishMain
+    ? suggestionIds.length > 0
+      ? "selected"
+      : "as_is"
+    : null;
+  return {
+    publishMode,
+    savedClipVideoIds,
+    shouldPublishMain,
+    suggestionIds,
+  };
+};
+
+export const shouldInitializePostSelection = ({
+  clipCount,
+  hasInitialized,
+  postOpen,
+}: {
+  clipCount: number;
+  hasInitialized: boolean;
+  postOpen: boolean;
+}): boolean => postOpen && !hasInitialized && clipCount > 0;
 
 export const VISIBILITY_CHOICES: {
   label: string;

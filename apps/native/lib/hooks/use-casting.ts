@@ -266,9 +266,10 @@ export function useTipCastingJob(id: string) {
           method: "POST",
         }
       );
-      if (data.url) {
-        await WebBrowser.openBrowserAsync(data.url);
+      if (!data.url) {
+        throw new Error("Could not start tip checkout. Try again.");
       }
+      await WebBrowser.openBrowserAsync(data.url);
       return data;
     },
     onSettled: () => {

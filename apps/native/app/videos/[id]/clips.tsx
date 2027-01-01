@@ -18,11 +18,15 @@ import { SafeAreaView } from "@/components/safe-area-view";
 import { authClient } from "@/lib/auth-client";
 import { formatOrderCode, jobPlaceLabel } from "@/lib/casting";
 import {
+  buildPostableClips,
   clampClipRange,
   findNextRally,
   findPrevRally,
   formatClipTime,
   MIN_CLIP_SECONDS,
+  partitionPublishTargets,
+  replaceSuggestionSelection,
+  shouldInitializePostSelection,
   VISIBILITY_CHOICES,
   type SavedClipItem,
   type Visibility,
@@ -32,6 +36,7 @@ import {
   useCastingJob,
   useCreateClip,
   useDebouncedValue,
+  usePublishSavedClip,
   usePublishVideo,
   useSearch,
   useSuggestedClips,
@@ -65,6 +70,7 @@ export default function NativeClipEditorScreen() {
   const createClip = useCreateClip(videoId);
   const acceptSuggestion = useAcceptSuggestedClip(videoId);
   const publish = usePublishVideo(videoId);
+  const publishSavedClip = usePublishSavedClip();
 
   const video = videoData;
   const durationSeconds = Math.max(
@@ -135,30 +141,31 @@ export default function NativeClipEditorScreen() {
     }
   }, [durationSeconds, suggestionId, suggestions]);
 
-  // Pre-select accepted suggestions + saved clips when opening Post sheet
-  const allPostableClips = useMemo(() => {
-    const fromSuggestions: SavedClipItem[] = suggestions.map((s) => ({
-      durationSeconds: s.endSeconds - s.startSeconds,
-      endSeconds: s.endSeconds,
-      id: s.id,
-      startSeconds: s.startSeconds,
-      suggestionId: s.id,
-      title: s.label,
-    }));
-    const merged = [...savedClips];
-    for (const s of fromSuggestions) {
-      if (!merged.some((m) => m.suggestionId === s.id)) {
-        merged.push(s);
-      }
-    }
-    return merged;
-  }, [savedClips, suggestions]);
+  // Pre-select accepted suggestions + saved clips once when Post sheet opens
+  const allPostableClips = useMemo(
+    () => buildPostableClips(savedClips, suggestions),
+    [savedClips, suggestions]
+  );
 
+  const hasInitializedPostSelectionRef = useRef(false);
   useEffect(() => {
-    if (postOpen && selectedIds.length === 0 && allPostableClips.length > 0) {
-      setSelectedIds(allPostableClips.map((c) => c.id));
+    if (!postOpen) {
+      hasInitializedPostSelectionRef.current = false;
+      return;
     }
-  }, [allPostableClips, postOpen, selectedIds.length]);
+    if (
+      shouldInitializePostSelection({
+        clipCount: allPostableClips.length,
+        hasInitialized: hasInitializedPostSelectionRef.current,
+        postOpen,
+      })
+    ) {
+      hasInitializedPostSelectionRef.current = true;
+      setSelectedIds((prev) =>
+        prev.length > 0 ? prev : allPostableClips.map((c) => c.id)
+      );
+    }
+  }, [allPostableClips, postOpen]);
 
   const setRange = (nextStart: number, nextEnd: number) => {
     const clamped = clampClipRange(nextStart, nextEnd, durationSeconds);
@@ -246,7 +253,9 @@ export default function NativeClipEditorScreen() {
             title: res.video.title || title,
           },
         ]);
-        setSelectedIds((prev) => [...prev, activeSuggestionId]);
+        setSelectedIds((prev) =>
+          replaceSuggestionSelection(prev, activeSuggestionId, res.video.id)
+        );
       } else {
         const res = await createClip.mutateAsync({
           endTime: endSec,
@@ -279,19 +288,38 @@ export default function NativeClipEditorScreen() {
       Alert.alert("Title required", "Add a title before posting.");
       return;
     }
-    const chosenSuggestionIds = selectedIds.filter((cid) =>
-      suggestions.some((s) => s.id === cid)
-    );
-    const useSelected = chosenSuggestionIds.length > 0;
+    const {
+      publishMode,
+      savedClipVideoIds,
+      shouldPublishMain,
+      suggestionIds,
+    } = partitionPublishTargets(selectedIds, allPostableClips, includeFullMatch);
+
     try {
-      await publish.mutateAsync({
-        clipIds: useSelected ? chosenSuggestionIds : undefined,
-        includeFullMatch,
-        mode: useSelected ? "selected" : "as_is",
-        taggedUserIds: taggedUserIds.length > 0 ? taggedUserIds : undefined,
-        title: trimmed,
-        visibility,
-      });
+      const tagPayload = taggedUserIds.length > 0 ? taggedUserIds : undefined;
+      await Promise.all([
+        ...(shouldPublishMain && publishMode
+          ? [
+              publish.mutateAsync({
+                clipIds: suggestionIds.length > 0 ? suggestionIds : undefined,
+                includeFullMatch,
+                mode: publishMode,
+                taggedUserIds: tagPayload,
+                title: trimmed,
+                visibility,
+              }),
+            ]
+          : []),
+        ...savedClipVideoIds.map((clipVideoId) =>
+          publishSavedClip.mutateAsync({
+            clipVideoId,
+            publish: true,
+            taggedUserIds: tagPayload,
+            title: trimmed,
+            visibility,
+          })
+        ),
+      ]);
       setPostOpen(false);
       Alert.alert("Posted!", "Your videos are now on your channel.", [
         { onPress: () => router.replace(`/videos/${videoId}` as never), text: "View" },
@@ -560,9 +588,28 @@ export default function NativeClipEditorScreen() {
 
           <ScrollView keyboardShouldPersistTaps="handled">
             {/* WHAT TO POST checkbox dropdown */}
-            <Text className="mb-2 text-xs font-bold uppercase tracking-wider text-muted">
-              What to post
-            </Text>
+            <View className="mb-2 flex-row items-center justify-between">
+              <Text className="text-xs font-bold uppercase tracking-wider text-muted">
+                What to post
+              </Text>
+              {allPostableClips.length > 0 ? (
+                <Pressable
+                  onPress={() =>
+                    setSelectedIds((prev) =>
+                      prev.length === allPostableClips.length
+                        ? []
+                        : allPostableClips.map((c) => c.id)
+                    )
+                  }
+                >
+                  <Text className="text-xs font-semibold text-emerald-400">
+                    {selectedIds.length === allPostableClips.length
+                      ? "Deselect all"
+                      : "Select all"}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
             <Pressable
               onPress={() => setWhatOpen((o) => !o)}
               className="flex-row items-center justify-between rounded-lg border border-[#005c23] bg-surface px-4 py-3"
@@ -715,13 +762,13 @@ export default function NativeClipEditorScreen() {
             ) : null}
 
             <Pressable
-              disabled={publish.isPending || totalPosts === 0}
+              disabled={publish.isPending || publishSavedClip.isPending || totalPosts === 0}
               onPress={() => void handlePublish()}
               className={`mt-6 h-12 items-center justify-center rounded-lg bg-[#005c23] ${
                 totalPosts === 0 ? "opacity-45" : ""
               }`}
             >
-              {publish.isPending ? (
+              {publish.isPending || publishSavedClip.isPending ? (
                 <ActivityIndicator color="#ffffff" />
               ) : (
                 <Text className="text-base font-bold text-white">

@@ -22,6 +22,7 @@ import {
   castingStatusLabel,
   formatJobWhen,
   formatOrderCode,
+  getDeliveredVideoId,
   jobPlaceLabel,
   needsPayment,
   ORDER_TIMELINE_STEPS,
@@ -190,10 +191,10 @@ export default function OrderTicketScreen() {
   const tip = useTipCastingJob(jobId);
   const rate = useRateCastingJob(jobId);
 
-  const rawVideoId = job?.rawVideoId ?? "";
+  const deliveredVideoId = getDeliveredVideoId(job);
   const { data: suggestedData } = useSuggestedClips(
-    rawVideoId,
-    Boolean(job?.status === "completed" && rawVideoId)
+    deliveredVideoId ?? "",
+    Boolean(deliveredVideoId)
   );
 
   const [rateOpen, setRateOpen] = useState(false);
@@ -506,113 +507,129 @@ export default function OrderTicketScreen() {
 
         {/* Delivered: Raw Footage Handoff + Suggested Clips + Tip | Rate */}
         {job.status === "completed" ? (
-          <View className="mb-4">
-            <Text className="mb-2 text-xs font-bold uppercase tracking-wider text-muted">
-              Your raw video
-            </Text>
-            <RawVideoPlayer
-              durationSeconds={job.rawVideoDurationSeconds}
-              playbackId={job.rawVideoPlaybackId}
-              token={job.rawVideoToken}
-            />
-            <Text className="mt-2 text-base font-bold text-foreground">
-              {`${place}${job.courtLabel ? ` · Court ${job.courtLabel}` : ""}`}
-            </Text>
-            <Text className="mt-0.5 text-xs text-muted">
-              1080p · only you can see it
-            </Text>
+          deliveredVideoId ? (
+            <View className="mb-4">
+              <Text className="mb-2 text-xs font-bold uppercase tracking-wider text-muted">
+                Your raw video
+              </Text>
+              <RawVideoPlayer
+                durationSeconds={job.rawVideoDurationSeconds}
+                playbackId={job.rawVideoPlaybackId}
+                token={job.rawVideoToken}
+              />
+              <Text className="mt-2 text-base font-bold text-foreground">
+                {`${place}${job.courtLabel ? ` · Court ${job.courtLabel}` : ""}`}
+              </Text>
+              <Text className="mt-0.5 text-xs text-muted">
+                1080p · only you can see it
+              </Text>
 
-            {/* Post as is | Edit and clip */}
-            <View className="mt-3 flex-row gap-2.5">
-              <Pressable
-                onPress={() =>
-                  router.push(
-                    `/videos/${rawVideoId || job.id}/clips?mode=post&jobId=${job.id}` as never
-                  )
-                }
-                className="h-11 flex-1 items-center justify-center rounded-lg border border-border/60 bg-surface active:opacity-80"
-              >
-                <Text className="text-sm font-bold text-foreground">Post as is</Text>
-              </Pressable>
-              <Pressable
-                onPress={() =>
-                  router.push(`/videos/${rawVideoId || job.id}/clips?jobId=${job.id}` as never)
-                }
-                className="h-11 flex-1 items-center justify-center rounded-lg bg-[#005c23] active:opacity-90"
-              >
-                <Text className="text-sm font-bold text-white">Edit and clip</Text>
-              </Pressable>
-            </View>
+              {/* Post as is | Edit and clip */}
+              <View className="mt-3 flex-row gap-2.5">
+                <Pressable
+                  onPress={() =>
+                    router.push(
+                      `/videos/${deliveredVideoId}/clips?mode=post&jobId=${job.id}` as never
+                    )
+                  }
+                  className="h-11 flex-1 items-center justify-center rounded-lg border border-border/60 bg-surface active:opacity-80"
+                >
+                  <Text className="text-sm font-bold text-foreground">Post as is</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() =>
+                    router.push(`/videos/${deliveredVideoId}/clips?jobId=${job.id}` as never)
+                  }
+                  className="h-11 flex-1 items-center justify-center rounded-lg bg-[#005c23] active:opacity-90"
+                >
+                  <Text className="text-sm font-bold text-white">Edit and clip</Text>
+                </Pressable>
+              </View>
 
-            {/* Suggested clips row (hidden when empty per spec §9 & §11.3) */}
-            {suggestions.length > 0 ? (
-              <View className="mt-5">
-                <View className="mb-2 flex-row items-center justify-between">
-                  <Text className="text-xs font-bold uppercase tracking-wider text-muted">
-                    Suggested clips
-                  </Text>
-                  <View className="rounded-full bg-[#005c23]/20 px-2.5 py-0.5">
-                    <Text className="text-[11px] font-bold text-emerald-400">
-                      {`AI · ${suggestions.length} rallies found`}
+              {/* Suggested clips row (hidden when empty per spec §9 & §11.3) */}
+              {suggestions.length > 0 ? (
+                <View className="mt-5">
+                  <View className="mb-2 flex-row items-center justify-between">
+                    <Text className="text-xs font-bold uppercase tracking-wider text-muted">
+                      Suggested clips
                     </Text>
+                    <View className="rounded-full bg-[#005c23]/20 px-2.5 py-0.5">
+                      <Text className="text-[11px] font-bold text-emerald-400">
+                        {`AI · ${suggestions.length} rallies found`}
+                      </Text>
+                    </View>
                   </View>
-                </View>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                  <View className="flex-row gap-2.5">
-                    {suggestions.map((clip) => (
-                      <Pressable
-                        key={clip.id}
-                        onPress={() =>
-                          router.push(
-                            `/videos/${rawVideoId}/clips?suggestionId=${clip.id}&jobId=${job.id}` as never
-                          )
-                        }
-                        className="w-36 rounded-xl border border-border/60 bg-surface p-2.5 active:opacity-85"
-                      >
-                        <View className="h-16 items-end justify-end rounded-lg bg-[#005c23]/25 p-1.5">
-                          <View className="rounded bg-black/75 px-1.5 py-0.5">
-                            <Text className="text-[10px] font-bold text-white">
-                              {formatClipTime(clip.endSeconds - clip.startSeconds)}
-                            </Text>
-                          </View>
-                        </View>
-                        <Text
-                          className="mt-2 text-xs font-bold text-foreground"
-                          numberOfLines={1}
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                    <View className="flex-row gap-2.5">
+                      {suggestions.map((clip) => (
+                        <Pressable
+                          key={clip.id}
+                          onPress={() =>
+                            router.push(
+                              `/videos/${deliveredVideoId}/clips?suggestionId=${clip.id}&jobId=${job.id}` as never
+                            )
+                          }
+                          className="w-36 rounded-xl border border-border/60 bg-surface p-2.5 active:opacity-85"
                         >
-                          {clip.label}
-                        </Text>
-                        <Text className="text-[11px] text-muted">
-                          {formatClipTime(clip.startSeconds)}
-                        </Text>
-                      </Pressable>
-                    ))}
-                  </View>
-                </ScrollView>
-              </View>
-            ) : null}
+                          <View className="h-16 items-end justify-end rounded-lg bg-[#005c23]/25 p-1.5">
+                            <View className="rounded bg-black/75 px-1.5 py-0.5">
+                              <Text className="text-[10px] font-bold text-white">
+                                {formatClipTime(clip.endSeconds - clip.startSeconds)}
+                              </Text>
+                            </View>
+                          </View>
+                          <Text
+                            className="mt-2 text-xs font-bold text-foreground"
+                            numberOfLines={1}
+                          >
+                            {clip.label}
+                          </Text>
+                          <Text className="text-[11px] text-muted">
+                            {formatClipTime(clip.startSeconds)}
+                          </Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                  </ScrollView>
+                </View>
+              ) : null}
 
-            {/* Tip | Rate */}
-            {isRequester ? (
-              <View className="mt-5 flex-row gap-2.5">
-                <Pressable
-                  disabled={tip.isPending}
-                  onPress={() => raiseTip(500)}
-                  className="h-11 flex-1 items-center justify-center rounded-lg border border-border/60 bg-surface"
-                >
+              {/* Tip | Rate */}
+              {isRequester ? (
+                <View className="mt-5 flex-row gap-2.5">
+                  <Pressable
+                    disabled={tip.isPending}
+                    onPress={() => raiseTip(500)}
+                    className="h-11 flex-1 items-center justify-center rounded-lg border border-border/60 bg-surface"
+                  >
+                    <Text className="text-sm font-bold text-foreground">
+                      {`+ Tip ${casterName}`}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => setRateOpen(true)}
+                    className="h-11 flex-1 items-center justify-center rounded-lg border border-border/60 bg-surface"
+                  >
+                    <Text className="text-sm font-bold text-foreground">Rate ★</Text>
+                  </Pressable>
+                </View>
+              ) : null}
+            </View>
+          ) : (
+            <View className="mb-4 rounded-xl border border-border/60 bg-surface p-4">
+              <View className="flex-row items-center gap-3">
+                <ActivityIndicator color="#10b981" size="small" />
+                <View className="flex-1">
                   <Text className="text-sm font-bold text-foreground">
-                    {`+ Tip ${casterName}`}
+                    Preparing your video…
                   </Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => setRateOpen(true)}
-                  className="h-11 flex-1 items-center justify-center rounded-lg border border-border/60 bg-surface"
-                >
-                  <Text className="text-sm font-bold text-foreground">Rate ★</Text>
-                </Pressable>
+                  <Text className="mt-0.5 text-xs text-muted">
+                    Your caster finished recording. Your raw video will appear here shortly.
+                  </Text>
+                </View>
               </View>
-            ) : null}
-          </View>
+            </View>
+          )
         ) : null}
 
         {/* Status timeline */}

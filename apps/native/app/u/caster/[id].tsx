@@ -2,7 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import * as Location from "expo-location";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -17,7 +17,12 @@ import { SafeAreaView } from "@/components/safe-area-view";
 
 import { formatMoney } from "@/lib/active-mode";
 import { authClient } from "@/lib/auth-client";
-import { casterPayoutCents, formatOrderCode, jobPlaceLabel } from "@/lib/casting";
+import {
+  casterPayoutCents,
+  computeRecordingElapsedSeconds,
+  formatOrderCode,
+  jobPlaceLabel,
+} from "@/lib/casting";
 import {
   useAdvanceCasterJob,
   useCastingJob,
@@ -61,7 +66,8 @@ export default function CasterJobFlowScreen() {
   const [codeInput, setCodeInput] = useState("");
   const [meetupVerified, setMeetupVerified] = useState(false);
   const [paused, setPaused] = useState(false);
-  const [elapsedSec, setElapsedSec] = useState(0);
+  const fallbackStartRef = useRef<number | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [deliverVideoId, setDeliverVideoId] = useState("");
 
   useEffect(() => {
@@ -71,14 +77,28 @@ export default function CasterJobFlowScreen() {
   }, [job?.metAt]);
 
   useEffect(() => {
-    if (job?.status !== "recording" || paused) {
+    if (job?.status !== "recording") {
+      fallbackStartRef.current = null;
       return;
     }
+    if (!(job.recordingStartedAt ?? job.updatedAt) && fallbackStartRef.current === null) {
+      fallbackStartRef.current = Date.now();
+    }
+    if (paused) {
+      return;
+    }
+    setNowMs(Date.now());
     const timer = setInterval(() => {
-      setElapsedSec((s) => s + 1);
+      setNowMs(Date.now());
     }, 1000);
     return () => clearInterval(timer);
-  }, [job?.status, paused]);
+  }, [job?.recordingStartedAt, job?.status, job?.updatedAt, paused]);
+
+  const elapsedSec = computeRecordingElapsedSeconds(
+    job,
+    fallbackStartRef.current,
+    nowMs
+  );
 
   const checkGps = async () => {
     try {

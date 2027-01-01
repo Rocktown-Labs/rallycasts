@@ -5,15 +5,21 @@ import {
   casterPayoutCents,
   clampHours,
   clampTournamentBlocks,
+  computeRecordingElapsedSeconds,
   formatOrderCode,
+  getDeliveredVideoId,
   suggestedTipCents,
   validateLaterStart,
 } from "../lib/casting";
 import {
+  buildPostableClips,
   clampClipRange,
   findNextRally,
   findPrevRally,
   formatClipTime,
+  partitionPublishTargets,
+  replaceSuggestionSelection,
+  shouldInitializePostSelection,
   type VideoSuggestedClip,
 } from "../lib/clips";
 import { isNativeNotificationHref } from "../lib/notification-routes";
@@ -84,5 +90,128 @@ describe("Wave 1 clip editor helpers and routes", () => {
     expect(isNativeNotificationHref("/videos/vid-1/clips")).toBe(true);
     expect(isNativeNotificationHref("/casters")).toBe(false);
     expect(isNativeNotificationHref("/casters/caster-1")).toBe(false);
+  });
+});
+
+describe("Wave 1 Pullfrog review fixes (publish routing, selection, rawVideoId, timer)", () => {
+  it("replaces suggestion ID with created clip video ID without duplicate or unchecked rows", () => {
+    expect(replaceSuggestionSelection(["sug-1", "sug-2"], "sug-1", "clip-vid-1")).toEqual([
+      "clip-vid-1",
+      "sug-2",
+    ]);
+    expect(replaceSuggestionSelection(["sug-2"], "sug-1", "clip-vid-1")).toEqual([
+      "sug-2",
+      "clip-vid-1",
+    ]);
+  });
+
+  it("routes manual saved clips via PATCH and unaccepted suggestions via POST publish", () => {
+    const postable = buildPostableClips(
+      [
+        {
+          durationSeconds: 18,
+          endSeconds: 48,
+          id: "manual-clip-1",
+          startSeconds: 30,
+          title: "Manual Rally",
+        },
+        {
+          durationSeconds: 20,
+          endSeconds: 120,
+          id: "accepted-clip-1",
+          startSeconds: 100,
+          suggestionId: "sug-1",
+          title: "Rally 1",
+        },
+      ],
+      [rally("sug-1", 100, 120), rally("sug-2", 200, 220)]
+    );
+
+    // Only manual + accepted saved clips, includeFullMatch = false -> PATCH only, no full-match POST
+    expect(
+      partitionPublishTargets(["manual-clip-1", "accepted-clip-1"], postable, false)
+    ).toEqual({
+      publishMode: null,
+      savedClipVideoIds: ["manual-clip-1", "accepted-clip-1"],
+      shouldPublishMain: false,
+      suggestionIds: [],
+    });
+
+    // Mix of manual clip + unaccepted suggestion + full match
+    expect(
+      partitionPublishTargets(["manual-clip-1", "sug-2"], postable, true)
+    ).toEqual({
+      publishMode: "selected",
+      savedClipVideoIds: ["manual-clip-1"],
+      shouldPublishMain: true,
+      suggestionIds: ["sug-2"],
+    });
+
+    // Full match only
+    expect(partitionPublishTargets([], postable, true)).toEqual({
+      publishMode: "as_is",
+      savedClipVideoIds: [],
+      shouldPublishMain: true,
+      suggestionIds: [],
+    });
+  });
+
+  it("initializes post-sheet selection once per open so deselect-all stays empty", () => {
+    expect(
+      shouldInitializePostSelection({
+        clipCount: 2,
+        hasInitialized: false,
+        postOpen: true,
+      })
+    ).toBe(true);
+    expect(
+      shouldInitializePostSelection({
+        clipCount: 2,
+        hasInitialized: true,
+        postOpen: true,
+      })
+    ).toBe(false);
+    expect(
+      shouldInitializePostSelection({
+        clipCount: 2,
+        hasInitialized: false,
+        postOpen: false,
+      })
+    ).toBe(false);
+  });
+
+  it("gates delivered video actions strictly on non-empty rawVideoId when completed", () => {
+    expect(getDeliveredVideoId({ rawVideoId: "vid-123", status: "completed" })).toBe(
+      "vid-123"
+    );
+    expect(getDeliveredVideoId({ rawVideoId: "", status: "completed" })).toBeNull();
+    expect(getDeliveredVideoId({ rawVideoId: null, status: "completed" })).toBeNull();
+    expect(getDeliveredVideoId({ rawVideoId: "vid-123", status: "recording" })).toBeNull();
+  });
+
+  it("derives caster recording elapsed seconds from server timestamp across remounts", () => {
+    const start = "2026-12-31T12:00:00.000Z";
+    const now = Date.parse("2026-12-31T12:05:30.000Z");
+    expect(
+      computeRecordingElapsedSeconds(
+        { recordingStartedAt: start, status: "recording", updatedAt: start },
+        null,
+        now
+      )
+    ).toBe(330);
+    expect(
+      computeRecordingElapsedSeconds(
+        { recordingStartedAt: null, status: "recording", updatedAt: start },
+        null,
+        now
+      )
+    ).toBe(330);
+    expect(
+      computeRecordingElapsedSeconds(
+        { recordingStartedAt: null, status: "arrived", updatedAt: start },
+        null,
+        now
+      )
+    ).toBe(0);
   });
 });
