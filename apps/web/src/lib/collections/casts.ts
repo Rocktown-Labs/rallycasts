@@ -22,6 +22,7 @@ export interface CastingJobRecord {
     | "completed"
     | "declined"
     | "draft"
+    | "en_route"
     | "failed"
     | "offered"
     | "recording"

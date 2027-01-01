@@ -4,18 +4,18 @@ import { describe, expect, it } from "vitest";
 import { accountNavItems, mobileAccountItems } from "./nav-items";
 
 describe("account navigation", () => {
-  it("links casting requests to the current casts route", () => {
+  it("links orders to the casting orders route", () => {
     expect(accountNavItems).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          label: "Casting Requests",
+          label: "Orders",
           to: "/u/casts/all",
         }),
       ])
     );
     expect(mobileAccountItems).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ label: "Requests", to: "/u/casts/all" }),
+        expect.objectContaining({ label: "Orders", to: "/u/casts/all" }),
       ])
     );
     expect(accountNavItems).toEqual(

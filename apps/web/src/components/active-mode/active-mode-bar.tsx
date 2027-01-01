@@ -5,7 +5,6 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@rallycaststv/ui/components/sheet";
-import { cn } from "@rallycaststv/ui/lib/utils";
 import { Link } from "@tanstack/react-router";
 import { CalendarClock, Network } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -25,10 +24,9 @@ import { useActiveMode } from "@/lib/hooks/use-active-mode";
 
 import {
   AtThisPark,
-  CasterTile,
-  CasterView,
   ChallengeView,
   FindGameTile,
+  GetRecordedTile,
   GoLiveTile,
   HeatCard,
   ParkTiles,
@@ -111,12 +109,12 @@ const EventHome = ({
   data,
   mode,
   onClose,
-  onView,
+  onHide,
 }: {
   data: ActiveModeData;
   mode: ActiveMode;
   onClose: () => void;
-  onView: (view: SheetView) => void;
+  onHide: () => void;
 }) => {
   const { event } = data;
   if (!event) {
@@ -165,17 +163,22 @@ const EventHome = ({
             </span>
           </Link>
         )}
-        <CasterTile data={data} onOpen={() => onView("caster")} />
+        <GetRecordedTile onClose={onClose} />
         <GoLiveTile onClose={onClose} />
       </div>
-      <Link
-        className={cn(actionClass(), "mt-3 w-full")}
-        onClick={onClose}
-        params={{ id: event.id }}
-        to="/events/$id"
-      >
-        Event page
-      </Link>
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        <Link
+          className={actionClass()}
+          onClick={onClose}
+          params={{ id: event.id }}
+          to="/events/$id"
+        >
+          Event page
+        </Link>
+        <button className={actionClass()} onClick={onHide} type="button">
+          Hide me today
+        </button>
+      </div>
     </>
   );
 };
@@ -185,12 +188,14 @@ const ParkHome = ({
   mode,
   now,
   onClose,
+  onHide,
   onView,
 }: {
   data: ActiveModeData;
   mode: ActiveMode;
   now: number;
   onClose: () => void;
+  onHide: () => void;
   onView: (view: SheetView) => void;
 }) => (
   <>
@@ -199,16 +204,21 @@ const ParkHome = ({
       <ParkTiles data={data} mode={mode} onClose={onClose} onView={onView} />
     </div>
     {data.league ? (
-      <Link
-        className={cn(actionClass(), "mt-3 w-full")}
-        onClick={onClose}
-        params={{ id: data.league.id }}
-        to="/leagues/$id"
-      >
-        League night
-      </Link>
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        <Link
+          className={actionClass()}
+          onClick={onClose}
+          params={{ id: data.league.id }}
+          to="/leagues/$id"
+        >
+          League night
+        </Link>
+        <button className={actionClass()} onClick={onHide} type="button">
+          Hide me today
+        </button>
+      </div>
     ) : (
-      <AtThisPark data={data} onClose={onClose} />
+      <AtThisPark data={data} onClose={onClose} onHide={onHide} />
     )}
   </>
 );
@@ -226,6 +236,10 @@ const ActiveModePanel = ({
 }) => {
   const [view, setView] = useState<SheetView>("home");
   const home = () => setView("home");
+  const hide = () => {
+    mode.hideForToday();
+    onClose();
+  };
   return (
     <>
       <SheetHeader className="pr-12 pb-2">
@@ -242,16 +256,8 @@ const ActiveModePanel = ({
         {view === "challenge" ? (
           <ChallengeView data={data} mode={mode} onBack={home} />
         ) : null}
-        {view === "caster" ? (
-          <CasterView data={data} mode={mode} onBack={home} />
-        ) : null}
         {view === "home" && data.event ? (
-          <EventHome
-            data={data}
-            mode={mode}
-            onClose={onClose}
-            onView={setView}
-          />
+          <EventHome data={data} mode={mode} onClose={onClose} onHide={hide} />
         ) : null}
         {view === "home" && !data.event ? (
           <ParkHome
@@ -259,20 +265,9 @@ const ActiveModePanel = ({
             mode={mode}
             now={now}
             onClose={onClose}
+            onHide={hide}
             onView={setView}
           />
-        ) : null}
-        {view === "home" ? (
-          <button
-            className="text-muted-foreground mt-3 w-full rounded-lg py-2 text-center text-xs hover:underline"
-            onClick={() => {
-              mode.hideForToday();
-              onClose();
-            }}
-            type="button"
-          >
-            Hide me for today
-          </button>
         ) : null}
       </div>
     </>

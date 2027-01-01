@@ -12,7 +12,6 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as SplatRouteImport } from './routes/$'
 import { Route as AuthRouteRouteImport } from './routes/_auth/route'
-import { Route as CastersRouteImport } from './routes/casters'
 import { Route as ErrorRouteImport } from './routes/error'
 import { Route as EventsRouteImport } from './routes/events'
 import { Route as HostsRouteImport } from './routes/hosts'
@@ -25,8 +24,6 @@ import { Route as ShopRouteImport } from './routes/shop'
 import { Route as TrendingRouteImport } from './routes/trending'
 import { Route as AuthOnboardingRouteImport } from './routes/_auth/onboarding'
 import { Route as AuthURouteImport } from './routes/_auth/u'
-import { Route as CastersIndexRouteImport } from './routes/casters.index'
-import { Route as CastersIdRouteImport } from './routes/casters.$id'
 import { Route as EventsIndexRouteImport } from './routes/events.index'
 import { Route as EventsIdRouteImport } from './routes/events.$id'
 import { Route as EventsHostsRouteImport } from './routes/events.hosts'
@@ -72,6 +69,7 @@ import { Route as AuthEventsHostsNewRouteImport } from './routes/_auth/events.ho
 import { Route as AuthEventsOrganizersNewRouteImport } from './routes/_auth/events.organizers.new'
 import { Route as AuthOrganizersSlugManageRouteImport } from './routes/_auth/organizers.$slug.manage'
 import { Route as AuthUCastsIndexRouteImport } from './routes/_auth/u/casts/index'
+import { Route as AuthUCastsIdRouteImport } from './routes/_auth/u/casts/$id'
 import { Route as AuthUCastsAllRouteImport } from './routes/_auth/u/casts/all'
 import { Route as AuthUCastsApprovedRouteImport } from './routes/_auth/u/casts/approved'
 import { Route as AuthUCastsCompletedRouteImport } from './routes/_auth/u/casts/completed'
@@ -106,6 +104,7 @@ import { Route as AuthUVideosMeRouteImport } from './routes/_auth/u/videos/me'
 import { Route as LeaguesIdMatchesMatchupIdRouteImport } from './routes/leagues_.$id.matches.$matchupId'
 import { Route as AuthEventsHostsSlugManageRouteImport } from './routes/_auth/events.hosts.$slug.manage'
 import { Route as AuthEventsOrganizersSlugManageRouteImport } from './routes/_auth/events.organizers.$slug.manage'
+import { Route as AuthUCastsIdClipRouteImport } from './routes/_auth/u/casts/$id_.clip'
 import { Route as AuthUOrganizerLeaguesIndexRouteImport } from './routes/_auth/u/organizer/leagues.index'
 import { Route as AuthUOrganizerLeaguesIdRouteImport } from './routes/_auth/u/organizer/leagues.$id'
 import { Route as AuthUOrganizerLeaguesNewRouteImport } from './routes/_auth/u/organizer/leagues.new'
@@ -136,11 +135,6 @@ const SplatRoute = SplatRouteImport.update({
 } as any)
 const AuthRouteRoute = AuthRouteRouteImport.update({
   id: '/_auth',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const CastersRoute = CastersRouteImport.update({
-  id: '/casters',
-  path: '/casters',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ErrorRoute = ErrorRouteImport.update({
@@ -202,16 +196,6 @@ const AuthURoute = AuthURouteImport.update({
   id: '/u',
   path: '/u',
   getParentRoute: () => AuthRouteRoute,
-} as any)
-const CastersIndexRoute = CastersIndexRouteImport.update({
-  id: '/',
-  path: '/',
-  getParentRoute: () => CastersRoute,
-} as any)
-const CastersIdRoute = CastersIdRouteImport.update({
-  id: '/$id',
-  path: '/$id',
-  getParentRoute: () => CastersRoute,
 } as any)
 const EventsIndexRoute = EventsIndexRouteImport.update({
   id: '/',
@@ -439,6 +423,11 @@ const AuthUCastsIndexRoute = AuthUCastsIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AuthUCastsRoute,
 } as any)
+const AuthUCastsIdRoute = AuthUCastsIdRouteImport.update({
+  id: '/$id',
+  path: '/$id',
+  getParentRoute: () => AuthUCastsRoute,
+} as any)
 const AuthUCastsAllRoute = AuthUCastsAllRouteImport.update({
   id: '/all',
   path: '/all',
@@ -615,6 +604,11 @@ const AuthEventsOrganizersSlugManageRoute =
     path: '/events/organizers/$slug/manage',
     getParentRoute: () => AuthRouteRoute,
   } as any)
+const AuthUCastsIdClipRoute = AuthUCastsIdClipRouteImport.update({
+  id: '/$id_/clip',
+  path: '/$id/clip',
+  getParentRoute: () => AuthUCastsRoute,
+} as any)
 const AuthUOrganizerLeaguesIndexRoute =
   AuthUOrganizerLeaguesIndexRouteImport.update({
     id: '/',
@@ -719,7 +713,6 @@ const AuthUStudioVideosIdClipsClipIdRoute =
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/$': typeof SplatRoute
-  '/casters': typeof CastersRouteWithChildren
   '/error': typeof ErrorRoute
   '/events': typeof EventsRouteWithChildren
   '/hosts': typeof HostsRouteWithChildren
@@ -732,7 +725,6 @@ export interface FileRoutesByFullPath {
   '/trending': typeof TrendingRoute
   '/onboarding': typeof AuthOnboardingRoute
   '/u': typeof AuthURouteWithChildren
-  '/casters/$id': typeof CastersIdRoute
   '/events/$id': typeof EventsIdRouteWithChildren
   '/events/hosts': typeof EventsHostsRoute
   '/events/new': typeof EventsNewRoute
@@ -746,7 +738,6 @@ export interface FileRoutesByFullPath {
   '/shop/$slug': typeof ShopSlugRoute
   '/venues/$id': typeof VenuesIdRoute
   '/videos/$id': typeof VideosIdRoute
-  '/casters/': typeof CastersIndexRoute
   '/events/': typeof EventsIndexRoute
   '/live/': typeof LiveIndexRoute
   '/players/': typeof PlayersIndexRoute
@@ -778,6 +769,7 @@ export interface FileRoutesByFullPath {
   '/events/hosts/new': typeof AuthEventsHostsNewRoute
   '/events/organizers/new': typeof AuthEventsOrganizersNewRoute
   '/organizers/$slug/manage': typeof AuthOrganizersSlugManageRoute
+  '/u/casts/$id': typeof AuthUCastsIdRoute
   '/u/casts/all': typeof AuthUCastsAllRoute
   '/u/casts/approved': typeof AuthUCastsApprovedRoute
   '/u/casts/completed': typeof AuthUCastsCompletedRoute
@@ -813,6 +805,7 @@ export interface FileRoutesByFullPath {
   '/u/videos/': typeof AuthUVideosIndexRoute
   '/events/hosts/$slug/manage': typeof AuthEventsHostsSlugManageRoute
   '/events/organizers/$slug/manage': typeof AuthEventsOrganizersSlugManageRoute
+  '/u/casts/$id/clip': typeof AuthUCastsIdClipRoute
   '/u/organizer/leagues/$id': typeof AuthUOrganizerLeaguesIdRouteWithChildren
   '/u/organizer/leagues/new': typeof AuthUOrganizerLeaguesNewRoute
   '/u/organizer/organizations/$slug': typeof AuthUOrganizerOrganizationsSlugRoute
@@ -842,7 +835,6 @@ export interface FileRoutesByTo {
   '/reset-password': typeof ResetPasswordRoute
   '/trending': typeof TrendingRoute
   '/onboarding': typeof AuthOnboardingRoute
-  '/casters/$id': typeof CastersIdRoute
   '/events/hosts': typeof EventsHostsRoute
   '/events/new': typeof EventsNewRoute
   '/events/organizers': typeof EventsOrganizersRouteWithChildren
@@ -855,7 +847,6 @@ export interface FileRoutesByTo {
   '/shop/$slug': typeof ShopSlugRoute
   '/venues/$id': typeof VenuesIdRoute
   '/videos/$id': typeof VideosIdRoute
-  '/casters': typeof CastersIndexRoute
   '/events': typeof EventsIndexRoute
   '/live': typeof LiveIndexRoute
   '/players': typeof PlayersIndexRoute
@@ -883,6 +874,7 @@ export interface FileRoutesByTo {
   '/events/hosts/new': typeof AuthEventsHostsNewRoute
   '/events/organizers/new': typeof AuthEventsOrganizersNewRoute
   '/organizers/$slug/manage': typeof AuthOrganizersSlugManageRoute
+  '/u/casts/$id': typeof AuthUCastsIdRoute
   '/u/casts/all': typeof AuthUCastsAllRoute
   '/u/casts/approved': typeof AuthUCastsApprovedRoute
   '/u/casts/completed': typeof AuthUCastsCompletedRoute
@@ -917,6 +909,7 @@ export interface FileRoutesByTo {
   '/u/videos': typeof AuthUVideosIndexRoute
   '/events/hosts/$slug/manage': typeof AuthEventsHostsSlugManageRoute
   '/events/organizers/$slug/manage': typeof AuthEventsOrganizersSlugManageRoute
+  '/u/casts/$id/clip': typeof AuthUCastsIdClipRoute
   '/u/organizer/leagues/new': typeof AuthUOrganizerLeaguesNewRoute
   '/u/organizer/organizations/$slug': typeof AuthUOrganizerOrganizationsSlugRoute
   '/u/organizer/tournaments/new': typeof AuthUOrganizerTournamentsNewRoute
@@ -939,7 +932,6 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/_auth': typeof AuthRouteRouteWithChildren
   '/$': typeof SplatRoute
-  '/casters': typeof CastersRouteWithChildren
   '/error': typeof ErrorRoute
   '/events': typeof EventsRouteWithChildren
   '/hosts': typeof HostsRouteWithChildren
@@ -952,7 +944,6 @@ export interface FileRoutesById {
   '/trending': typeof TrendingRoute
   '/_auth/onboarding': typeof AuthOnboardingRoute
   '/_auth/u': typeof AuthURouteWithChildren
-  '/casters/$id': typeof CastersIdRoute
   '/events/$id': typeof EventsIdRouteWithChildren
   '/events/hosts': typeof EventsHostsRoute
   '/events/new': typeof EventsNewRoute
@@ -966,7 +957,6 @@ export interface FileRoutesById {
   '/shop/$slug': typeof ShopSlugRoute
   '/venues/$id': typeof VenuesIdRoute
   '/videos/$id': typeof VideosIdRoute
-  '/casters/': typeof CastersIndexRoute
   '/events/': typeof EventsIndexRoute
   '/live/': typeof LiveIndexRoute
   '/players/': typeof PlayersIndexRoute
@@ -998,6 +988,7 @@ export interface FileRoutesById {
   '/_auth/events/hosts/new': typeof AuthEventsHostsNewRoute
   '/_auth/events/organizers/new': typeof AuthEventsOrganizersNewRoute
   '/_auth/organizers/$slug/manage': typeof AuthOrganizersSlugManageRoute
+  '/_auth/u/casts/$id': typeof AuthUCastsIdRoute
   '/_auth/u/casts/all': typeof AuthUCastsAllRoute
   '/_auth/u/casts/approved': typeof AuthUCastsApprovedRoute
   '/_auth/u/casts/completed': typeof AuthUCastsCompletedRoute
@@ -1033,6 +1024,7 @@ export interface FileRoutesById {
   '/_auth/u/videos/': typeof AuthUVideosIndexRoute
   '/_auth/events/hosts/$slug/manage': typeof AuthEventsHostsSlugManageRoute
   '/_auth/events/organizers/$slug/manage': typeof AuthEventsOrganizersSlugManageRoute
+  '/_auth/u/casts/$id_/clip': typeof AuthUCastsIdClipRoute
   '/_auth/u/organizer/leagues/$id': typeof AuthUOrganizerLeaguesIdRouteWithChildren
   '/_auth/u/organizer/leagues/new': typeof AuthUOrganizerLeaguesNewRoute
   '/_auth/u/organizer/organizations_/$slug': typeof AuthUOrganizerOrganizationsSlugRoute
@@ -1056,7 +1048,6 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/$'
-    | '/casters'
     | '/error'
     | '/events'
     | '/hosts'
@@ -1069,7 +1060,6 @@ export interface FileRouteTypes {
     | '/trending'
     | '/onboarding'
     | '/u'
-    | '/casters/$id'
     | '/events/$id'
     | '/events/hosts'
     | '/events/new'
@@ -1083,7 +1073,6 @@ export interface FileRouteTypes {
     | '/shop/$slug'
     | '/venues/$id'
     | '/videos/$id'
-    | '/casters/'
     | '/events/'
     | '/live/'
     | '/players/'
@@ -1115,6 +1104,7 @@ export interface FileRouteTypes {
     | '/events/hosts/new'
     | '/events/organizers/new'
     | '/organizers/$slug/manage'
+    | '/u/casts/$id'
     | '/u/casts/all'
     | '/u/casts/approved'
     | '/u/casts/completed'
@@ -1150,6 +1140,7 @@ export interface FileRouteTypes {
     | '/u/videos/'
     | '/events/hosts/$slug/manage'
     | '/events/organizers/$slug/manage'
+    | '/u/casts/$id/clip'
     | '/u/organizer/leagues/$id'
     | '/u/organizer/leagues/new'
     | '/u/organizer/organizations/$slug'
@@ -1179,7 +1170,6 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/trending'
     | '/onboarding'
-    | '/casters/$id'
     | '/events/hosts'
     | '/events/new'
     | '/events/organizers'
@@ -1192,7 +1182,6 @@ export interface FileRouteTypes {
     | '/shop/$slug'
     | '/venues/$id'
     | '/videos/$id'
-    | '/casters'
     | '/events'
     | '/live'
     | '/players'
@@ -1220,6 +1209,7 @@ export interface FileRouteTypes {
     | '/events/hosts/new'
     | '/events/organizers/new'
     | '/organizers/$slug/manage'
+    | '/u/casts/$id'
     | '/u/casts/all'
     | '/u/casts/approved'
     | '/u/casts/completed'
@@ -1254,6 +1244,7 @@ export interface FileRouteTypes {
     | '/u/videos'
     | '/events/hosts/$slug/manage'
     | '/events/organizers/$slug/manage'
+    | '/u/casts/$id/clip'
     | '/u/organizer/leagues/new'
     | '/u/organizer/organizations/$slug'
     | '/u/organizer/tournaments/new'
@@ -1275,7 +1266,6 @@ export interface FileRouteTypes {
     | '/'
     | '/_auth'
     | '/$'
-    | '/casters'
     | '/error'
     | '/events'
     | '/hosts'
@@ -1288,7 +1278,6 @@ export interface FileRouteTypes {
     | '/trending'
     | '/_auth/onboarding'
     | '/_auth/u'
-    | '/casters/$id'
     | '/events/$id'
     | '/events/hosts'
     | '/events/new'
@@ -1302,7 +1291,6 @@ export interface FileRouteTypes {
     | '/shop/$slug'
     | '/venues/$id'
     | '/videos/$id'
-    | '/casters/'
     | '/events/'
     | '/live/'
     | '/players/'
@@ -1334,6 +1322,7 @@ export interface FileRouteTypes {
     | '/_auth/events/hosts/new'
     | '/_auth/events/organizers/new'
     | '/_auth/organizers/$slug/manage'
+    | '/_auth/u/casts/$id'
     | '/_auth/u/casts/all'
     | '/_auth/u/casts/approved'
     | '/_auth/u/casts/completed'
@@ -1369,6 +1358,7 @@ export interface FileRouteTypes {
     | '/_auth/u/videos/'
     | '/_auth/events/hosts/$slug/manage'
     | '/_auth/events/organizers/$slug/manage'
+    | '/_auth/u/casts/$id_/clip'
     | '/_auth/u/organizer/leagues/$id'
     | '/_auth/u/organizer/leagues/new'
     | '/_auth/u/organizer/organizations_/$slug'
@@ -1392,7 +1382,6 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthRouteRoute: typeof AuthRouteRouteWithChildren
   SplatRoute: typeof SplatRoute
-  CastersRoute: typeof CastersRouteWithChildren
   ErrorRoute: typeof ErrorRoute
   EventsRoute: typeof EventsRouteWithChildren
   HostsRoute: typeof HostsRouteWithChildren
@@ -1434,13 +1423,6 @@ declare module '@tanstack/react-router' {
       path: ''
       fullPath: '/'
       preLoaderRoute: typeof AuthRouteRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/casters': {
-      id: '/casters'
-      path: '/casters'
-      fullPath: '/casters'
-      preLoaderRoute: typeof CastersRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/error': {
@@ -1526,20 +1508,6 @@ declare module '@tanstack/react-router' {
       fullPath: '/u'
       preLoaderRoute: typeof AuthURouteImport
       parentRoute: typeof AuthRouteRoute
-    }
-    '/casters/': {
-      id: '/casters/'
-      path: '/'
-      fullPath: '/casters/'
-      preLoaderRoute: typeof CastersIndexRouteImport
-      parentRoute: typeof CastersRoute
-    }
-    '/casters/$id': {
-      id: '/casters/$id'
-      path: '/$id'
-      fullPath: '/casters/$id'
-      preLoaderRoute: typeof CastersIdRouteImport
-      parentRoute: typeof CastersRoute
     }
     '/events/': {
       id: '/events/'
@@ -1856,6 +1824,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthUCastsIndexRouteImport
       parentRoute: typeof AuthUCastsRoute
     }
+    '/_auth/u/casts/$id': {
+      id: '/_auth/u/casts/$id'
+      path: '/$id'
+      fullPath: '/u/casts/$id'
+      preLoaderRoute: typeof AuthUCastsIdRouteImport
+      parentRoute: typeof AuthUCastsRoute
+    }
     '/_auth/u/casts/all': {
       id: '/_auth/u/casts/all'
       path: '/all'
@@ -2094,6 +2069,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthEventsOrganizersSlugManageRouteImport
       parentRoute: typeof AuthRouteRoute
     }
+    '/_auth/u/casts/$id_/clip': {
+      id: '/_auth/u/casts/$id_/clip'
+      path: '/$id/clip'
+      fullPath: '/u/casts/$id/clip'
+      preLoaderRoute: typeof AuthUCastsIdClipRouteImport
+      parentRoute: typeof AuthUCastsRoute
+    }
     '/_auth/u/organizer/leagues/': {
       id: '/_auth/u/organizer/leagues/'
       path: '/'
@@ -2217,21 +2199,25 @@ declare module '@tanstack/react-router' {
 }
 
 interface AuthUCastsRouteChildren {
+  AuthUCastsIdRoute: typeof AuthUCastsIdRoute
   AuthUCastsAllRoute: typeof AuthUCastsAllRoute
   AuthUCastsApprovedRoute: typeof AuthUCastsApprovedRoute
   AuthUCastsCompletedRoute: typeof AuthUCastsCompletedRoute
   AuthUCastsNewRoute: typeof AuthUCastsNewRoute
   AuthUCastsPendingRoute: typeof AuthUCastsPendingRoute
   AuthUCastsIndexRoute: typeof AuthUCastsIndexRoute
+  AuthUCastsIdClipRoute: typeof AuthUCastsIdClipRoute
 }
 
 const AuthUCastsRouteChildren: AuthUCastsRouteChildren = {
+  AuthUCastsIdRoute: AuthUCastsIdRoute,
   AuthUCastsAllRoute: AuthUCastsAllRoute,
   AuthUCastsApprovedRoute: AuthUCastsApprovedRoute,
   AuthUCastsCompletedRoute: AuthUCastsCompletedRoute,
   AuthUCastsNewRoute: AuthUCastsNewRoute,
   AuthUCastsPendingRoute: AuthUCastsPendingRoute,
   AuthUCastsIndexRoute: AuthUCastsIndexRoute,
+  AuthUCastsIdClipRoute: AuthUCastsIdClipRoute,
 }
 
 const AuthUCastsRouteWithChildren = AuthUCastsRoute._addFileChildren(
@@ -2451,19 +2437,6 @@ const AuthRouteRouteWithChildren = AuthRouteRoute._addFileChildren(
   AuthRouteRouteChildren,
 )
 
-interface CastersRouteChildren {
-  CastersIdRoute: typeof CastersIdRoute
-  CastersIndexRoute: typeof CastersIndexRoute
-}
-
-const CastersRouteChildren: CastersRouteChildren = {
-  CastersIdRoute: CastersIdRoute,
-  CastersIndexRoute: CastersIndexRoute,
-}
-
-const CastersRouteWithChildren =
-  CastersRoute._addFileChildren(CastersRouteChildren)
-
 interface EventsIdRouteChildren {
   EventsIdBracketRoute: typeof EventsIdBracketRoute
   EventsIdLocationsRoute: typeof EventsIdLocationsRoute
@@ -2571,7 +2544,6 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthRouteRoute: AuthRouteRouteWithChildren,
   SplatRoute: SplatRoute,
-  CastersRoute: CastersRouteWithChildren,
   ErrorRoute: ErrorRoute,
   EventsRoute: EventsRouteWithChildren,
   HostsRoute: HostsRouteWithChildren,

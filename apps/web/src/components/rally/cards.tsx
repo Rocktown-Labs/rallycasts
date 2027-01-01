@@ -879,17 +879,13 @@ export function CasterCard({ caster }: { caster: CasterCardData }) {
       <CardHeader className="pb-3">
         <div className="flex items-center justify-between gap-2">
           <CardTitle className="text-base">
-            <Link
-              to="/casters/$id"
-              params={{ id: caster.userId }}
-              className="hover:text-primary inline-flex items-center gap-1.5 transition-colors"
-            >
+            <span className="inline-flex items-center gap-1.5">
               <span>{caster.displayName ?? "RallyCasts Caster"}</span>
               <ShieldCheck className="size-4 text-emerald-500" />
-            </Link>
+            </span>
           </CardTitle>
-          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-500">
-            <span className="size-1.5 animate-pulse rounded-full bg-emerald-500" />
+          <span className="text-primary bg-primary/10 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold">
+            <span className="bg-primary size-1.5 animate-pulse rounded-full" />
             On Duty
           </span>
         </div>
@@ -913,19 +909,7 @@ export function CasterCard({ caster }: { caster: CasterCardData }) {
         <div className="flex gap-2 pt-1">
           <Link to="/u/casts/new" className="flex-1">
             <Button className="w-full cursor-pointer rounded-lg text-xs font-semibold">
-              Request to Court
-            </Button>
-          </Link>
-          <Link
-            to="/casters/$id"
-            params={{ id: caster.userId }}
-            className="flex-1"
-          >
-            <Button
-              variant="outline"
-              className="w-full cursor-pointer rounded-lg text-xs"
-            >
-              Caster Info
+              Get recorded
             </Button>
           </Link>
         </div>
