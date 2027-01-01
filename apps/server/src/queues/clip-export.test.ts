@@ -43,7 +43,7 @@ const signUp = async (name: string) => {
 };
 
 describe("clip export queue consumer", () => {
-  it("acks successful and permanently failing messages but retries transient ones", async () => {
+  it("acks successful messages but retries transient and exhausted failures for the DLQ", async () => {
     const ownerUserId = await signUp("Queue Owner");
     const sourceVideoId = `clip-queue-source-${crypto.randomUUID()}`;
     await env.DB.prepare(
@@ -95,8 +95,8 @@ describe("clip export queue consumer", () => {
     expect(transient.ack).not.toHaveBeenCalled();
     expect(transient.retry).toHaveBeenCalledTimes(1);
     expect(noop.ack).toHaveBeenCalledTimes(1);
-    expect(exhausted.ack).toHaveBeenCalledTimes(1);
-    expect(exhausted.retry).not.toHaveBeenCalled();
+    expect(exhausted.ack).not.toHaveBeenCalled();
+    expect(exhausted.retry).toHaveBeenCalledTimes(1);
   });
 
   it("retries claim-blocked deliveries after the active export lease", async () => {

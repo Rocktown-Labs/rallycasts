@@ -31,12 +31,9 @@ const processClipExportMessage = async (
       event: "clip_export_queue_message_failed",
       videoId: message.body?.videoId ?? null,
     });
-    const attempts = message.attempts ?? 0;
-    if (attempts >= 5) {
-      message.ack();
-    } else {
-      message.retry();
-    }
+    // Let the queue consumer's maxRetries and dead-letter queue handle
+    // exhausted deliveries instead of explicitly acking away failed exports.
+    message.retry();
   }
 };
 
