@@ -197,7 +197,7 @@ export default Alchemy.Stack(
     const clipsBucket = mediaBucket
       ? yield* Cloudflare.R2.Bucket("clips-v1", {
           name: physicalName("rallycasts-clips", isProd, stage),
-        }).pipe(RemovalPolicy.retain(isProd))
+        }).pipe(RemovalPolicy.retain())
       : undefined;
 
     const geofenceDeadLetterQueue = yield* Cloudflare.Queues.Queue(

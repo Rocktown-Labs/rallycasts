@@ -4,9 +4,9 @@ export interface ClipBucketEnv {
 }
 
 /**
- * Clips live in a private bucket in production so they can only be reached
- * through the visibility-checked `/clips` Worker route. Non-prod stages and
- * tests reuse the media bucket, which has no public custom domain there.
+ * Clips live in a private bucket in every deployed stage (production and
+ * previews) so they can only be reached through the visibility-checked
+ * `/clips` Worker route. Local/test runs fall back to the media bucket.
  */
 export const getClipBucket = (env: ClipBucketEnv): R2Bucket | undefined =>
   env.CLIPS_BUCKET ?? env.MEDIA_BUCKET;
