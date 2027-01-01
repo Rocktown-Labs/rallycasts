@@ -430,6 +430,107 @@ describe("videos API", () => {
     });
   });
 
+  it("returns a client error when Mux rejects an invalid source asset", async () => {
+    const owner = await signUp("Mux Clip Owner");
+    await markEmailVerified(owner.id);
+    const videoId = `mux-clip-invalid-asset-${crypto.randomUUID()}`;
+    const sourceAssetId = "mux-asset-raw-1";
+    await env.DB.prepare(
+      "insert into video (id, owner_user_id, title, status, visibility, mux_asset_id, duration_seconds) values (?, ?, ?, 'ready', 'private', ?, 60)"
+    )
+      .bind(videoId, owner.id, "Raw footage", sourceAssetId)
+      .run();
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      Response.json(
+        {
+          error: {
+            messages: [`Invalid asset ID '${sourceAssetId}'`],
+            type: "invalid_parameters",
+          },
+        },
+        { status: 400 }
+      )
+    );
+
+    const response = await app.request(
+      `/api/v1/videos/${videoId}/clips`,
+      {
+        body: JSON.stringify({
+          endTime: 25,
+          startTime: 5,
+          title: "First rally",
+        }),
+        headers: {
+          "Content-Type": "application/json",
+          Cookie: owner.cookie,
+        },
+        method: "POST",
+      },
+      { ...env, MUX_TOKEN_ID: "mux-token", MUX_TOKEN_SECRET: "mux-secret" }
+    );
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({
+      message: "The source video is unavailable for clipping",
+    });
+  });
+
+  it("creates a clip after Mux accepts the source asset", async () => {
+    const owner = await signUp("Mux Clip Success Owner");
+    await markEmailVerified(owner.id);
+    const videoId = `mux-clip-success-${crypto.randomUUID()}`;
+    const sourceAssetId = "mux-source-asset-test";
+    await env.DB.prepare(
+      "insert into video (id, owner_user_id, title, status, visibility, mux_asset_id, duration_seconds) values (?, ?, ?, 'ready', 'private', ?, 60)"
+    )
+      .bind(videoId, owner.id, "Raw footage", sourceAssetId)
+      .run();
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      Response.json(
+        {
+          data: {
+            duration: 20,
+            id: "mux-clip-created",
+            max_stored_resolution: "1080p",
+            playback_ids: [{ id: "mux-clip-playback", policy: "public" }],
+            status: "preparing",
+          },
+        },
+        { status: 201 }
+      )
+    );
+
+    const response = await app.request(
+      `/api/v1/videos/${videoId}/clips`,
+      {
+        body: JSON.stringify({
+          endTime: 25,
+          startTime: 5,
+          title: "First rally",
+        }),
+        headers: {
+          "Content-Type": "application/json",
+          Cookie: owner.cookie,
+        },
+        method: "POST",
+      },
+      { ...env, MUX_TOKEN_ID: "mux-token", MUX_TOKEN_SECRET: "mux-secret" }
+    );
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(response.status).toBe(201);
+    await expect(response.json()).resolves.toMatchObject({
+      video: {
+        durationSeconds: 20,
+        muxAssetId: "mux-clip-created",
+        muxPlaybackId: "mux-clip-playback",
+        status: "processing",
+        title: "First rally",
+      },
+    });
+  });
+
   it("stores the edit recipe with a direct Mux upload and parses it for the owner", async () => {
     const owner = await signUp("Recipe Upload Owner");
     await markEmailVerified(owner.id);

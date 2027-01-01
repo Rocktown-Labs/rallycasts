@@ -1,6 +1,16 @@
 const MUX_API_BASE = "https://api.mux.com/video/v1";
 const MUX_REQUEST_TIMEOUT_MS = 10_000;
 
+export class MuxApiError extends Error {
+  readonly statusCode: number;
+
+  constructor(statusCode: number, action: string, responseBody: string) {
+    super(`${action} failed: ${statusCode} ${responseBody}`);
+    this.name = "MuxApiError";
+    this.statusCode = statusCode;
+  }
+}
+
 const base64UrlEncode = (value: Uint8Array): string => {
   let binary = "";
   for (const byte of value) {
@@ -124,7 +134,7 @@ export async function createMuxClip(
 
   if (!response.ok) {
     const error = await response.text();
-    throw new Error(`Mux clip creation failed: ${response.status} ${error}`);
+    throw new MuxApiError(response.status, "Mux clip creation", error);
   }
 
   const result = (await response.json()) as MuxAssetResponse;

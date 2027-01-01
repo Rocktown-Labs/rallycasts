@@ -21,6 +21,7 @@ import { z } from "zod";
 import { generateEmbedding } from "../lib/embeddings";
 import { createId } from "../lib/ids";
 import {
+  MuxApiError,
   createMuxClip,
   createMuxPlaybackToken,
   deleteMuxAsset,
@@ -804,14 +805,25 @@ export const videosRouter = new Hono<AppEnv>()
       }
 
       const clipId = createId();
-      const muxClip = await createMuxClip(
-        sourceVideo.muxAssetId,
-        data.startTime,
-        data.endTime,
-        c.env.MUX_TOKEN_ID,
-        c.env.MUX_TOKEN_SECRET,
-        clipId
-      );
+      let muxClip: Awaited<ReturnType<typeof createMuxClip>>;
+      try {
+        muxClip = await createMuxClip(
+          sourceVideo.muxAssetId,
+          data.startTime,
+          data.endTime,
+          c.env.MUX_TOKEN_ID,
+          c.env.MUX_TOKEN_SECRET,
+          clipId
+        );
+      } catch (error) {
+        if (error instanceof MuxApiError && error.statusCode === 400) {
+          return c.json(
+            { message: "The source video is unavailable for clipping" },
+            HttpStatusCodes.BAD_REQUEST
+          );
+        }
+        throw error;
+      }
       const clip = {
         description: `Clip from ${sourceVideo.title}`,
         durationSeconds: Math.round(data.endTime - data.startTime),
