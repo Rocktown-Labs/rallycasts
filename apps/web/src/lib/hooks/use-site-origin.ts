@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-const PRODUCTION_ORIGIN = "https://rallycasts.com";
+export const PRODUCTION_ORIGIN = "https://rallycasts.com";
 
 const subscribe = () => () => {
   // The origin never changes during a page's life.

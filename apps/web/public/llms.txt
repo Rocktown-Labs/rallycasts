@@ -16,8 +16,9 @@ RallyCasts provides high-definition court-side broadcasting, real-time scoreboar
 ## Primary Routes
 - Homepage: https://rallycasts.com
 - Events & Tournaments: https://rallycasts.com/events
-- Videos & Clips: https://rallycasts.com/videos
 - Trending Matches: https://rallycasts.com/trending
 - Casters Network: https://rallycasts.com/casters
 - Players: https://rallycasts.com/players
-- Venues: https://rallycasts.com/venues
+- Event hosts: https://rallycasts.com/events/hosts
+- Live: https://rallycasts.com/live
+- Shop: https://rallycasts.com/shop
