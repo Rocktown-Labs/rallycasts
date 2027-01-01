@@ -2,21 +2,107 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 
 import app from "../index";
+import { signPrivateClipToken } from "../lib/clip-media";
 
-const putClip = async (videoId: string, bytes = "0123456789") => {
+const createOwner = async () => {
+  const username = `clipmedia${crypto.randomUUID().slice(0, 8)}`;
+  const response = await app.request(
+    "/api/auth/sign-up/email",
+    {
+      body: JSON.stringify({
+        email: `${username}@example.com`,
+        name: "Clip Media Owner",
+        password: "password-12345678",
+        username,
+      }),
+      headers: { "Content-Type": "application/json" },
+      method: "POST",
+    },
+    env
+  );
+  expect(response.status).toBe(200);
+  const cookie = response.headers.get("set-cookie") ?? "";
+  expect(cookie).toBeTruthy();
+  const body = (await response.json()) as { user: { id: string } };
+  return { cookie, id: body.user.id };
+};
+
+const markEmailVerified = async (userId: string) => {
+  await env.DB.prepare("update user set email_verified = 1 where id = ?")
+    .bind(userId)
+    .run();
+};
+
+interface ClipRowOptions {
+  ownerUserId?: string;
+  r2Key?: null | string;
+  status?: string;
+  visibility?: string;
+}
+
+const seedClipRow = async (videoId: string, options: ClipRowOptions = {}) => {
+  let ownerId = options.ownerUserId;
+  if (!ownerId) {
+    const owner = await createOwner();
+    ownerId = owner.id;
+  }
+  const r2Key =
+    options.r2Key === undefined ? `clips/${videoId}/clip.mp4` : options.r2Key;
+  await env.DB.prepare(
+    "insert into video (id, owner_user_id, title, status, visibility, media_type, r2_key) values (?, ?, 'Media clip', ?, ?, 'short', ?)"
+  )
+    .bind(
+      videoId,
+      ownerId,
+      options.status ?? "ready",
+      options.visibility ?? "public",
+      r2Key
+    )
+    .run();
+  return ownerId;
+};
+
+const putClip = async (
+  videoId: string,
+  bytes = "0123456789",
+  options: ClipRowOptions = {}
+) => {
+  const ownerUserId = await seedClipRow(videoId, options);
   const key = `clips/${videoId}/clip.mp4`;
   await env.MEDIA_BUCKET.put(key, bytes, {
     httpMetadata: {
-      cacheControl: "public, max-age=31536000, immutable",
+      cacheControl: "public, max-age=0, must-revalidate",
       contentType: "video/mp4",
     },
   });
   const stored = await env.MEDIA_BUCKET.head(key);
-  return { etag: stored?.httpEtag ?? "", key };
+  return { etag: stored?.httpEtag ?? "", key, ownerUserId };
+};
+
+const expectClipTokenStatus = async (
+  videoId: string,
+  token: string,
+  expectedStatus = 404
+) => {
+  const response = await app.request(
+    `/clips/${videoId}/clip.mp4?token=${encodeURIComponent(token)}`,
+    {},
+    env
+  );
+  expect(response.status, token).toBe(expectedStatus);
+  if (expectedStatus === 404) {
+    expect(response.headers.get("Cache-Control"), token).toBe("no-store");
+  }
+};
+
+const expectPrivateClipCache = (response: Response, label: string) => {
+  expect(response.headers.get("Cache-Control"), label).toBe(
+    "private, no-store"
+  );
 };
 
 describe("/clips media route", () => {
-  it("serves full clips and HEAD with immutable cross-origin headers", async () => {
+  it("serves full clips and HEAD with revocation-safe cross-origin headers", async () => {
     const videoId = `media-full-${crypto.randomUUID()}`;
     const { etag } = await putClip(videoId);
 
@@ -29,7 +115,7 @@ describe("/clips media route", () => {
     expect(response.headers.get("ETag")).toBe(etag);
     expect(response.headers.get("ETag")).toMatch(/^".+"$/u);
     expect(response.headers.get("Cache-Control")).toBe(
-      "public, max-age=31536000, immutable"
+      "public, max-age=0, must-revalidate"
     );
     expect(response.headers.get("Cross-Origin-Resource-Policy")).toBe(
       "cross-origin"
@@ -138,6 +224,269 @@ describe("/clips media route", () => {
     expect(clamped.headers.get("Content-Range")).toBe("bytes 4-9/10");
   });
 
+  it("returns 206 for bytes=0- even after a full GET populated the cache", async () => {
+    const videoId = `media-fullspan-${crypto.randomUUID()}`;
+    await putClip(videoId);
+
+    const full = await app.request(`/clips/${videoId}/clip.mp4`, {}, env);
+    expect(full.status).toBe(200);
+    expect(await full.text()).toBe("0123456789");
+
+    const ranged = await app.request(
+      `/clips/${videoId}/clip.mp4`,
+      { headers: { Range: "bytes=0-" } },
+      env
+    );
+    expect(ranged.status).toBe(206);
+    expect(await ranged.text()).toBe("0123456789");
+    expect(ranged.headers.get("Content-Range")).toBe("bytes 0-9/10");
+    expect(ranged.headers.get("Content-Length")).toBe("10");
+  });
+
+  it("revokes anonymous media when a clip stops being public or is deleted", async () => {
+    const videoId = `media-revoke-${crypto.randomUUID()}`;
+    await putClip(videoId);
+
+    const publicResponse = await app.request(
+      `/clips/${videoId}/clip.mp4`,
+      {},
+      env
+    );
+    expect(publicResponse.status).toBe(200);
+
+    const expectHiddenWhen = async (visibility: string) => {
+      await env.DB.prepare("update video set visibility = ? where id = ?")
+        .bind(visibility, videoId)
+        .run();
+      const hidden = await app.request(`/clips/${videoId}/clip.mp4`, {}, env);
+      expect(hidden.status, visibility).toBe(404);
+      expect(hidden.headers.get("Cache-Control")).toBe("no-store");
+      const head = await app.request(
+        `/clips/${videoId}/clip.mp4`,
+        { method: "HEAD" },
+        env
+      );
+      expect(head.status, visibility).toBe(404);
+    };
+    await expectHiddenWhen("private");
+    await expectHiddenWhen("friends");
+
+    await env.DB.prepare(
+      "update video set visibility = 'public', status = 'deleted' where id = ?"
+    )
+      .bind(videoId)
+      .run();
+    const deleted = await app.request(`/clips/${videoId}/clip.mp4`, {}, env);
+    expect(deleted.status).toBe(404);
+
+    await env.DB.prepare("update video set status = 'ready' where id = ?")
+      .bind(videoId)
+      .run();
+    const restored = await app.request(`/clips/${videoId}/clip.mp4`, {}, env);
+    expect(restored.status).toBe(200);
+    expect(await restored.text()).toBe("0123456789");
+  });
+
+  it("rejects anonymous, invalid, expired, and mismatched tokens for private clips", async () => {
+    const owner = await createOwner();
+    const otherOwner = await createOwner();
+    const videoId = `media-private-token-${crypto.randomUUID()}`;
+    await putClip(videoId, "0123456789", {
+      ownerUserId: owner.id,
+      visibility: "private",
+    });
+    const secret = env.BETTER_AUTH_SECRET;
+    const validToken = await signPrivateClipToken(secret, {
+      ownerUserId: owner.id,
+      videoId,
+    });
+    const expiredToken = await signPrivateClipToken(secret, {
+      ownerUserId: owner.id,
+      ttlSeconds: -1,
+      videoId,
+    });
+    const wrongOwnerToken = await signPrivateClipToken(secret, {
+      ownerUserId: otherOwner.id,
+      videoId,
+    });
+    const wrongVideoToken = await signPrivateClipToken(secret, {
+      ownerUserId: owner.id,
+      videoId: `${videoId}-other`,
+    });
+    const tamperedToken = `${validToken.slice(0, -1)}${validToken.endsWith("A") ? "B" : "A"}`;
+
+    await Promise.all([
+      expectClipTokenStatus(videoId, "not-a-token"),
+      expectClipTokenStatus(videoId, "1.two.three"),
+      expectClipTokenStatus(videoId, expiredToken),
+      expectClipTokenStatus(videoId, wrongOwnerToken),
+      expectClipTokenStatus(videoId, wrongVideoToken),
+      expectClipTokenStatus(videoId, tamperedToken),
+    ]);
+
+    const anonymous = await app.request(`/clips/${videoId}/clip.mp4`, {}, env);
+    expect(anonymous.status).toBe(404);
+    expect(anonymous.headers.get("Cache-Control")).toBe("no-store");
+
+    const authorized = await app.request(
+      `/clips/${videoId}/clip.mp4?token=${encodeURIComponent(validToken)}`,
+      {},
+      env
+    );
+    expect(authorized.status).toBe(200);
+    expect(authorized.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(await authorized.text()).toBe("0123456789");
+  });
+
+  it("serves private clips with signed owner playback URLs and private caching", async () => {
+    const owner = await createOwner();
+    await markEmailVerified(owner.id);
+    const videoId = `media-private-owner-${crypto.randomUUID()}`;
+    const { etag } = await putClip(videoId, "0123456789", {
+      ownerUserId: owner.id,
+    });
+    await Promise.all([
+      env.MEDIA_BUCKET.put(`clips/${videoId}/thumbnail.webp`, "webp", {
+        httpMetadata: { contentType: "image/webp" },
+      }),
+      env.MEDIA_BUCKET.put(`clips/${videoId}/animated.webp`, "anim", {
+        httpMetadata: { contentType: "image/webp" },
+      }),
+    ]);
+    const unpublishResponse = await app.request(
+      `/api/v1/videos/${videoId}`,
+      {
+        body: JSON.stringify({ visibility: "private" }),
+        headers: {
+          "Content-Type": "application/json",
+          Cookie: owner.cookie,
+        },
+        method: "PATCH",
+      },
+      env
+    );
+    expect(unpublishResponse.status).toBe(200);
+
+    const playbackResponse = await app.request(
+      `/api/v1/videos/${videoId}/playback`,
+      { headers: { Cookie: owner.cookie } },
+      env
+    );
+    expect(playbackResponse.status).toBe(200);
+    const playback = (await playbackResponse.json()) as {
+      playbackUrl: string;
+      source: string;
+    };
+    expect(playback.source).toBe("r2");
+    const playbackUrl = new URL(playback.playbackUrl);
+    expect(playbackUrl.origin).toBe("http://localhost:3000");
+    expect(playbackUrl.pathname).toBe(`/clips/${videoId}/clip.mp4`);
+    expect(playbackUrl.searchParams.get("token")).toBeTruthy();
+    const mediaPath = `${playbackUrl.pathname}${playbackUrl.search}`;
+
+    const full = await app.request(mediaPath, {}, env);
+    expect(full.status).toBe(200);
+    expectPrivateClipCache(full, "full");
+    expect(await full.text()).toBe("0123456789");
+
+    const ranged = await app.request(
+      mediaPath,
+      { headers: { Range: "bytes=0-1" } },
+      env
+    );
+    expect(ranged.status).toBe(206);
+    expectPrivateClipCache(ranged, "range");
+    expect(ranged.headers.get("Content-Range")).toBe("bytes 0-1/10");
+    expect(await ranged.text()).toBe("01");
+
+    const head = await app.request(mediaPath, { method: "HEAD" }, env);
+    expect(head.status).toBe(200);
+    expectPrivateClipCache(head, "head");
+    expect(head.headers.get("Content-Length")).toBe("10");
+
+    const notModified = await app.request(
+      mediaPath,
+      { headers: { "If-None-Match": etag } },
+      env
+    );
+    expect(notModified.status).toBe(304);
+    expectPrivateClipCache(notModified, "304");
+
+    const invalidRange = await app.request(
+      mediaPath,
+      { headers: { Range: "bytes=99-" } },
+      env
+    );
+    expect(invalidRange.status).toBe(416);
+    expectPrivateClipCache(invalidRange, "416");
+    expect(invalidRange.headers.get("Content-Range")).toBe("bytes */10");
+
+    const anonymous = await app.request(`/clips/${videoId}/clip.mp4`, {}, env);
+    expect(anonymous.status).toBe(404);
+
+    const studioResponse = await app.request(
+      `/api/v1/videos/${videoId}/studio`,
+      { headers: { Cookie: owner.cookie } },
+      env
+    );
+    expect(studioResponse.status).toBe(200);
+    const studio = (await studioResponse.json()) as {
+      video: { playbackUrl: string; previewUrl: string };
+    };
+    const studioPlayback = new URL(studio.video.playbackUrl);
+    expect(studioPlayback.pathname).toBe(`/clips/${videoId}/clip.mp4`);
+    expect(studioPlayback.searchParams.get("token")).toBeTruthy();
+    const studioPreview = new URL(studio.video.previewUrl);
+    expect(studioPreview.pathname).toBe(`/clips/${videoId}/animated.webp`);
+    expect(studioPreview.searchParams.get("token")).toBeTruthy();
+    const preview = await app.request(
+      `${studioPreview.pathname}${studioPreview.search}`,
+      {},
+      env
+    );
+    expect(preview.status).toBe(200);
+    expectPrivateClipCache(preview, "preview");
+    expect(await preview.text()).toBe("anim");
+
+    const meResponse = await app.request(
+      "/api/v1/videos/me",
+      { headers: { Cookie: owner.cookie } },
+      env
+    );
+    expect(meResponse.status).toBe(200);
+    const me = (await meResponse.json()) as {
+      videos: { id: string; playbackUrl?: string; previewUrl?: string }[];
+    };
+    const meClip = me.videos.find((video) => video.id === videoId);
+    expect(meClip?.playbackUrl).toContain(`/clips/${videoId}/clip.mp4?token=`);
+    expect(meClip?.previewUrl).toContain(
+      `/clips/${videoId}/animated.webp?token=`
+    );
+  });
+
+  it("does not serve objects without a matching public clip row", async () => {
+    const orphanId = `media-orphan-${crypto.randomUUID()}`;
+    await env.MEDIA_BUCKET.put(`clips/${orphanId}/clip.mp4`, "0123456789", {
+      httpMetadata: { contentType: "video/mp4" },
+    });
+    const orphan = await app.request(`/clips/${orphanId}/clip.mp4`, {}, env);
+    expect(orphan.status).toBe(404);
+
+    const mismatchedId = `media-mismatch-${crypto.randomUUID()}`;
+    await seedClipRow(mismatchedId, {
+      r2Key: `clips/${mismatchedId}/other.mp4`,
+    });
+    await env.MEDIA_BUCKET.put(`clips/${mismatchedId}/clip.mp4`, "x", {
+      httpMetadata: { contentType: "video/mp4" },
+    });
+    const mismatched = await app.request(
+      `/clips/${mismatchedId}/clip.mp4`,
+      {},
+      env
+    );
+    expect(mismatched.status).toBe(404);
+  });
+
   it("returns 416 with Content-Range for invalid or multi-range requests", async () => {
     const videoId = `media-invalid-${crypto.randomUUID()}`;
     await putClip(videoId);
@@ -175,7 +524,7 @@ describe("/clips media route", () => {
     expect(response.status).toBe(304);
     expect(response.headers.get("ETag")).toBe(etag);
     expect(response.headers.get("Cache-Control")).toBe(
-      "public, max-age=31536000, immutable"
+      "public, max-age=0, must-revalidate"
     );
 
     const wildcard = await app.request(
@@ -188,6 +537,7 @@ describe("/clips media route", () => {
 
   it("serves thumbnails and animated previews as WebP", async () => {
     const videoId = `media-webp-${crypto.randomUUID()}`;
+    await seedClipRow(videoId);
     await Promise.all(
       ["thumbnail.webp", "animated.webp"].map(async (filename) => {
         await env.MEDIA_BUCKET.put(`clips/${videoId}/${filename}`, "webp", {
@@ -230,6 +580,7 @@ describe("/clips media route", () => {
 
   it("returns 404 for unknown files, invalid ids, and missing objects", async () => {
     const videoId = `media-missing-${crypto.randomUUID()}`;
+    await seedClipRow(videoId);
     const cases = [
       `/clips/${videoId}/poster.jpg`,
       `/clips/bad.id/clip.mp4`,

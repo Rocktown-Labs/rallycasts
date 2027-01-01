@@ -19,6 +19,11 @@ import { Hono } from "hono";
 import * as HttpStatusCodes from "stoker/http-status-codes";
 import { z } from "zod";
 
+import {
+  clipMediaKeyList,
+  getClipBucket,
+  signPrivateClipToken,
+} from "../lib/clip-media";
 import { generateEmbedding } from "../lib/embeddings";
 import { createId } from "../lib/ids";
 import {
@@ -324,17 +329,42 @@ const toPublicResolvedVideo = (
   venue: record.venue ? toPublicVenue(record.venue) : record.venue,
 });
 
-const enrichOwnerVideo = <T extends { id: string; r2Key?: null | string }>(
+const enrichOwnerVideo = async <
+  T extends {
+    id: string;
+    ownerUserId?: string;
+    r2Key?: null | string;
+    visibility?: string;
+  },
+>(
   record: T,
-  mediaBaseUrl: string
-) =>
-  typeof record.r2Key === "string" && record.r2Key.startsWith("clips/")
-    ? {
-        ...record,
-        playbackUrl: `${mediaBaseUrl}/${record.r2Key}`,
-        previewUrl: `${mediaBaseUrl}/clips/${record.id}/animated.webp`,
-      }
-    : record;
+  mediaBaseUrl: string,
+  env: Pick<AppEnv["Bindings"], "BETTER_AUTH_SECRET">
+) => {
+  if (
+    !(typeof record.r2Key === "string" && record.r2Key.startsWith("clips/"))
+  ) {
+    return record;
+  }
+  const playbackUrl = `${mediaBaseUrl}/${record.r2Key}`;
+  const previewUrl = `${mediaBaseUrl}/clips/${record.id}/animated.webp`;
+  if (record.visibility === "public") {
+    return { ...record, playbackUrl, previewUrl };
+  }
+  if (!(env.BETTER_AUTH_SECRET && record.ownerUserId)) {
+    return record;
+  }
+  const token = await signPrivateClipToken(env.BETTER_AUTH_SECRET, {
+    ownerUserId: record.ownerUserId,
+    videoId: record.id,
+  });
+  const query = `?token=${encodeURIComponent(token)}`;
+  return {
+    ...record,
+    playbackUrl: `${playbackUrl}${query}`,
+    previewUrl: `${previewUrl}${query}`,
+  };
+};
 
 interface ClipExportEligibleRecord {
   id: string;
@@ -725,8 +755,10 @@ export const videosRouter = new Hono<AppEnv>()
     const mediaBaseUrl = resolveMediaBaseUrl(c.env);
     return c.json(
       {
-        videos: resolved.map((record) =>
-          enrichOwnerVideo(record, mediaBaseUrl)
+        videos: await Promise.all(
+          resolved.map((record) =>
+            enrichOwnerVideo(record, mediaBaseUrl, c.env)
+          )
         ),
       },
       HttpStatusCodes.OK
@@ -1075,7 +1107,11 @@ export const videosRouter = new Hono<AppEnv>()
     return c.json(
       {
         video: {
-          ...enrichOwnerVideo(resolved ?? record, resolveMediaBaseUrl(c.env)),
+          ...(await enrichOwnerVideo(
+            resolved ?? record,
+            resolveMediaBaseUrl(c.env),
+            c.env
+          )),
           editRecipe: parseEditRecipe(record.editRecipe),
         },
       },
@@ -1502,9 +1538,23 @@ export const videosRouter = new Hono<AppEnv>()
     }
 
     if (typeof record.r2Key === "string" && record.r2Key.startsWith("clips/")) {
+      const playbackUrl = `${resolveMediaBaseUrl(c.env)}/${record.r2Key}`;
+      if (record.visibility === "public") {
+        return c.json({ playbackUrl, source: "r2" }, HttpStatusCodes.OK);
+      }
+      if (!c.env.BETTER_AUTH_SECRET) {
+        return c.json(
+          { message: "Clip playback is unavailable" },
+          HttpStatusCodes.SERVICE_UNAVAILABLE
+        );
+      }
+      const token = await signPrivateClipToken(c.env.BETTER_AUTH_SECRET, {
+        ownerUserId: record.ownerUserId,
+        videoId: id,
+      });
       return c.json(
         {
-          playbackUrl: `${resolveMediaBaseUrl(c.env)}/${record.r2Key}`,
+          playbackUrl: `${playbackUrl}?token=${encodeURIComponent(token)}`,
           source: "r2",
         },
         HttpStatusCodes.OK
@@ -1770,12 +1820,10 @@ export const videosRouter = new Hono<AppEnv>()
       }
     }
 
-    if (record.r2Key?.startsWith("clips/") && c.env.MEDIA_BUCKET) {
-      const bucket = c.env.MEDIA_BUCKET;
+    const clipBucket = getClipBucket(c.env);
+    if (record.r2Key?.startsWith("clips/") && clipBucket) {
       await Promise.allSettled(
-        ["clip.mp4", "thumbnail.webp", "animated.webp"].map((filename) =>
-          bucket.delete(`clips/${id}/${filename}`)
-        )
+        clipMediaKeyList(id).map((key) => clipBucket.delete(key))
       );
     }
 

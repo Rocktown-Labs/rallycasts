@@ -5,6 +5,7 @@ import type { ClipExportMessage } from "../lib/clip-export";
 
 export interface ClipExportWorkerEnv {
   BETTER_AUTH_URL?: string;
+  CLIPS_BUCKET?: R2Bucket;
   DB: D1Database;
   MEDIA_BUCKET?: R2Bucket;
   MUX_TOKEN_ID?: string;

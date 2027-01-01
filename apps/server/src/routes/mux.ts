@@ -521,10 +521,7 @@ export const muxRouter = new Hono<AppEnv>()
       );
     }
 
-    if (
-      isStaticRenditionEvent(eventType) ||
-      eventType === "video.asset.deleted"
-    ) {
+    if (isStaticRenditionEvent(eventType)) {
       try {
         if (isStaticRenditionReadyEvent(eventType)) {
           const assetId = getStaticRenditionAssetId(eventType, data);
@@ -610,11 +607,6 @@ export const muxRouter = new Hono<AppEnv>()
       );
     }
 
-    await db
-      .update(webhookEvent)
-      .set({ processedAt: new Date(), status: "processed" })
-      .where(eq(webhookEvent.id, webhookEventId ?? ""));
-
     if (updatedVideo?.status === "ready") {
       await maybeQueueClipSuggestions(c, db, updatedVideo);
     }
@@ -629,12 +621,37 @@ export const muxRouter = new Hono<AppEnv>()
       hasReadyHighestStaticRendition(data) &&
       c.env.CLIP_EXPORT_QUEUE
     ) {
-      await c.env.CLIP_EXPORT_QUEUE.send({
-        muxAssetId: updatedVideo.muxAssetId,
-        muxPlaybackId: getPublicPlaybackId(data) ?? updatedVideo.muxPlaybackId,
-        videoId: updatedVideo.id,
-      });
+      try {
+        await c.env.CLIP_EXPORT_QUEUE.send({
+          muxAssetId: updatedVideo.muxAssetId,
+          muxPlaybackId:
+            getPublicPlaybackId(data) ?? updatedVideo.muxPlaybackId,
+          videoId: updatedVideo.id,
+        });
+      } catch (error) {
+        await db
+          .update(webhookEvent)
+          .set({ status: "failed" })
+          .where(eq(webhookEvent.id, webhookEventId ?? ""));
+        console.error(
+          JSON.stringify({
+            event: "mux_clip_export_enqueue_failed",
+            message: error instanceof Error ? error.message : "unknown error",
+            providerEventId,
+            videoId: updatedVideo.id,
+          })
+        );
+        return c.json(
+          { message: "Mux webhook processing failed" },
+          HttpStatusCodes.SERVICE_UNAVAILABLE
+        );
+      }
     }
+
+    await db
+      .update(webhookEvent)
+      .set({ processedAt: new Date(), status: "processed" })
+      .where(eq(webhookEvent.id, webhookEventId ?? ""));
 
     if (
       updatedVideo?.status === "ready" &&

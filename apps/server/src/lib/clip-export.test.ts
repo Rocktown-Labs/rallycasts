@@ -3,7 +3,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import app from "../index";
-import { exportClipToR2 } from "./clip-export";
+import { exportClipToR2, swapClipOffMux } from "./clip-export";
 
 const signUp = async (name: string) => {
   const username = `${name.toLowerCase().replaceAll(" ", "")}${crypto
@@ -31,6 +31,7 @@ const signUp = async (name: string) => {
 interface SeedClipOptions {
   muxAssetId?: string;
   muxPlaybackId?: null | string;
+  muxStatus?: string;
   r2Key?: null | string;
   sourceVideoId?: null | string;
   status?: string;
@@ -56,7 +57,7 @@ const seedClip = async (
       .run();
   }
   await env.DB.prepare(
-    "insert into video (id, owner_user_id, title, status, visibility, media_type, source_video_id, mux_asset_id, mux_playback_id, mux_playback_policy, mux_status, r2_key, thumbnail_url, thumbnail_time_seconds) values (?, ?, 'Clip', ?, ?, 'short', ?, ?, ?, 'public', 'ready', ?, ?, ?)"
+    "insert into video (id, owner_user_id, title, status, visibility, media_type, source_video_id, mux_asset_id, mux_playback_id, mux_playback_policy, mux_status, mux_upload_id, r2_key, thumbnail_url, thumbnail_time_seconds) values (?, ?, 'Clip', ?, ?, 'short', ?, ?, ?, 'public', ?, ?, ?, ?, ?)"
   )
     .bind(
       videoId,
@@ -70,6 +71,8 @@ const seedClip = async (
       options.muxPlaybackId === undefined
         ? `playback-${videoId}`
         : options.muxPlaybackId,
+      options.muxStatus ?? "ready",
+      `upload-${videoId}`,
       options.r2Key === undefined ? null : options.r2Key,
       options.thumbnailUrl === undefined ? null : options.thumbnailUrl,
       options.thumbnailTimeSeconds === undefined
@@ -177,7 +180,7 @@ describe("exportClipToR2", () => {
       [clipKey, thumbKey, animatedKey].map(async (key) => {
         const stored = await env.MEDIA_BUCKET.head(key);
         expect(stored?.httpMetadata?.cacheControl).toBe(
-          "public, max-age=31536000, immutable"
+          "public, max-age=0, must-revalidate"
         );
       })
     );
@@ -187,7 +190,7 @@ describe("exportClipToR2", () => {
     expect(thumbMeta?.httpMetadata?.contentType).toBe("image/webp");
 
     const stored = await env.DB.prepare(
-      "select mux_asset_id, mux_playback_id, mux_playback_policy, mux_status, r2_key, thumbnail_url from video where id = ?"
+      "select mux_asset_id, mux_playback_id, mux_playback_policy, mux_status, mux_upload_id, r2_key, thumbnail_url from video where id = ?"
     )
       .bind(videoId)
       .first<{
@@ -195,6 +198,7 @@ describe("exportClipToR2", () => {
         mux_playback_id: null | string;
         mux_playback_policy: null | string;
         mux_status: null | string;
+        mux_upload_id: null | string;
         r2_key: null | string;
         thumbnail_url: null | string;
       }>();
@@ -203,6 +207,7 @@ describe("exportClipToR2", () => {
       mux_playback_id: null,
       mux_playback_policy: null,
       mux_status: "r2_exported",
+      mux_upload_id: null,
       r2_key: clipKey,
       thumbnail_url: `http://localhost:3000/${thumbKey}`,
     });
@@ -222,7 +227,7 @@ describe("exportClipToR2", () => {
     expect(fetchMock.mock.calls.length).toBe(callsBefore);
   });
 
-  it("preserves an existing thumbnail without fetching another one", async () => {
+  it("preserves an existing thumbnail while still uploading the fallback poster", async () => {
     const ownerUserId = await signUp("Clip Thumb Owner");
     const videoId = `clip-thumb-${crypto.randomUUID()}`;
     const thumbnailUrl = `https://media.example.com/clips/${videoId}/custom.webp`;
@@ -236,12 +241,12 @@ describe("exportClipToR2", () => {
 
     expect(
       await env.MEDIA_BUCKET.head(`clips/${videoId}/thumbnail.webp`)
-    ).toBeNull();
+    ).not.toBeNull();
     expect(
       fetchMock.mock.calls.some((call) =>
         String(call[0]).includes("/thumbnail.webp")
       )
-    ).toBe(false);
+    ).toBe(true);
     const stored = await env.DB.prepare(
       "select thumbnail_url from video where id = ?"
     )
@@ -385,6 +390,104 @@ describe("exportClipToR2", () => {
       .bind(videoId)
       .first<{ r2_key: null | string; visibility: string }>();
     expect(stored).toEqual({ r2_key: null, visibility: "private" });
+  });
+
+  it("does not let a stale-claim worker commit the R2 swap", async () => {
+    const ownerUserId = await signUp("Clip Stale Claim Owner");
+    const videoId = `clip-stale-claim-${crypto.randomUUID()}`;
+    const winningClaim = `r2_exporting:${Date.now() + 600_000}:winner`;
+    await seedClip(ownerUserId, videoId, { muxStatus: winningClaim });
+
+    const swapped = await swapClipOffMux(createDb(env.DB), {
+      claimValue: `r2_exporting:${Date.now() - 600_000}:stale`,
+      clipKey: `clips/${videoId}/clip.mp4`,
+      env,
+      muxAssetId: `asset-${videoId}`,
+      nextThumbnailUrl: null,
+      videoId,
+    });
+
+    expect(swapped).toBe(false);
+    const stored = await env.DB.prepare(
+      "select mux_asset_id, mux_status, r2_key from video where id = ?"
+    )
+      .bind(videoId)
+      .first<{
+        mux_asset_id: string;
+        mux_status: string;
+        r2_key: null | string;
+      }>();
+    expect(stored).toEqual({
+      mux_asset_id: `asset-${videoId}`,
+      mux_status: winningClaim,
+      r2_key: null,
+    });
+  });
+
+  it("lets only one concurrent export write deterministic keys and swap the row", async () => {
+    const ownerUserId = await signUp("Clip Concurrent Owner");
+    const videoId = `clip-concurrent-${crypto.randomUUID()}`;
+    await seedClip(ownerUserId, videoId);
+    const fetchMock = mockExportFetch(
+      `playback-${videoId}`,
+      `asset-${videoId}`
+    );
+
+    await Promise.all([
+      exportClipToR2(env, createDb(env.DB), clipMessage(videoId)),
+      exportClipToR2(env, createDb(env.DB), clipMessage(videoId)),
+      exportClipToR2(env, createDb(env.DB), clipMessage(videoId)),
+    ]);
+
+    expect(
+      fetchMock.mock.calls.filter((call) =>
+        String(call[0]).endsWith("/highest.mp4")
+      )
+    ).toHaveLength(1);
+    expect(
+      fetchMock.mock.calls.filter(
+        (call) =>
+          String(call[0]).includes("api.mux.com") &&
+          call[1]?.method === "DELETE"
+      )
+    ).toHaveLength(1);
+    expect(await readBucketBytes(`clips/${videoId}/clip.mp4`)).toEqual(
+      new Uint8Array([1, 2, 3, 4, 5, 6])
+    );
+    const stored = await env.DB.prepare(
+      "select mux_status, r2_key from video where id = ?"
+    )
+      .bind(videoId)
+      .first<{ mux_status: string; r2_key: null | string }>();
+    expect(stored).toEqual({
+      mux_status: "r2_exported",
+      r2_key: `clips/${videoId}/clip.mp4`,
+    });
+  });
+
+  it("leaves objects alone when another execution holds a fresh export claim", async () => {
+    const ownerUserId = await signUp("Clip Claim Owner");
+    const videoId = `clip-claim-${crypto.randomUUID()}`;
+    await seedClip(ownerUserId, videoId, {
+      muxStatus: `r2_exporting:${Date.now() + 600_000}:other`,
+    });
+    const clipKey = `clips/${videoId}/clip.mp4`;
+    await env.MEDIA_BUCKET.put(clipKey, "winner-bytes", {
+      httpMetadata: { contentType: "video/mp4" },
+    });
+    const fetchMock = vi.spyOn(globalThis, "fetch");
+
+    await exportClipToR2(env, createDb(env.DB), clipMessage(videoId));
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(await readBucketBytes(clipKey)).not.toBeNull();
+    const stored = await env.DB.prepare(
+      "select mux_status, r2_key from video where id = ?"
+    )
+      .bind(videoId)
+      .first<{ mux_status: string; r2_key: null | string }>();
+    expect(stored?.r2_key).toBeNull();
+    expect(stored?.mux_status).toContain("r2_exporting:");
   });
 
   it("does nothing for ineligible or already exported rows", async () => {

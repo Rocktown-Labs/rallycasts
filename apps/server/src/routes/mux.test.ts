@@ -516,7 +516,7 @@ describe("Mux webhooks", () => {
     expect(privateRow?.status).toBe("ready");
   });
 
-  it("handles asset deleted and other static rendition events without mutating status", async () => {
+  it("marks non-exported videos processing on asset deleted and ignores other static rendition events", async () => {
     const ownerId = await createOwner("staticdeleted");
     const sourceId = `source-${crypto.randomUUID()}`;
     await env.DB.prepare(
@@ -552,7 +552,36 @@ describe("Mux webhooks", () => {
     )
       .bind(videoId)
       .first<{ mux_asset_id: null | string; status: string }>();
-    expect(stored).toEqual({ mux_asset_id: assetId, status: "ready" });
+    expect(stored).toEqual({ mux_asset_id: assetId, status: "processing" });
+
+    // An exported clip has already cleared mux_asset_id, so Mux's deletion
+    // webhook for the removed asset is a no-op and does not revoke delivery.
+    const exportedId = `exported-deleted-${crypto.randomUUID()}`;
+    await env.DB.prepare(
+      "insert into video (id, owner_user_id, title, status, visibility, media_type, source_video_id, mux_status, r2_key) values (?, ?, 'Exported clip', 'ready', 'public', 'short', ?, 'r2_exported', ?)"
+    )
+      .bind(exportedId, ownerId, sourceId, `clips/${exportedId}/clip.mp4`)
+      .run();
+    const exportedDeleted = await postSignedMuxEvent(
+      "video.asset.deleted",
+      { id: `asset-${exportedId}`, upload_id: `upload-${exportedId}` },
+      { CLIP_EXPORT_QUEUE: queue }
+    );
+    expect(exportedDeleted.status).toBe(202);
+    const exportedRow = await env.DB.prepare(
+      "select status, mux_status, r2_key from video where id = ?"
+    )
+      .bind(exportedId)
+      .first<{
+        mux_status: string;
+        r2_key: string;
+        status: string;
+      }>();
+    expect(exportedRow).toEqual({
+      mux_status: "r2_exported",
+      r2_key: `clips/${exportedId}/clip.mp4`,
+      status: "ready",
+    });
 
     const events = await env.DB.prepare(
       "select status from webhook_event where provider = 'mux' and provider_event_id like 'mux-event-%' order by rowid desc limit 2"

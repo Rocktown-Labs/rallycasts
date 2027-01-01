@@ -1,7 +1,12 @@
 import type { createDb } from "@rallycaststv/db";
 import { video } from "@rallycaststv/db/schema/domain";
-import { and, eq, isNull, ne } from "drizzle-orm";
+import { and, eq, isNull, like, lt, ne, not, or } from "drizzle-orm";
 
+import {
+  CLIP_MEDIA_CACHE_CONTROL,
+  clipMediaKeys,
+  getClipBucket,
+} from "./clip-media";
 import { deleteMuxAsset } from "./mux-client";
 import { resolveMediaBaseUrl } from "./public-data";
 
@@ -13,6 +18,7 @@ export interface ClipExportMessage {
 
 export interface ClipExportEnv {
   BETTER_AUTH_URL?: string;
+  CLIPS_BUCKET?: R2Bucket;
   MEDIA_BUCKET?: R2Bucket;
   MUX_TOKEN_ID?: string;
   MUX_TOKEN_SECRET?: string;
@@ -25,7 +31,9 @@ const MUX_STREAM_BASE_URL = "https://stream.mux.com";
 const MUX_IMAGE_BASE_URL = "https://image.mux.com";
 const CLIP_FETCH_TIMEOUT_MS = 120_000;
 const MAX_CLIP_BYTES = 100 * 1024 * 1024;
-const IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable";
+const EXPORT_CLAIM_PREFIX = "r2_exporting:";
+const EXPORT_CLAIM_TTL_MS = 15 * 60 * 1000;
+const DEFAULT_MUX_STATUS = "ready";
 
 const getRecord = (value: unknown): Record<string, unknown> | null =>
   value && typeof value === "object"
@@ -84,7 +92,7 @@ export const hasReadyHighestStaticRendition = (data: unknown): boolean => {
   return hasReadyRendition(record, record.status);
 };
 
-const uploadImmutable = (
+const uploadClipObject = (
   bucket: R2Bucket,
   key: string,
   body: ArrayBuffer | ReadableStream | Uint8Array,
@@ -92,7 +100,7 @@ const uploadImmutable = (
 ) =>
   bucket.put(key, body, {
     httpMetadata: {
-      cacheControl: IMMUTABLE_CACHE_CONTROL,
+      cacheControl: CLIP_MEDIA_CACHE_CONTROL,
       contentType,
     },
   });
@@ -114,13 +122,27 @@ const uploadClipStream = async (
 ) => {
   const contentLengthHeader = clipResponse.headers.get("content-length");
   if (contentLengthHeader === null) {
-    const clipBytes = new Uint8Array(await clipResponse.arrayBuffer());
-    if (clipBytes.byteLength > MAX_CLIP_BYTES) {
-      throw new Error(
-        `Mux clip exceeds the ${MAX_CLIP_BYTES}-byte R2 export limit`
-      );
+    if (!clipResponse.body) {
+      throw new Error("Mux clip response has no body");
     }
-    await uploadImmutable(bucket, clipKey, clipBytes, "video/mp4");
+    const chunks: Uint8Array[] = [];
+    let totalBytes = 0;
+    for await (const chunk of clipResponse.body) {
+      totalBytes += chunk.byteLength;
+      if (totalBytes > MAX_CLIP_BYTES) {
+        throw new Error(
+          `Mux clip exceeds the ${MAX_CLIP_BYTES}-byte R2 export limit`
+        );
+      }
+      chunks.push(chunk);
+    }
+    const clipBytes = new Uint8Array(totalBytes);
+    let offset = 0;
+    for (const chunk of chunks) {
+      clipBytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    await uploadClipObject(bucket, clipKey, clipBytes, "video/mp4");
     return;
   }
 
@@ -139,7 +161,7 @@ const uploadClipStream = async (
   }
   const fixedLengthStream = new FixedLengthStream(contentLength);
   await Promise.all([
-    uploadImmutable(bucket, clipKey, fixedLengthStream.readable, "video/mp4"),
+    uploadClipObject(bucket, clipKey, fixedLengthStream.readable, "video/mp4"),
     clipResponse.body.pipeTo(fixedLengthStream.writable),
   ]);
 };
@@ -166,7 +188,7 @@ const exportAnimatedPreview = async (
       return false;
     }
     const animatedBytes = new Uint8Array(await animatedResponse.arrayBuffer());
-    await uploadImmutable(bucket, animatedKey, animatedBytes, "image/webp");
+    await uploadClipObject(bucket, animatedKey, animatedBytes, "image/webp");
     return true;
   } catch (error) {
     console.warn(
@@ -181,21 +203,19 @@ const exportAnimatedPreview = async (
 };
 
 interface ClipSwapParams {
-  bucket: R2Bucket;
+  claimValue: string;
   clipKey: string;
   env: ClipExportEnv;
   muxAssetId: string;
   nextThumbnailUrl: string | null;
-  uploadedKeys: string[];
   videoId: string;
 }
 
-const swapClipOffMux = async (
+export const swapClipOffMux = async (
   db: Db,
   params: ClipSwapParams
-): Promise<void> => {
-  const { bucket, clipKey, env, muxAssetId, nextThumbnailUrl, uploadedKeys } =
-    params;
+): Promise<boolean> => {
+  const { claimValue, clipKey, env, muxAssetId, nextThumbnailUrl } = params;
   const [updated] = await db
     .update(video)
     .set({
@@ -203,6 +223,7 @@ const swapClipOffMux = async (
       muxPlaybackId: null,
       muxPlaybackPolicy: null,
       muxStatus: "r2_exported",
+      muxUploadId: null,
       r2Key: clipKey,
       thumbnailUrl: nextThumbnailUrl,
       updatedAt: new Date(),
@@ -213,18 +234,18 @@ const swapClipOffMux = async (
         eq(video.visibility, "public"),
         isNull(video.r2Key),
         eq(video.muxAssetId, muxAssetId),
+        eq(video.muxStatus, claimValue),
         ne(video.status, "deleted")
       )
     )
     .returning({ id: video.id });
 
   if (!updated) {
-    await Promise.allSettled(uploadedKeys.map((key) => bucket.delete(key)));
-    return;
+    return false;
   }
 
   if (!(env.MUX_TOKEN_ID && env.MUX_TOKEN_SECRET)) {
-    return;
+    return true;
   }
   try {
     const deleted = await deleteMuxAsset(
@@ -251,6 +272,84 @@ const swapClipOffMux = async (
       })
     );
   }
+  return true;
+};
+
+const normalizePreviousMuxStatus = (muxStatus: null | string) =>
+  !muxStatus || muxStatus.startsWith(EXPORT_CLAIM_PREFIX)
+    ? DEFAULT_MUX_STATUS
+    : muxStatus;
+
+/**
+ * Atomically claims the single export slot for a clip before any R2 writes.
+ * A concurrent delivery sees the fresh claim and exits without touching the
+ * deterministic object keys; a stale claim (crashed worker) can be taken over
+ * after the lease expires.
+ */
+const claimClipExport = async (
+  db: Db,
+  videoId: string,
+  muxAssetId: string
+): Promise<null | string> => {
+  const claimValue = `${EXPORT_CLAIM_PREFIX}${Date.now() + EXPORT_CLAIM_TTL_MS}:${crypto.randomUUID()}`;
+  const staleBefore = new Date(Date.now() - EXPORT_CLAIM_TTL_MS);
+  const [claimed] = await db
+    .update(video)
+    .set({ muxStatus: claimValue, updatedAt: new Date() })
+    .where(
+      and(
+        eq(video.id, videoId),
+        eq(video.visibility, "public"),
+        isNull(video.r2Key),
+        eq(video.muxAssetId, muxAssetId),
+        ne(video.status, "deleted"),
+        or(
+          isNull(video.muxStatus),
+          not(like(video.muxStatus, `${EXPORT_CLAIM_PREFIX}%`)),
+          isNull(video.updatedAt),
+          lt(video.updatedAt, staleBefore)
+        )
+      )
+    )
+    .returning({ id: video.id });
+  return claimed ? claimValue : null;
+};
+
+/**
+ * Deletes only objects owned by an execution that still holds the claim and
+ * has not committed the swap. Losing or superseded executions leave the
+ * deterministic keys untouched.
+ */
+const releaseFailedExport = async (
+  db: Db,
+  bucket: R2Bucket,
+  params: {
+    claimValue: string;
+    previousMuxStatus: string;
+    uploadedKeys: string[];
+    videoId: string;
+  }
+): Promise<void> => {
+  const { claimValue, previousMuxStatus, uploadedKeys, videoId } = params;
+  const [current] = await db
+    .select({ muxStatus: video.muxStatus, r2Key: video.r2Key })
+    .from(video)
+    .where(eq(video.id, videoId))
+    .limit(1);
+  if (!current || current.r2Key !== null || current.muxStatus !== claimValue) {
+    return;
+  }
+  await Promise.allSettled(uploadedKeys.map((key) => bucket.delete(key)));
+  await db
+    .update(video)
+    .set({ muxStatus: previousMuxStatus, updatedAt: new Date() })
+    .where(
+      and(
+        eq(video.id, videoId),
+        eq(video.muxStatus, claimValue),
+        isNull(video.r2Key)
+      )
+    );
 };
 
 /**
@@ -280,7 +379,7 @@ export const exportClipToR2 = async (
     return;
   }
 
-  const bucket = env.MEDIA_BUCKET;
+  const bucket = getClipBucket(env);
   if (!bucket) {
     throw new Error("Media bucket is not configured");
   }
@@ -289,9 +388,13 @@ export const exportClipToR2 = async (
     throw new Error("Mux playback ID is missing for clip export");
   }
 
-  const clipKey = `clips/${record.id}/clip.mp4`;
-  const thumbnailKey = `clips/${record.id}/thumbnail.webp`;
-  const animatedKey = `clips/${record.id}/animated.webp`;
+  const claimValue = await claimClipExport(db, record.id, message.muxAssetId);
+  if (!claimValue) {
+    return;
+  }
+  const previousMuxStatus = normalizePreviousMuxStatus(record.muxStatus);
+
+  const keys = clipMediaKeys(record.id);
   const uploadedKeys: string[] = [];
 
   try {
@@ -299,14 +402,14 @@ export const exportClipToR2 = async (
       `${MUX_STREAM_BASE_URL}/${encodeURIComponent(playbackId)}/highest.mp4`,
       "Mux clip"
     );
-    await uploadClipStream(bucket, clipKey, clipResponse);
-    uploadedKeys.push(clipKey);
+    await uploadClipStream(bucket, keys.clip, clipResponse);
+    uploadedKeys.push(keys.clip);
 
     const mediaBaseUrl = resolveMediaBaseUrl({
       BETTER_AUTH_URL: env.BETTER_AUTH_URL,
     });
     let nextThumbnailUrl = record.thumbnailUrl;
-    if (!nextThumbnailUrl) {
+    try {
       const thumbnailResponse = await fetchRequired(
         `${MUX_IMAGE_BASE_URL}/${encodeURIComponent(playbackId)}/thumbnail.webp?time=${record.thumbnailTimeSeconds ?? 1}`,
         "Mux clip thumbnail"
@@ -314,32 +417,62 @@ export const exportClipToR2 = async (
       const thumbnailBytes = new Uint8Array(
         await thumbnailResponse.arrayBuffer()
       );
-      await uploadImmutable(bucket, thumbnailKey, thumbnailBytes, "image/webp");
-      uploadedKeys.push(thumbnailKey);
-      nextThumbnailUrl = `${mediaBaseUrl}/clips/${record.id}/thumbnail.webp`;
+      await uploadClipObject(
+        bucket,
+        keys.thumbnail,
+        thumbnailBytes,
+        "image/webp"
+      );
+      uploadedKeys.push(keys.thumbnail);
+      if (!nextThumbnailUrl) {
+        nextThumbnailUrl = `${mediaBaseUrl}/${keys.thumbnail}`;
+      }
+    } catch (error) {
+      if (!nextThumbnailUrl) {
+        throw error;
+      }
+      console.warn(
+        JSON.stringify({
+          event: "clip_export_thumbnail_fallback_failed",
+          message: error instanceof Error ? error.message : "unknown error",
+          videoId: record.id,
+        })
+      );
     }
 
     const animatedUploaded = await exportAnimatedPreview(
       bucket,
       playbackId,
-      animatedKey,
+      keys.animated,
       record.id
     );
     if (animatedUploaded) {
-      uploadedKeys.push(animatedKey);
+      uploadedKeys.push(keys.animated);
     }
 
-    await swapClipOffMux(db, {
-      bucket,
-      clipKey,
+    const swapped = await swapClipOffMux(db, {
+      claimValue,
+      clipKey: keys.clip,
       env,
       muxAssetId: message.muxAssetId,
       nextThumbnailUrl,
+      videoId: record.id,
+    });
+    if (!swapped) {
+      await releaseFailedExport(db, bucket, {
+        claimValue,
+        previousMuxStatus,
+        uploadedKeys,
+        videoId: record.id,
+      });
+    }
+  } catch (error) {
+    await releaseFailedExport(db, bucket, {
+      claimValue,
+      previousMuxStatus,
       uploadedKeys,
       videoId: record.id,
     });
-  } catch (error) {
-    await Promise.allSettled(uploadedKeys.map((key) => bucket.delete(key)));
     throw error;
   }
 };

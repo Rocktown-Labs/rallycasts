@@ -38,6 +38,7 @@ export interface AppEnv {
     CASTING_ORDER_COORDINATOR: DurableObjectNamespace;
     CHAT_ROOMS: DurableObjectNamespace;
     CLIP_EXPORT_QUEUE?: Queue<ClipExportMessage>;
+    CLIPS_BUCKET?: R2Bucket;
     CORS_ORIGIN?: string;
     EVENT_ACTIVITY_QUEUE?: Queue<EventActivityMessage>;
     EVENT_COORDINATOR: DurableObjectNamespace;
