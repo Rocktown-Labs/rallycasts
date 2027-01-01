@@ -17,7 +17,7 @@ import {
 import { SafeAreaView } from "@/components/safe-area-view";
 
 import { ScreenHeader } from "@/components/header";
-import { formatClipTime } from "@/lib/clips";
+import { formatClipTime, visibleSuggestions } from "@/lib/clips";
 import {
   useAnalyzeSuggestedClips,
   useDeleteStudioVideo,
@@ -89,7 +89,7 @@ export default function StudioVideoScreen() {
   const publishable = isPublishable(video);
   const busy = save.isPending || remove.isPending;
   const watchUrl = `https://rallycasts.com/videos/${video.id}`;
-  const suggestions = suggestedData?.clips ?? [];
+  const suggestions = visibleSuggestions(suggestedData?.clips ?? []);
   const suggestionsPending =
     suggestedData?.status === "pending" ||
     video.clipSuggestionsStatus === "pending";
@@ -258,31 +258,46 @@ export default function StudioVideoScreen() {
                 </View>
               ) : suggestions.length > 0 ? (
                 <View className="mt-3 gap-2">
-                  {suggestions.map((clip) => (
-                    <Pressable
-                      key={clip.id}
-                      accessibilityRole="button"
-                      onPress={() =>
-                        router.push(
-                          `/videos/${video.id}/clips?suggestionId=${clip.id}` as never
-                        )
-                      }
-                      className="flex-row items-center justify-between rounded-xl border border-border/60 bg-background px-3.5 py-2.5 active:opacity-80"
-                    >
-                      <View className="flex-1 pr-2">
-                        <Text className="text-sm font-semibold text-foreground" numberOfLines={1}>
-                          {clip.label || "Rally highlight"}
-                        </Text>
-                        <Text
-                          className="mt-0.5 text-xs text-muted"
-                          style={{ fontVariant: ["tabular-nums"] }}
-                        >
-                          {`${formatClipTime(clip.startSeconds)} – ${formatClipTime(clip.endSeconds)}`}
-                        </Text>
-                      </View>
-                      <Ionicons color="#10b981" name="cut-outline" size={18} />
-                    </Pressable>
-                  ))}
+                  {suggestions.map((clip) => {
+                    const acceptedClipId =
+                      clip.status === "accepted" ? clip.clipVideoId : null;
+                    return (
+                      <Pressable
+                        key={clip.id}
+                        accessibilityRole="button"
+                        onPress={() =>
+                          router.push(
+                            (acceptedClipId
+                              ? `/videos/${acceptedClipId}`
+                              : `/videos/${video.id}/clips?suggestionId=${clip.id}`) as never
+                          )
+                        }
+                        className="flex-row items-center justify-between rounded-xl border border-border/60 bg-background px-3.5 py-2.5 active:opacity-80"
+                      >
+                        <View className="flex-1 pr-2">
+                          <Text className="text-sm font-semibold text-foreground" numberOfLines={1}>
+                            {clip.label || "Rally highlight"}
+                          </Text>
+                          <Text
+                            className="mt-0.5 text-xs text-muted"
+                            style={{ fontVariant: ["tabular-nums"] }}
+                          >
+                            {`${formatClipTime(clip.startSeconds)} – ${formatClipTime(clip.endSeconds)}`}
+                          </Text>
+                        </View>
+                        {acceptedClipId ? (
+                          <View className="flex-row items-center gap-1">
+                            <Text className="text-xs font-semibold text-emerald-400">
+                              View clip
+                            </Text>
+                            <Ionicons color="#10b981" name="chevron-forward" size={16} />
+                          </View>
+                        ) : (
+                          <Ionicons color="#10b981" name="cut-outline" size={18} />
+                        )}
+                      </Pressable>
+                    );
+                  })}
                 </View>
               ) : video.status === "ready" ? (
                 <Pressable

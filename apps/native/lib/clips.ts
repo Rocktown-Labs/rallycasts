@@ -39,6 +39,16 @@ export interface PostableClipItem extends SavedClipItem {
 
 export type PublishMode = "as_is" | "selected";
 
+/** Filter out dismissed AI suggestions for Studio display. */
+export const visibleSuggestions = (
+  suggestions: VideoSuggestedClip[]
+): VideoSuggestedClip[] => suggestions.filter((clip) => clip.status !== "dismissed");
+
+/** Filter strictly to unaccepted `"suggested"` rallies for Prev/Next navigation. */
+export const suggestedRallies = (
+  suggestions: VideoSuggestedClip[]
+): VideoSuggestedClip[] => suggestions.filter((clip) => clip.status === "suggested");
+
 export const buildPostableClips = (
   savedClips: SavedClipItem[],
   suggestions: VideoSuggestedClip[]

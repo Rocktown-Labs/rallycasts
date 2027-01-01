@@ -27,6 +27,7 @@ import {
   partitionPublishTargets,
   replaceSuggestionSelection,
   shouldInitializePostSelection,
+  suggestedRallies,
   VISIBILITY_CHOICES,
   type SavedClipItem,
   type Visibility,
@@ -103,6 +104,10 @@ export default function NativeClipEditorScreen() {
   usePauseOnBlur(player);
 
   const suggestions = suggestedData?.clips ?? [];
+  const navigableSuggestions = useMemo(
+    () => suggestedRallies(suggestions),
+    [suggestions]
+  );
 
   const [startSec, setStartSec] = useState(0);
   const [endSec, setEndSec] = useState(20);
@@ -147,19 +152,19 @@ export default function NativeClipEditorScreen() {
     }
   }, [job, postTitle, session?.user?.name, video?.title]);
 
-  // Pre-load suggested clip if opened from a suggestion card
+  // Pre-load suggested clip if opened from a suggestion card (only when still unaccepted)
   useEffect(() => {
-    if (!suggestionId || suggestions.length === 0) {
+    if (!suggestionId || navigableSuggestions.length === 0) {
       return;
     }
-    const match = suggestions.find((c) => c.id === suggestionId);
+    const match = navigableSuggestions.find((c) => c.id === suggestionId);
     if (match) {
       const clamped = clampClipRange(match.startSeconds, match.endSeconds, durationSeconds);
       setStartSec(clamped.startSeconds);
       setEndSec(clamped.endSeconds);
       setActiveSuggestionId(match.id);
     }
-  }, [durationSeconds, suggestionId, suggestions]);
+  }, [durationSeconds, navigableSuggestions, suggestionId]);
 
   // Pre-select accepted suggestions + saved clips once when Post sheet opens
   const allPostableClips = useMemo(
@@ -232,7 +237,7 @@ export default function NativeClipEditorScreen() {
   );
 
   const jumpPrevRally = () => {
-    const prev = findPrevRally(suggestions, startSec);
+    const prev = findPrevRally(navigableSuggestions, startSec);
     if (!prev) {
       return;
     }
@@ -241,7 +246,7 @@ export default function NativeClipEditorScreen() {
   };
 
   const jumpNextRally = () => {
-    const next = findNextRally(suggestions, startSec);
+    const next = findNextRally(navigableSuggestions, startSec);
     if (!next) {
       return;
     }
@@ -276,6 +281,7 @@ export default function NativeClipEditorScreen() {
         setSelectedIds((prev) =>
           replaceSuggestionSelection(prev, activeSuggestionId, res.video.id)
         );
+        setActiveSuggestionId(null);
       } else {
         const res = await createClip.mutateAsync({
           endTime: endSec,
@@ -516,12 +522,12 @@ export default function NativeClipEditorScreen() {
 
         <Text className="mt-2 text-xs text-muted">
           {`Clip length ${formatClipTime(endSec - startSec)}${
-            suggestions.length > 0 ? " · ▲ AI rally marks" : ""
+            navigableSuggestions.length > 0 ? " · ▲ AI rally marks" : ""
           }`}
         </Text>
 
         {/* Prev rally | Next rally */}
-        {suggestions.length > 0 ? (
+        {navigableSuggestions.length > 0 ? (
           <View className="mt-3 flex-row gap-2.5">
             <Pressable
               onPress={jumpPrevRally}

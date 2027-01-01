@@ -405,7 +405,7 @@ export default function UploadVideoScreen() {
         )}
 
         <Text className="text-center text-xs text-muted">
-          Trim while you pick. Clips are made in Studio on rallycasts.com.
+          Trim while you pick, or clip AI-suggested rallies right after upload.
         </Text>
       </ScrollView>
     </SafeAreaView>

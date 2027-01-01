@@ -1,6 +1,11 @@
 // @ts-expect-error -- bun:test types are provided at runtime by Bun
 import { describe, expect, it } from "bun:test";
 
+import {
+  suggestedRallies,
+  visibleSuggestions,
+  type VideoSuggestedClip,
+} from "../lib/clips";
 import { isPublishable } from "../lib/studio";
 import { resolveNativePlaybackUrl } from "../lib/video-player";
 
@@ -72,5 +77,34 @@ describe("R2 clip delivery & AI clip parity", () => {
         title: "Still processing",
       })
     ).toBe(false);
+  });
+
+  it("hides dismissed rallies in Studio and excludes accepted rallies from Prev/Next navigation", () => {
+    const makeSuggestion = (
+      id: string,
+      status: VideoSuggestedClip["status"],
+      clipVideoId: string | null = null
+    ): VideoSuggestedClip => ({
+      clipVideoId,
+      createdAt: "2027-01-01T00:00:00.000Z",
+      endSeconds: 45,
+      id,
+      label: `Rally ${id}`,
+      score: 0.9,
+      source: "gemini",
+      startSeconds: 15,
+      status,
+      updatedAt: "2027-01-01T00:00:00.000Z",
+      videoId: "vid_src",
+    });
+
+    const all = [
+      makeSuggestion("s1", "suggested"),
+      makeSuggestion("s2", "accepted", "clip_2"),
+      makeSuggestion("s3", "dismissed"),
+    ];
+
+    expect(visibleSuggestions(all).map((c) => c.id)).toEqual(["s1", "s2"]);
+    expect(suggestedRallies(all).map((c) => c.id)).toEqual(["s1"]);
   });
 });
