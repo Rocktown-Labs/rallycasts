@@ -24,10 +24,12 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { AiSuggestedClipsCard } from "@/components/studio/ai-suggested-clips-card";
 import { apiClient } from "@/lib/api-client";
 import { authClient } from "@/lib/auth-client";
 import { getVideoSlug, useImageUpload } from "@/lib/hooks";
 import { readApiJson } from "@/lib/hooks/api";
+import { isR2ClipUrl } from "@/lib/video-media";
 import { useVideoUploadState } from "@/lib/video-upload-manager";
 
 export const Route = createFileRoute("/_auth/u/studio/videos/$id")({
@@ -71,10 +73,18 @@ const getEffectiveStatus = (
   return videoStatus;
 };
 
-const isPublishableVideo = (video: {
+interface StudioMediaFields {
   muxPlaybackId?: string | null;
+  playbackUrl?: string | null;
+  r2Key?: string | null;
+  sourceVideoId?: string | null;
   status: string;
-}): boolean => video.status === "ready" && Boolean(video.muxPlaybackId);
+}
+
+/** Ready on Mux, or a clip whose file now lives on R2. */
+const isPublishableVideo = (video: StudioMediaFields): boolean =>
+  video.status === "ready" &&
+  Boolean(video.muxPlaybackId || video.playbackUrl || video.r2Key);
 
 function StatusIcon({ status }: { status: keyof typeof statusCopy }) {
   if (status === "failed") {
@@ -290,6 +300,8 @@ function VideoStudioPage() {
   }
 
   const effectiveStatus = getEffectiveStatus(upload.phase, video.status);
+  const isClip = Boolean((video as StudioMediaFields).sourceVideoId);
+  const studioPlaybackUrl = playbackQuery.data?.playbackUrl;
   const isReady = isPublishableVideo(video);
   const isPublished = Boolean(video.publishedAt);
   const playerResults = (playersQuery.data?.players ?? []).filter(
@@ -598,12 +610,25 @@ function VideoStudioPage() {
                   <Scissors className="size-4" /> Open clipper
                 </Link>
               ) : (
-                <Button disabled type="button" variant="outline">
+                <Button
+                  className="rounded-lg"
+                  disabled
+                  type="button"
+                  variant="outline"
+                >
                   <Scissors className="size-4" /> Processing
                 </Button>
               )}
             </div>
           </div>
+
+          {isClip ? null : (
+            <AiSuggestedClipsCard
+              durationSeconds={video.durationSeconds ?? 0}
+              videoId={id}
+              videoStatus={video.status}
+            />
+          )}
 
           <ThumbnailPickerCard
             canPick={
@@ -628,15 +653,31 @@ function VideoStudioPage() {
         <aside className="space-y-4">
           <div className="bg-card overflow-hidden rounded-2xl border">
             <div className="aspect-video bg-black">
-              {isReady && playbackQuery.data?.playbackUrl ? (
+              {isReady && isR2ClipUrl(studioPlaybackUrl) ? (
+                <video
+                  aria-label={video.title}
+                  className="size-full bg-black object-contain"
+                  controls
+                  playsInline
+                  poster={video.thumbnailUrl ?? undefined}
+                  preload="metadata"
+                  src={studioPlaybackUrl}
+                >
+                  <track kind="captions" />
+                </video>
+              ) : null}
+              {isReady &&
+              studioPlaybackUrl &&
+              !isR2ClipUrl(studioPlaybackUrl) ? (
                 <MuxPlayer
                   accentColor="hsl(var(--primary))"
                   metadata={{ video_id: id, video_title: video.title }}
-                  src={playbackQuery.data.playbackUrl}
+                  src={studioPlaybackUrl}
                   style={{ aspectRatio: "16 / 9", width: "100%" }}
                 />
-              ) : (
-                <div className="grid size-full place-items-center bg-[radial-gradient(circle_at_center,hsl(var(--primary)/.14),transparent_65%)]">
+              ) : null}
+              {isReady && studioPlaybackUrl ? null : (
+                <div className="grid size-full place-items-center">
                   <Film className="text-primary/70 size-12" />
                 </div>
               )}

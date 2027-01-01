@@ -24,19 +24,25 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { getVideoSlug } from "@/lib/hooks";
+import { resolveHoverPreviewUrl } from "@/lib/video-media";
 
 const HOVER_PREVIEW_DELAY_MS = 500;
 
 /**
  * YouTube-style card hover preview: after a short dwell, the thumbnail is
- * overlaid with Mux's animated preview of the video (image.mux.com
- * animated.webp), so the card comes alive without loading the player.
+ * overlaid with an animated WebP of the video, so the card comes alive
+ * without loading the player. Clips moved to R2 use their own
+ * `previewUrl`; everything else uses Mux's animated.webp.
  *
  * Only devices with a real hover pointer get the preview, and it respects
  * prefers-reduced-motion. The spread `handlers` go on the card link; the
  * returned `preview` renders inside it, above the static thumbnail.
  */
-const useHoverPreview = (muxPlaybackId: null | string | undefined) => {
+const useHoverPreview = (
+  muxPlaybackId: null | string | undefined,
+  previewUrl?: null | string
+) => {
+  const previewSrc = resolveHoverPreviewUrl({ muxPlaybackId, previewUrl });
   const [previewing, setPreviewing] = useState(false);
   const [failed, setFailed] = useState(false);
   const [enabled, setEnabled] = useState(false);
@@ -69,7 +75,7 @@ const useHoverPreview = (muxPlaybackId: null | string | undefined) => {
   const handlers = useMemo(
     () => ({
       onPointerEnter: () => {
-        if (!enabled || !muxPlaybackId) {
+        if (!enabled || !previewSrc) {
           return;
         }
         clearTimer();
@@ -82,19 +88,17 @@ const useHoverPreview = (muxPlaybackId: null | string | undefined) => {
         setPreviewing(false);
       },
     }),
-    [clearTimer, enabled, muxPlaybackId]
+    [clearTimer, enabled, previewSrc]
   );
 
   const preview =
-    previewing && muxPlaybackId && !failed ? (
+    previewing && previewSrc && !failed ? (
       <img
         alt=""
         aria-hidden="true"
         className="animate-in fade-in pointer-events-none absolute inset-0 size-full object-cover duration-200"
         onError={() => setFailed(true)}
-        src={`https://image.mux.com/${encodeURIComponent(
-          muxPlaybackId
-        )}/animated.webp?width=640&fps=12`}
+        src={previewSrc}
       />
     ) : null;
 
@@ -107,6 +111,10 @@ export interface VideoCardData {
   id: string;
   mediaType?: "video" | "short" | "photo" | string | null;
   muxPlaybackId?: string | null;
+  /** Direct R2 clip file once a public clip leaves Mux. */
+  playbackUrl?: string | null;
+  /** R2 animated.webp hover preview for those clips. */
+  previewUrl?: string | null;
   status?: string;
   thumbnailUrl?: string | null;
   title: string;
@@ -343,7 +351,7 @@ function VideoThumbnail({
   video: VideoCardData;
   imageUrl: string | null;
 }) {
-  const hoverPreview = useHoverPreview(video.muxPlaybackId);
+  const hoverPreview = useHoverPreview(video.muxPlaybackId, video.previewUrl);
   const isShort = video.mediaType === "short";
   return (
     <Link
@@ -362,7 +370,7 @@ function VideoThumbnail({
           src={imageUrl}
         />
       ) : (
-        <div className="flex size-full items-center justify-center bg-[linear-gradient(135deg,hsl(142_100%_18%/.35),hsl(78_100%_60%/.12))]">
+        <div className="bg-muted flex size-full items-center justify-center">
           <Video className="text-primary size-8" />
         </div>
       )}
@@ -781,7 +789,7 @@ function ParkHeatHeader({
 }
 
 export function RallyClipCard({ video }: { video: VideoCardData }) {
-  const hoverPreview = useHoverPreview(video.muxPlaybackId);
+  const hoverPreview = useHoverPreview(video.muxPlaybackId, video.previewUrl);
   const imageUrl =
     video.thumbnailUrl ??
     (video.muxPlaybackId

@@ -29,7 +29,10 @@ interface SponsoredPlayerProps {
     playing: boolean,
     seeking: boolean
   ) => void;
-  playbackId: string;
+  /** Mux playback id (long matches, live, clips not yet moved to R2). */
+  playbackId?: string | null;
+  /** Direct R2 clip file; when set it plays in a native `<video>`. */
+  playbackUrl?: string | null;
   title: string;
   /**
    * Vertical (9:16) stage for shorts: renders a centered, height-capped
@@ -44,7 +47,8 @@ interface SponsoredPlayerProps {
 type Phase = "ad" | "content" | "poster";
 
 /**
- * Mux Player with RallyCasts-preroll support. On play we ask our own
+ * Mux Player (or a native `<video>` for R2 clip files) with
+ * RallyCasts-preroll support. On play we ask our own
  * VAST ad server (`GET /api/v1/ads/vast`) for one preroll; when it returns
  * an empty VAST (or IMA is blocked) the content plays with no interruption.
  * Impressions, quartiles, and clicks are reported by IMA tracking pixels,
@@ -56,6 +60,7 @@ export function SponsoredPlayer({
   onTimeUpdate,
   poster,
   playbackId,
+  playbackUrl,
   title,
   vertical = false,
   videoId,
@@ -201,39 +206,69 @@ export function SponsoredPlayer({
       ref={containerRef}
     >
       <div className={phase === "ad" ? "invisible" : "visible"}>
-        <MuxPlayer
-          accentColor="hsl(var(--primary))"
-          metadata={{
-            player_name: "rallycasts-watch",
-            video_id: videoId,
-            video_title: title,
-            ...(viewerId ? { viewer_user_id: viewerId } : {}),
-          }}
-          onPlaying={onPlaying}
-          onTimeUpdate={(event) => {
-            const target = event.currentTarget as ComponentRef<
-              typeof MuxPlayer
-            >;
-            if (Number.isFinite(target.currentTime)) {
-              onTimeUpdate?.(
-                target.currentTime,
-                target.duration,
-                !target.paused,
-                target.media?.seeking ?? false
-              );
-            }
-          }}
-          poster={poster}
-          playbackId={playbackId}
-          ref={(element) => {
-            playerRef.current = element as unknown as Playable | null;
-          }}
-          style={{
-            aspectRatio: vertical ? "9 / 16" : "16 / 9",
-            height: "100%",
-            width: "100%",
-          }}
-        />
+        {playbackUrl ? (
+          <video
+            aria-label={title}
+            className="size-full bg-black object-contain"
+            controls
+            onPlaying={onPlaying}
+            onTimeUpdate={(event) => {
+              const target = event.currentTarget;
+              if (Number.isFinite(target.currentTime)) {
+                onTimeUpdate?.(
+                  target.currentTime,
+                  target.duration,
+                  !target.paused,
+                  target.seeking
+                );
+              }
+            }}
+            playsInline
+            poster={poster}
+            preload="metadata"
+            ref={(element) => {
+              playerRef.current = element;
+            }}
+            src={playbackUrl}
+            style={{ aspectRatio: vertical ? "9 / 16" : "16 / 9" }}
+          >
+            <track kind="captions" />
+          </video>
+        ) : (
+          <MuxPlayer
+            accentColor="hsl(var(--primary))"
+            metadata={{
+              player_name: "rallycasts-watch",
+              video_id: videoId,
+              video_title: title,
+              ...(viewerId ? { viewer_user_id: viewerId } : {}),
+            }}
+            onPlaying={onPlaying}
+            onTimeUpdate={(event) => {
+              const target = event.currentTarget as ComponentRef<
+                typeof MuxPlayer
+              >;
+              if (Number.isFinite(target.currentTime)) {
+                onTimeUpdate?.(
+                  target.currentTime,
+                  target.duration,
+                  !target.paused,
+                  target.media?.seeking ?? false
+                );
+              }
+            }}
+            poster={poster}
+            playbackId={playbackId ?? undefined}
+            ref={(element) => {
+              playerRef.current = element as unknown as Playable | null;
+            }}
+            style={{
+              aspectRatio: vertical ? "9 / 16" : "16 / 9",
+              height: "100%",
+              width: "100%",
+            }}
+          />
+        )}
       </div>
 
       <div
@@ -269,7 +304,7 @@ export function SponsoredPlayer({
             />
           ) : (
             <span className="flex flex-col items-center gap-3 text-white">
-              <VideoIcon className="size-12 text-[#bcdf21]" />
+              <VideoIcon className="text-primary size-12" />
             </span>
           )}
           <span className="bg-primary/95 text-primary-foreground relative flex size-16 items-center justify-center rounded-full shadow-xl transition-transform duration-200 hover:scale-110">
