@@ -98,4 +98,62 @@ describe("clip export queue consumer", () => {
     expect(exhausted.ack).toHaveBeenCalledTimes(1);
     expect(exhausted.retry).not.toHaveBeenCalled();
   });
+
+  it("retries claim-blocked deliveries after the active export lease", async () => {
+    const ownerUserId = await signUp("Queue Claim Owner");
+    const sourceVideoId = `clip-queue-claim-source-${crypto.randomUUID()}`;
+    await env.DB.prepare(
+      "insert into video (id, owner_user_id, title, status, visibility) values (?, ?, 'Source match', 'ready', 'private')"
+    )
+      .bind(sourceVideoId, ownerUserId)
+      .run();
+    const videoId = `clip-queue-claim-${crypto.randomUUID()}`;
+    const activeClaim = `r2_exporting:${Date.now() + 600_000}:active`;
+    await env.DB.prepare(
+      "insert into video (id, owner_user_id, title, status, visibility, source_video_id, mux_asset_id, mux_playback_id, mux_playback_policy, mux_status, updated_at) values (?, ?, 'Clip', 'ready', 'public', ?, ?, ?, 'public', ?, ?)"
+    )
+      .bind(
+        videoId,
+        ownerUserId,
+        sourceVideoId,
+        `asset-${videoId}`,
+        `playback-${videoId}`,
+        activeClaim,
+        Date.now()
+      )
+      .run();
+    const blocked = message(
+      {
+        muxAssetId: `asset-${videoId}`,
+        muxPlaybackId: `playback-${videoId}`,
+        videoId,
+      },
+      1
+    );
+
+    await clipExportWorker.queue(batch([blocked]), {
+      BETTER_AUTH_URL: "http://localhost:3000",
+      DB: env.DB,
+      MEDIA_BUCKET: env.MEDIA_BUCKET,
+      MUX_TOKEN_ID: "token",
+      MUX_TOKEN_SECRET: "secret",
+    });
+
+    expect(blocked.ack).not.toHaveBeenCalled();
+    expect(blocked.retry).toHaveBeenCalledTimes(1);
+    expect(blocked.retry).toHaveBeenCalledWith({
+      delaySeconds: expect.any(Number),
+    });
+    const retryOptions = blocked.retry.mock.calls[0]?.[0] as
+      | { delaySeconds?: number }
+      | undefined;
+    expect(retryOptions?.delaySeconds).toBeGreaterThan(0);
+    expect(retryOptions?.delaySeconds).toBeLessThanOrEqual(901);
+    const stored = await env.DB.prepare(
+      "select mux_status, r2_key from video where id = ?"
+    )
+      .bind(videoId)
+      .first<{ mux_status: string; r2_key: null | string }>();
+    expect(stored).toEqual({ mux_status: activeClaim, r2_key: null });
+  });
 });

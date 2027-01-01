@@ -286,11 +286,28 @@ const normalizePreviousMuxStatus = (muxStatus: null | string) =>
  * deterministic object keys; a stale claim (crashed worker) can be taken over
  * after the lease expires.
  */
+type ClipExportClaim =
+  | { claimValue: string; kind: "claimed" }
+  | { kind: "busy"; retryAfterSeconds: number }
+  | { kind: "unavailable" };
+
+export type ClipExportOutcome =
+  | { retryAfterSeconds: number; status: "retry" }
+  | { status: "exported" }
+  | { status: "skipped" };
+
+const claimRetryOutcome = (
+  claim: { kind: "busy"; retryAfterSeconds: number } | { kind: "unavailable" }
+): ClipExportOutcome =>
+  claim.kind === "busy"
+    ? { retryAfterSeconds: claim.retryAfterSeconds, status: "retry" }
+    : { status: "skipped" };
+
 const claimClipExport = async (
   db: Db,
   videoId: string,
   muxAssetId: string
-): Promise<null | string> => {
+): Promise<ClipExportClaim> => {
   const claimValue = `${EXPORT_CLAIM_PREFIX}${Date.now() + EXPORT_CLAIM_TTL_MS}:${crypto.randomUUID()}`;
   const staleBefore = new Date(Date.now() - EXPORT_CLAIM_TTL_MS);
   const [claimed] = await db
@@ -312,7 +329,43 @@ const claimClipExport = async (
       )
     )
     .returning({ id: video.id });
-  return claimed ? claimValue : null;
+  if (claimed) {
+    return { claimValue, kind: "claimed" };
+  }
+  const [current] = await db
+    .select({
+      muxAssetId: video.muxAssetId,
+      muxStatus: video.muxStatus,
+      r2Key: video.r2Key,
+      status: video.status,
+      updatedAt: video.updatedAt,
+      visibility: video.visibility,
+    })
+    .from(video)
+    .where(eq(video.id, videoId))
+    .limit(1);
+  const hasActiveClaim =
+    current !== undefined &&
+    current.status !== "deleted" &&
+    current.visibility === "public" &&
+    current.r2Key === null &&
+    current.muxAssetId === muxAssetId &&
+    current.muxStatus?.startsWith(EXPORT_CLAIM_PREFIX) &&
+    current.updatedAt !== null &&
+    current.updatedAt.getTime() >= staleBefore.getTime();
+  if (!hasActiveClaim) {
+    return { kind: "unavailable" };
+  }
+  const retryAfterMs =
+    current.updatedAt.getTime() + EXPORT_CLAIM_TTL_MS - Date.now();
+  const maxRetrySeconds = Math.ceil(EXPORT_CLAIM_TTL_MS / 1000) + 1;
+  return {
+    kind: "busy",
+    retryAfterSeconds: Math.min(
+      Math.max(1, Math.ceil(retryAfterMs / 1000) + 1),
+      maxRetrySeconds
+    ),
+  };
 };
 
 /**
@@ -329,7 +382,7 @@ const releaseFailedExport = async (
     uploadedKeys: string[];
     videoId: string;
   }
-): Promise<void> => {
+): Promise<boolean> => {
   const { claimValue, previousMuxStatus, uploadedKeys, videoId } = params;
   const [current] = await db
     .select({ muxStatus: video.muxStatus, r2Key: video.r2Key })
@@ -337,10 +390,10 @@ const releaseFailedExport = async (
     .where(eq(video.id, videoId))
     .limit(1);
   if (!current || current.r2Key !== null || current.muxStatus !== claimValue) {
-    return;
+    return false;
   }
   await Promise.allSettled(uploadedKeys.map((key) => bucket.delete(key)));
-  await db
+  const [released] = await db
     .update(video)
     .set({ muxStatus: previousMuxStatus, updatedAt: new Date() })
     .where(
@@ -349,7 +402,9 @@ const releaseFailedExport = async (
         eq(video.muxStatus, claimValue),
         isNull(video.r2Key)
       )
-    );
+    )
+    .returning({ id: video.id });
+  return Boolean(released);
 };
 
 /**
@@ -361,7 +416,7 @@ export const exportClipToR2 = async (
   env: ClipExportEnv,
   db: Db,
   message: ClipExportMessage
-): Promise<void> => {
+): Promise<ClipExportOutcome> => {
   const [record] = await db
     .select()
     .from(video)
@@ -376,7 +431,7 @@ export const exportClipToR2 = async (
     record.r2Key ||
     record.muxAssetId !== message.muxAssetId
   ) {
-    return;
+    return { status: "skipped" };
   }
 
   const bucket = getClipBucket(env);
@@ -388,10 +443,11 @@ export const exportClipToR2 = async (
     throw new Error("Mux playback ID is missing for clip export");
   }
 
-  const claimValue = await claimClipExport(db, record.id, message.muxAssetId);
-  if (!claimValue) {
-    return;
+  const claim = await claimClipExport(db, record.id, message.muxAssetId);
+  if (claim.kind !== "claimed") {
+    return claimRetryOutcome(claim);
   }
+  const { claimValue } = claim;
   const previousMuxStatus = normalizePreviousMuxStatus(record.muxStatus);
 
   const keys = clipMediaKeys(record.id);
@@ -459,13 +515,17 @@ export const exportClipToR2 = async (
       videoId: record.id,
     });
     if (!swapped) {
-      await releaseFailedExport(db, bucket, {
+      const released = await releaseFailedExport(db, bucket, {
         claimValue,
         previousMuxStatus,
         uploadedKeys,
         videoId: record.id,
       });
+      return released
+        ? { retryAfterSeconds: 1, status: "retry" }
+        : { status: "skipped" };
     }
+    return { status: "exported" };
   } catch (error) {
     await releaseFailedExport(db, bucket, {
       claimValue,

@@ -433,12 +433,15 @@ describe("exportClipToR2", () => {
       `asset-${videoId}`
     );
 
-    await Promise.all([
+    const outcomes = await Promise.all([
       exportClipToR2(env, createDb(env.DB), clipMessage(videoId)),
       exportClipToR2(env, createDb(env.DB), clipMessage(videoId)),
       exportClipToR2(env, createDb(env.DB), clipMessage(videoId)),
     ]);
 
+    expect(
+      outcomes.filter((outcome) => outcome.status === "exported")
+    ).toHaveLength(1);
     expect(
       fetchMock.mock.calls.filter((call) =>
         String(call[0]).endsWith("/highest.mp4")
@@ -477,8 +480,20 @@ describe("exportClipToR2", () => {
     });
     const fetchMock = vi.spyOn(globalThis, "fetch");
 
-    await exportClipToR2(env, createDb(env.DB), clipMessage(videoId));
+    const outcome = await exportClipToR2(
+      env,
+      createDb(env.DB),
+      clipMessage(videoId)
+    );
 
+    expect(outcome).toEqual({
+      retryAfterSeconds: expect.any(Number),
+      status: "retry",
+    });
+    if (outcome.status === "retry") {
+      expect(outcome.retryAfterSeconds).toBeGreaterThan(0);
+      expect(outcome.retryAfterSeconds).toBeLessThanOrEqual(901);
+    }
     expect(fetchMock).not.toHaveBeenCalled();
     expect(await readBucketBytes(clipKey)).not.toBeNull();
     const stored = await env.DB.prepare(

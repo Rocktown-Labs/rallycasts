@@ -19,7 +19,11 @@ const processClipExportMessage = async (
   message: Message<ClipExportMessage>
 ): Promise<void> => {
   try {
-    await exportClipToR2(env, db, message.body);
+    const outcome = await exportClipToR2(env, db, message.body);
+    if (outcome.status === "retry") {
+      message.retry({ delaySeconds: outcome.retryAfterSeconds });
+      return;
+    }
     message.ack();
   } catch (error) {
     console.error({
