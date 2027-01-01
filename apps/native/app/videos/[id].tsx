@@ -16,6 +16,7 @@ import {
 import { SafeAreaView } from "@/components/safe-area-view";
 
 import {
+  usePauseOnBlur,
   useRecordVideoView,
   useToggleVideoLike,
   useVideo,
@@ -36,6 +37,8 @@ export default function VideoDetailScreen() {
   const player = useVideoPlayer(playbackUrl, (configuredPlayer) => {
     configuredPlayer.loop = false;
   });
+
+  usePauseOnBlur(player);
   const isLiked = social?.hasLiked ?? false;
   const likesCount = social?.likes ?? 0;
   const viewsCount = social?.views ?? video?.viewsCount ?? 0;

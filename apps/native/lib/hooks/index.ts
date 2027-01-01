@@ -20,3 +20,4 @@ export * from "./use-studio";
 export * from "./use-caster-hub";
 export * from "./use-clips";
 export * from "./use-creator-analytics";
+export * from "./use-pause-on-blur";

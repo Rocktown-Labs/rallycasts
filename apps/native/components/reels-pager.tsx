@@ -1,7 +1,8 @@
 import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
+import { useFocusEffect } from "expo-router";
 import { useVideoPlayer, VideoView } from "expo-video";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { FlatList, Text, View } from "react-native";
 
 import type { VideoData } from "@/lib/demo-data";
@@ -115,7 +116,15 @@ function ReelItem({
 export function ReelsPager({ clips }: ReelsPagerProps) {
   const [height, setHeight] = useState(0);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [isFocused, setIsFocused] = useState(true);
   const activeIndexRef = useRef(0);
+
+  useFocusEffect(
+    useCallback(() => {
+      setIsFocused(true);
+      return () => setIsFocused(false);
+    }, [])
+  );
 
   const onViewableItemsChanged = useRef(
     ({ viewableItems }: { viewableItems: Array<{ index: number | null }> }) => {
@@ -147,7 +156,11 @@ export function ReelsPager({ clips }: ReelsPagerProps) {
           onViewableItemsChanged={onViewableItemsChanged}
           pagingEnabled
           renderItem={({ index, item }) => (
-            <ReelItem active={index === activeIndex} clip={item} height={height} />
+            <ReelItem
+              active={isFocused && index === activeIndex}
+              clip={item}
+              height={height}
+            />
           )}
           showsVerticalScrollIndicator={false}
           style={{ flex: 1 }}

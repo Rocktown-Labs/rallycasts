@@ -38,6 +38,7 @@ import {
   useCastingJob,
   useCastingPresence,
   usePayCastingJob,
+  usePauseOnBlur,
   useRateCastingJob,
   useRespondExtension,
   useSuggestedClips,
@@ -64,6 +65,8 @@ function RawVideoPlayer({
   const player = useVideoPlayer(source ?? "", (instance) => {
     instance.loop = false;
   });
+
+  usePauseOnBlur(player);
 
   if (!source) {
     return (

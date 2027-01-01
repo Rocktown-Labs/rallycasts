@@ -5,7 +5,7 @@ import React from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "@/components/safe-area-view";
 
-import { useLiveStream } from "@/lib/hooks";
+import { useLiveStream, usePauseOnBlur } from "@/lib/hooks";
 
 export default function LiveStreamScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -19,6 +19,8 @@ export default function LiveStreamScreen() {
     configuredPlayer.loop = false;
     configuredPlayer.play();
   });
+
+  usePauseOnBlur(player);
 
   if (isLoading) {
     return (

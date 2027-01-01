@@ -25,6 +25,7 @@ import {
   type VideoSuggestedClip,
 } from "../lib/clips";
 import { isNativeNotificationHref } from "../lib/notification-routes";
+import { pauseVideoPlayer } from "../lib/video-player";
 
 const rally = (id: string, start: number, end: number): VideoSuggestedClip => ({
   clipVideoId: null,
@@ -274,5 +275,25 @@ describe("Wave 1 Pullfrog review fixes (publish routing, selection, rawVideoId, 
     ] as const) {
       expect(isRequesterCancellable(status)).toBe(false);
     }
+  });
+
+  it("pauses video players safely on blur and ignores released/missing players", () => {
+    let paused = false;
+    pauseVideoPlayer({
+      pause: () => {
+        paused = true;
+      },
+    });
+    expect(paused).toBe(true);
+
+    expect(() => pauseVideoPlayer(null)).not.toThrow();
+    expect(() => pauseVideoPlayer(undefined)).not.toThrow();
+    expect(() =>
+      pauseVideoPlayer({
+        pause: () => {
+          throw new Error("Already released");
+        },
+      })
+    ).not.toThrow();
   });
 });

@@ -32,10 +32,12 @@ import {
   type Visibility,
 } from "@/lib/clips";
 import {
+  pauseVideoPlayer,
   useAcceptSuggestedClip,
   useCastingJob,
   useCreateClip,
   useDebouncedValue,
+  usePauseOnBlur,
   usePublishSavedClip,
   usePublishVideo,
   useSearch,
@@ -88,6 +90,8 @@ export default function NativeClipEditorScreen() {
     instance.loop = false;
   });
 
+  usePauseOnBlur(player);
+
   const suggestions = suggestedData?.clips ?? [];
 
   const [startSec, setStartSec] = useState(0);
@@ -100,6 +104,12 @@ export default function NativeClipEditorScreen() {
 
   // Post sheet state
   const [postOpen, setPostOpen] = useState(mode === "post");
+
+  useEffect(() => {
+    if (postOpen) {
+      pauseVideoPlayer(player);
+    }
+  }, [player, postOpen]);
   const [whatOpen, setWhatOpen] = useState(true);
   const [includeFullMatch, setIncludeFullMatch] = useState(true);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
