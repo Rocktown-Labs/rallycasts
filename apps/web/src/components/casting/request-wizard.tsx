@@ -9,7 +9,7 @@ import {
   Plus,
   Search,
 } from "lucide-react";
-import { useDeferredValue, useState } from "react";
+import { useDeferredValue, useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import {
@@ -198,8 +198,12 @@ function RequestWizard() {
       !isValidTipCents(rawTipCents));
   const totalCents = baseCents + tipCents;
 
-  // oxlint-disable-next-line react/hook-use-state -- Snapshot of the current time for default slot and validation.
-  const [now] = useState(() => new Date());
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const refreshNow = () => setNow(new Date());
   const laterError =
     when === "later" ? validateLaterSlot(laterDate, laterTime, now) : null;
   const slot = parseLocalDateTime(laterDate, laterTime);
@@ -220,6 +224,7 @@ function RequestWizard() {
       toast.error("Pick a park first.");
       return;
     }
+    refreshNow();
     setStep(2);
   };
 
@@ -232,11 +237,19 @@ function RequestWizard() {
       toast.error(`Enter a tip from $0 to ${formatMoney(MAX_TIP_CENTS)}.`);
       return;
     }
-    if (when === "later" && (laterError || !slot)) {
-      toast.error(laterError ?? "Pick a valid day and time.");
+    const currentNow = new Date();
+    const currentLaterError =
+      when === "later"
+        ? validateLaterSlot(laterDate, laterTime, currentNow)
+        : null;
+    const currentSlot =
+      when === "later" ? parseLocalDateTime(laterDate, laterTime) : null;
+    if (when === "later" && (currentLaterError || !currentSlot)) {
+      setNow(currentNow);
+      toast.error(currentLaterError ?? "Pick a valid day and time.");
       return;
     }
-    const startsAt = when === "later" && slot ? slot : now;
+    const startsAt = when === "later" && currentSlot ? currentSlot : currentNow;
     try {
       const created = await create.mutateAsync({
         courtLabel: courtLabel || undefined,
@@ -306,7 +319,10 @@ function RequestWizard() {
             <button
               aria-label="Back"
               className="border-border bg-card hover:bg-muted flex size-10 shrink-0 items-center justify-center rounded-full border"
-              onClick={() => setStep(1)}
+              onClick={() => {
+                refreshNow();
+                setStep(1);
+              }}
               type="button"
             >
               <ArrowLeft className="size-4" />
@@ -486,12 +502,18 @@ function RequestWizard() {
             <div className="mt-2 grid grid-cols-2 gap-2">
               <ChoiceCard
                 label="Record it"
-                onSelect={() => setWanted("record")}
+                onSelect={() => {
+                  refreshNow();
+                  setWanted("record");
+                }}
                 selected={wanted === "record"}
               />
               <ChoiceCard
                 label="Live stream"
-                onSelect={() => setWanted("live")}
+                onSelect={() => {
+                  refreshNow();
+                  setWanted("live");
+                }}
                 selected={wanted === "live"}
               />
             </div>
@@ -514,13 +536,19 @@ function RequestWizard() {
                 description="Usually here in 15 min"
                 disabled={!here}
                 label="ASAP"
-                onSelect={() => setWhenChoice("asap")}
+                onSelect={() => {
+                  refreshNow();
+                  setWhenChoice("asap");
+                }}
                 selected={when === "asap"}
               />
               <ChoiceCard
                 description="Pick a day and time"
                 label="Later"
-                onSelect={() => setWhenChoice("later")}
+                onSelect={() => {
+                  refreshNow();
+                  setWhenChoice("later");
+                }}
                 selected={when === "later"}
               />
             </div>
