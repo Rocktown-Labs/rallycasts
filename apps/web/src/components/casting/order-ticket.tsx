@@ -1,3 +1,4 @@
+import MuxPlayer from "@mux/mux-player-react/lazy";
 import { cn } from "@rallycaststv/ui/lib/utils";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -46,6 +47,7 @@ import {
   useCasterHub,
   useCastingOrder,
   useCastingOrderActions,
+  usePayCastingJob,
 } from "@/lib/hooks/use-casting-jobs";
 import { useVenue } from "@/lib/hooks/use-venues";
 import { startVideoUpload } from "@/lib/video-upload-manager";
@@ -458,13 +460,11 @@ const RawVideoPanel = ({
       <section className="space-y-3" data-testid="delivered-video">
         <div className="border-border overflow-hidden rounded-xl border bg-black">
           {playbackUrl ? (
-            // oxlint-disable-next-line jsx-a11y/media-has-caption -- Raw court footage has no captions.
-            <video
-              className="aspect-video w-full"
-              controls
-              playsInline
-              preload="metadata"
+            <MuxPlayer
+              accentColor="hsl(var(--primary))"
+              metadata={{ video_id: rawVideoId ?? undefined }}
               src={playbackUrl}
+              style={{ aspectRatio: "16 / 9", width: "100%" }}
             />
           ) : (
             <div className="grid aspect-video place-items-center p-6 text-center text-sm text-white/70">
@@ -560,6 +560,7 @@ const RequesterTicket = ({
   venueName: string;
 }) => {
   const actions = useCastingOrderActions();
+  const payOrder = usePayCastingJob();
   const [cancelOpen, setCancelOpen] = useState(false);
   const [tipOpen, setTipOpen] = useState(false);
   const [rateOpen, setRateOpen] = useState(false);
@@ -575,6 +576,11 @@ const RequesterTicket = ({
     order.status === "recording" &&
     !closed;
   const laterBooking = !isAsapOrder(order);
+  const unpaid =
+    order.paymentStatus !== "paid" &&
+    (order.priceCents ?? 0) > 0 &&
+    !closed &&
+    order.status !== "completed";
 
   const showPresence =
     Boolean(order.presenceDeadlineAt) &&
@@ -602,6 +608,14 @@ const RequesterTicket = ({
     void run("Thanks — we'll let your caster know.", () =>
       actions.presence.mutateAsync({ id: order.id, inside: true })
     );
+
+  const payNow = () =>
+    void run("Opening secure checkout…", async () => {
+      const result = await payOrder.mutateAsync(order.id);
+      if (result.url) {
+        window.location.assign(result.url);
+      }
+    });
 
   const cancelOrder = () =>
     void run("Order cancelled.", async () => {
@@ -746,10 +760,22 @@ const RequesterTicket = ({
           </button>
         ) : null}
 
+        {unpaid ? (
+          <button
+            className="bg-primary text-primary-foreground hover:bg-primary/90 h-11 w-full rounded-lg text-sm font-semibold disabled:opacity-60"
+            disabled={dialogBusy}
+            onClick={payNow}
+            type="button"
+          >
+            Pay {formatMoney(order.priceCents ?? 0)}
+          </button>
+        ) : null}
+
         {order.status === "requested" || order.status === "offered" ? (
           <p className="text-muted-foreground text-center text-xs">
-            We&apos;re finding a caster nearby. You&apos;ll get a notification
-            when one accepts.
+            {unpaid
+              ? "Complete payment so we can send your request to casters nearby."
+              : "We're finding a caster nearby. You'll get a notification when one accepts."}
           </p>
         ) : null}
 
@@ -1343,7 +1369,20 @@ const CasterTicket = ({
           atPark={atPark}
           busy={busy}
           onConfirmMeetup={confirmMeetup}
-          onStartRecording={() => setStatus("recording", "Recording started.")}
+          onStartRecording={() =>
+            void run("Recording started.", async () => {
+              if (order.status === "accepted") {
+                await actions.status.mutateAsync({
+                  id: order.id,
+                  status: "arrived",
+                });
+              }
+              await actions.status.mutateAsync({
+                id: order.id,
+                status: "recording",
+              });
+            })
+          }
           order={order}
           venueName={venueName}
         />
