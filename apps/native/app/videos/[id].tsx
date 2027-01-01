@@ -192,11 +192,11 @@ export default function VideoDetailScreen() {
             </Pressable>
 
             <Pressable
-              onPress={() => router.push("/casters")}
+              onPress={() => router.push("/u/casts/new" as never)}
               className="flex-1 flex-row items-center justify-center gap-1.5 rounded-xl bg-[#005c23] py-2.5 active:opacity-90"
             >
               <Ionicons name="videocam-outline" size={18} color="#ffffff" />
-              <Text className="text-xs font-bold text-white">Book Caster</Text>
+              <Text className="text-xs font-bold text-white">Get Recorded</Text>
             </Pressable>
           </View>
 

@@ -5,14 +5,14 @@ import {
   formatMoney,
   TOURNAMENT_BLOCK_CENTS,
   TOURNAMENT_BLOCK_HOURS,
+  TOURNAMENT_MAX_BLOCKS,
   type CasterPackage,
 } from "@/lib/active-mode";
 
 /**
- * Casting requests on the phone, kept in step with the web inbox at
- * /u/casts and the booking form at /u/casts/new. RallyCasts sets the price
- * ($25 an hour, or the $80 four-hour tournament block); anything the player
- * adds on top is a tip for the caster. The server enforces the same floor.
+ * Wave 1 on-demand casting requests on the phone.
+ * Pricing: $25/hr (1–8 hrs) or $80 per 4-hr tournament block (1–3 blocks).
+ * Caster receives 90% of base price + 100% of tip.
  */
 
 export type CastingJobStatus =
@@ -22,25 +22,75 @@ export type CastingJobStatus =
   | "completed"
   | "declined"
   | "draft"
+  | "en_route"
   | "failed"
   | "offered"
   | "recording"
   | "requested"
   | "uploading";
 
+export type CastingMode = "live" | "record";
+
+export interface CancelPreview {
+  cancellable: boolean;
+  currency: string;
+  feeCents: number;
+  paidCents: number;
+  refundCents: number;
+  tripFeeApplies: boolean;
+}
+
+export interface CastingJobCasterInfo {
+  bio?: string | null;
+  displayName?: string | null;
+  id?: string | null;
+  image?: string | null;
+  name?: string | null;
+  rating?: number | null;
+  videosRecorded?: number | null;
+}
+
 export interface CastingJob {
+  cancellationFeeCents?: number | null;
+  cancelledBy?: "caster" | "presence" | "requester" | null;
+  cancelPreview?: CancelPreview | null;
+  caster?: CastingJobCasterInfo | null;
   casterUserId?: string | null;
+  chargedCents?: number | null;
+  code?: string | null;
   courtLabel?: string | null;
+  dispatchedAt?: string | null;
   endsAt?: string | null;
+  enRouteAt?: string | null;
+  extensionChargedCents?: number | null;
+  extensionPaymentIntentId?: string | null;
+  extensionRequestedAt?: string | null;
+  extensionRequestedHours?: number | null;
+  holdForArrival?: boolean | null;
   id: string;
+  meetupCode?: string | null;
+  metAt?: string | null;
+  mode?: CastingMode | null;
   notes?: string | null;
+  package?: CasterPackage | null;
   paymentStatus?: "paid" | "refunded" | "unpaid" | null;
+  presenceDeadlineAt?: string | null;
   priceCents?: number | null;
+  rawVideoDurationSeconds?: number | null;
+  rawVideoId?: string | null;
+  rawVideoPlaybackId?: string | null;
+  rawVideoReady?: boolean | null;
+  rawVideoToken?: string | null;
+  refundedCents?: number | null;
+  reminderSentAt?: string | null;
   requestedHours: number;
+  requesterName?: string | null;
   requesterUserId?: string | null;
   startsAt: string;
   status: CastingJobStatus;
+  tipCents?: number | null;
   venueId?: string | null;
+  venueName?: string | null;
 }
 
 export type CastingTab = "all" | "approved" | "completed" | "pending";
@@ -53,7 +103,7 @@ export const CASTING_TABS: { key: CastingTab; label: string }[] = [
 ];
 
 const TAB_STATUSES: Record<Exclude<CastingTab, "all">, CastingJobStatus[]> = {
-  approved: ["accepted", "arrived", "recording", "uploading"],
+  approved: ["accepted", "en_route", "arrived", "recording", "uploading"],
   completed: ["completed"],
   pending: ["draft", "offered", "requested"],
 };
@@ -75,7 +125,10 @@ export const castingStatusLabel = (status: CastingJobStatus): string => {
       return "Finding a caster";
     }
     case "accepted": {
-      return "Caster on the way";
+      return "Caster assigned";
+    }
+    case "en_route": {
+      return "On the way";
     }
     case "arrived": {
       return "Caster is here";
@@ -87,7 +140,7 @@ export const castingStatusLabel = (status: CastingJobStatus): string => {
       return "Uploading";
     }
     case "completed": {
-      return "Completed";
+      return "Delivered";
     }
     case "cancelled": {
       return "Cancelled";
@@ -101,6 +154,36 @@ export const castingStatusLabel = (status: CastingJobStatus): string => {
   }
 };
 
+export const ORDER_TIMELINE_STEPS: {
+  key: string;
+  label: string;
+  statuses: CastingJobStatus[];
+}[] = [
+  { key: "paid", label: "Paid", statuses: ["requested", "offered", "accepted", "en_route", "arrived", "recording", "uploading", "completed"] },
+  { key: "finding", label: "Finding caster", statuses: ["offered", "accepted", "en_route", "arrived", "recording", "uploading", "completed"] },
+  { key: "assigned", label: "Caster assigned", statuses: ["accepted", "en_route", "arrived", "recording", "uploading", "completed"] },
+  { key: "en_route", label: "On the way", statuses: ["en_route", "arrived", "recording", "uploading", "completed"] },
+  { key: "arrived", label: "Arrived", statuses: ["arrived", "recording", "uploading", "completed"] },
+  { key: "recording", label: "Recording", statuses: ["recording", "uploading", "completed"] },
+  { key: "uploading", label: "Uploading", statuses: ["uploading", "completed"] },
+  { key: "delivered", label: "Delivered", statuses: ["completed"] },
+];
+
+export const formatOrderCode = (job: Pick<CastingJob, "code" | "id">) =>
+  job.code?.trim() || `RC-${job.id.replace(/[^a-zA-Z0-9]/g, "").slice(0, 4).toUpperCase()}`;
+
+export const jobPlaceLabel = (job: Pick<CastingJob, "courtLabel" | "notes" | "venueName">) => {
+  if (job.venueName?.trim()) {
+    return job.venueName.trim();
+  }
+  const fromNotes = job.notes
+    ?.split("\n")
+    .find((line) => line.startsWith("Place: "))
+    ?.slice(7)
+    .trim();
+  return fromNotes || job.courtLabel || "Court to be confirmed";
+};
+
 /** Pay up front: a request only reaches casters once it is paid. */
 export const needsPayment = (job: CastingJob) =>
   (job.priceCents ?? 0) > 0 &&
@@ -108,8 +191,6 @@ export const needsPayment = (job: CastingJob) =>
   job.paymentStatus !== "paid" &&
   job.paymentStatus !== "refunded";
 
-/** The requester can send a no-show back to the pool (server checks timing). */
-/** The server opens the no-show window 30 minutes after the start time. */
 export const NO_SHOW_GRACE_MS = 30 * 60 * 1000;
 
 export const canRedispatch = (
@@ -122,7 +203,20 @@ export const canRedispatch = (
   job.requesterUserId === userId &&
   now >= Date.parse(job.startsAt) + NO_SHOW_GRACE_MS;
 
+/** Wave 1 suggested tip percentages: 15%, 20% (default), 25%, plus custom. */
+export const TIP_PERCENTAGES = [15, 20, 25] as const;
+export const DEFAULT_TIP_PERCENT = 20;
 export const TIP_OPTIONS_CENTS = [0, 500, 1000, 1500] as const;
+
+export const suggestedTipCents = (baseCents: number, percent: number) =>
+  Math.round((Math.max(0, baseCents) * percent) / 100);
+
+/** Caster receives 90% of base price + 100% of tip. */
+export const casterPayoutCents = (baseCents: number, tipCents = 0) =>
+  Math.round(Math.max(0, baseCents) * 0.9) + Math.max(0, tipCents);
+
+export const clampTournamentBlocks = (blocks: number) =>
+  Math.min(TOURNAMENT_MAX_BLOCKS, Math.max(1, Math.round(blocks)));
 
 export interface CastingQuote {
   baseCents: number;
@@ -166,7 +260,6 @@ export const castingDayOptions = (now: Date, count = 7): Date[] =>
 const SLOT_MINUTES = 30;
 const FIRST_SLOT = 6 * 60;
 const LAST_SLOT = 22 * 60;
-/** A caster needs at least this long to get to the court. */
 const LEAD_MINUTES = 30;
 
 /** Minutes after midnight that a match can start on this day. */
@@ -185,6 +278,16 @@ export const atMinute = (day: Date, minute: number) => {
   const start = new Date(day);
   start.setHours(Math.floor(minute / 60), minute % 60, 0, 0);
   return start;
+};
+
+export const validateLaterStart = (date: Date, now: Date = new Date()): string | null => {
+  if (Number.isNaN(date.getTime())) {
+    return "Pick a valid date and time.";
+  }
+  if (date.getTime() < now.getTime() + 15 * 60_000) {
+    return "Pick a time at least 15 minutes from now.";
+  }
+  return null;
 };
 
 export const formatDayChip = (day: Date, now: Date) => {
@@ -222,6 +325,7 @@ export const formatJobWhen = (job: Pick<CastingJob, "startsAt">) =>
 export const castingNotes = (input: {
   casterName?: string | null;
   court?: string;
+  mode?: CastingMode;
   notes?: string;
   place: string;
   pkg: CasterPackage;
@@ -230,6 +334,7 @@ export const castingNotes = (input: {
   [
     `Place: ${input.place.trim()}`,
     input.court?.trim() ? `Court: ${input.court.trim()}` : null,
+    input.mode ? `Mode: ${input.mode === "live" ? "Live stream" : "Record it"}` : null,
     input.casterName ? `Requested caster: ${input.casterName}` : null,
     input.pkg === "tournament"
       ? `Package: Tournament block (${input.quote.hours} hrs, ${formatMoney(input.quote.baseCents)})`

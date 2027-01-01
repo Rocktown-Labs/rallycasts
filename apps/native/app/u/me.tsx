@@ -137,12 +137,12 @@ export default function PlayerDashboardScreen() {
           </Pressable>
 
           <Pressable
-            onPress={() => quickActionPress("/casters")}
+            onPress={() => quickActionPress("/u/casts/new")}
             className="flex-1 min-w-[140px] flex-row items-center gap-2.5 rounded-2xl border border-[#005c23]/40 bg-[#005c23]/15 p-3.5 active:opacity-80"
           >
             <Ionicons name="videocam" size={20} color="#10b981" />
             <View>
-              <Text className="text-xs font-bold text-foreground">Book Caster</Text>
+              <Text className="text-xs font-bold text-foreground">Get Recorded</Text>
               <Text className="text-[10px] text-muted">Record next match</Text>
             </View>
           </Pressable>

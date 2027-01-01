@@ -16,49 +16,50 @@ import { ScreenHeader } from "@/components/header";
 import { formatMoney } from "@/lib/active-mode";
 import { authClient } from "@/lib/auth-client";
 import {
-  canRedispatch,
   CASTING_TABS,
   castingStatusLabel,
   filterCastingJobs,
   formatJobWhen,
+  formatOrderCode,
+  jobPlaceLabel,
   needsPayment,
   type CastingJob,
   type CastingTab,
 } from "@/lib/casting";
-import {
-  useCancelCastingJob,
-  useCastingJobs,
-  usePayCastingJob,
-  useRedispatchCastingJob,
-} from "@/lib/hooks";
-
-const firstLine = (notes?: string | null) =>
-  notes?.split("\n").find((line) => line.startsWith("Place: "))?.slice(7) ?? null;
+import { useCastingJobs, usePayCastingJob } from "@/lib/hooks";
 
 function JobCard({ job, userId }: { job: CastingJob; userId?: string | null }) {
+  const router = useRouter();
   const pay = usePayCastingJob();
-  const redispatch = useRedispatchCastingJob();
-  const cancel = useCancelCastingJob();
   const isRequester = job.requesterUserId === userId;
-  const cancellable =
-    isRequester &&
-    !["cancelled", "completed", "declined", "failed"].includes(job.status);
-  const place = firstLine(job.notes) ?? job.courtLabel ?? "Court to be confirmed";
-
-  const fail = (title: string) => (error: unknown) =>
-    Alert.alert(title, error instanceof Error ? error.message : "Try again in a moment.");
+  const place = jobPlaceLabel(job);
+  const code = formatOrderCode(job);
 
   return (
-    <View className="mb-3 rounded-xl border border-border/60 bg-surface p-4">
+    <Pressable
+      accessibilityRole="button"
+      onPress={() => router.push(`/u/casts/${job.id}` as never)}
+      className="mb-3 rounded-xl border border-border/60 bg-surface p-4 active:opacity-90"
+    >
       <View className="flex-row items-start justify-between gap-3">
         <View className="flex-1">
-          <Text className="text-sm font-bold text-foreground">{formatJobWhen(job)}</Text>
-          <Text className="mt-0.5 text-xs text-muted" numberOfLines={1}>
-            {place} · {job.requestedHours} hr{job.requestedHours === 1 ? "" : "s"}
+          <View className="flex-row items-center gap-2">
+            <Text className="text-xs font-bold uppercase tracking-wider text-emerald-400">
+              {code}
+            </Text>
+            <Text className="text-xs text-muted">·</Text>
+            <Text className="text-sm font-bold text-foreground" numberOfLines={1}>
+              {formatJobWhen(job)}
+            </Text>
+          </View>
+          <Text className="mt-1 text-xs text-muted" numberOfLines={1}>
+            {place}
+            {job.courtLabel ? ` · Court ${job.courtLabel}` : ""} ·{" "}
+            {job.requestedHours} hr{job.requestedHours === 1 ? "" : "s"}
             {job.priceCents ? ` · ${formatMoney(job.priceCents)}` : ""}
           </Text>
           {!isRequester ? (
-            <Text className="mt-0.5 text-[11px] text-emerald-400">You're the caster</Text>
+            <Text className="mt-1 text-[11px] text-emerald-400">You're the caster</Text>
           ) : null}
         </View>
         <View className="rounded-full bg-[#005c23]/20 px-2.5 py-1">
@@ -71,7 +72,16 @@ function JobCard({ job, userId }: { job: CastingJob; userId?: string | null }) {
       {isRequester && needsPayment(job) ? (
         <Pressable
           disabled={pay.isPending}
-          onPress={() => pay.mutate(job.id, { onError: fail("Payment did not start") })}
+          onPress={(e) => {
+            e.stopPropagation();
+            pay.mutate(job.id, {
+              onError: (error) =>
+                Alert.alert(
+                  "Payment did not start",
+                  error instanceof Error ? error.message : "Try again in a moment."
+                ),
+            });
+          }}
           className="mt-3 flex-row items-center justify-center gap-2 rounded-lg bg-[#005c23] py-2.5 active:opacity-90"
         >
           {pay.isPending ? (
@@ -82,52 +92,11 @@ function JobCard({ job, userId }: { job: CastingJob; userId?: string | null }) {
           <Text className="text-sm font-bold text-white">Pay to dispatch</Text>
         </Pressable>
       ) : null}
-
-      {canRedispatch(job, userId) ? (
-        <Pressable
-          disabled={redispatch.isPending}
-          onPress={() =>
-            redispatch.mutate(job.id, {
-              onError: fail("Could not re-dispatch"),
-              onSuccess: () =>
-                Alert.alert("Sent to the next caster", "We'll let you know when someone accepts."),
-            })
-          }
-          className="mt-3 items-center rounded-lg border border-border/60 py-2.5 active:opacity-80"
-        >
-          <Text className="text-sm font-semibold text-foreground">
-            Caster didn't show? Re-dispatch
-          </Text>
-        </Pressable>
-      ) : null}
-
-      {cancellable ? (
-        <Pressable
-          disabled={cancel.isPending}
-          onPress={() =>
-            Alert.alert(
-              "Cancel this request?",
-              job.paymentStatus === "paid" ? "Your payment will be refunded." : undefined,
-              [
-                { style: "cancel", text: "Keep it" },
-                {
-                  onPress: () => cancel.mutate(job.id, { onError: fail("Could not cancel") }),
-                  style: "destructive",
-                  text: "Cancel request",
-                },
-              ]
-            )
-          }
-          className="mt-2 items-center py-1.5"
-        >
-          <Text className="text-xs font-semibold text-muted">Cancel request</Text>
-        </Pressable>
-      ) : null}
-    </View>
+    </Pressable>
   );
 }
 
-/** Casting requests inbox, the phone version of /u/casts. */
+/** Order tickets inbox, matching /u/casts on web. */
 export default function CastingRequestsScreen() {
   const router = useRouter();
   const { data: session } = authClient.useSession();
@@ -140,11 +109,15 @@ export default function CastingRequestsScreen() {
 
   return (
     <SafeAreaView edges={["top"]} className="flex-1 bg-background">
-      <ScreenHeader showBack title="Casting requests" subtitle="Your booked casters" />
+      <ScreenHeader showBack title="Order tickets" subtitle="Your casting requests" />
       <ScrollView
         contentContainerStyle={{ padding: 16, paddingBottom: 40 }}
         refreshControl={
-          <RefreshControl refreshing={isRefetching} onRefresh={() => void refetch()} tintColor="#10b981" />
+          <RefreshControl
+            refreshing={isRefetching}
+            onRefresh={() => void refetch()}
+            tintColor="#10b981"
+          />
         }
       >
         <Pressable
@@ -152,7 +125,7 @@ export default function CastingRequestsScreen() {
           className="mb-4 flex-row items-center justify-center gap-2 rounded-lg bg-[#005c23] py-3 active:opacity-90"
         >
           <Ionicons name="add" size={18} color="#ffffff" />
-          <Text className="text-sm font-bold text-white">New request</Text>
+          <Text className="text-sm font-bold text-white">Get recorded</Text>
         </Pressable>
 
         <View className="mb-4 flex-row flex-wrap gap-2">
@@ -163,9 +136,17 @@ export default function CastingRequestsScreen() {
               <Pressable
                 key={option.key}
                 onPress={() => setTab(option.key)}
-                className={`rounded-full border px-3.5 py-1.5 ${active ? "border-[#005c23] bg-[#005c23]" : "border-border/60 bg-surface"}`}
+                className={`rounded-full border px-3.5 py-1.5 ${
+                  active
+                    ? "border-[#005c23] bg-[#005c23]"
+                    : "border-border/60 bg-surface"
+                }`}
               >
-                <Text className={`text-xs font-semibold ${active ? "text-white" : "text-foreground"}`}>
+                <Text
+                  className={`text-xs font-semibold ${
+                    active ? "text-white" : "text-foreground"
+                  }`}
+                >
                   {option.label} {count > 0 ? `(${count})` : ""}
                 </Text>
               </Pressable>
@@ -174,16 +155,16 @@ export default function CastingRequestsScreen() {
         </View>
 
         {!userId ? (
-          <Text className="text-sm text-muted">Sign in to see your casting requests.</Text>
+          <Text className="text-sm text-muted">Sign in to see your order tickets.</Text>
         ) : isLoading ? (
           <ActivityIndicator color="#10b981" />
         ) : error ? (
-          <Text className="text-sm text-muted">Could not load requests. Pull to retry.</Text>
+          <Text className="text-sm text-muted">Could not load tickets. Pull to retry.</Text>
         ) : visible.length === 0 ? (
           <View className="rounded-xl border border-border/60 bg-surface p-5">
             <Text className="text-sm font-bold text-foreground">Nothing here yet</Text>
             <Text className="mt-1 text-xs text-muted">
-              Book a caster to record, stream and clip your next match.
+              Request a caster to record or stream your next match.
             </Text>
           </View>
         ) : (
