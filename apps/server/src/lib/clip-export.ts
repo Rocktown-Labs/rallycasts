@@ -31,6 +31,7 @@ const MUX_STREAM_BASE_URL = "https://stream.mux.com";
 const MUX_IMAGE_BASE_URL = "https://image.mux.com";
 const CLIP_FETCH_TIMEOUT_MS = 120_000;
 const MAX_CLIP_BYTES = 100 * 1024 * 1024;
+const CLIP_MULTIPART_PART_SIZE = 5 * 1024 * 1024;
 const EXPORT_CLAIM_PREFIX = "r2_exporting:";
 const EXPORT_CLAIM_TTL_MS = 15 * 60 * 1000;
 const DEFAULT_MUX_STATUS = "ready";
@@ -105,6 +106,84 @@ const uploadClipObject = (
     },
   });
 
+/**
+ * Streams an unknown-length clip into R2 with bounded memory. Clips up to one
+ * multipart part use a single put; larger clips switch to multipart uploads so
+ * an allowed clip never needs two full-size in-memory buffers.
+ */
+const uploadUnknownLengthClip = async (
+  bucket: R2Bucket,
+  clipKey: string,
+  body: ReadableStream
+) => {
+  const multipart: { active: R2MultipartUpload | null } = { active: null };
+  const part = new Uint8Array(CLIP_MULTIPART_PART_SIZE);
+  let filled = 0;
+  let partNumber = 1;
+  let totalBytes = 0;
+  const uploadedParts: R2UploadedPart[] = [];
+
+  const startUpload = async () => {
+    multipart.active ??= await bucket.createMultipartUpload(clipKey, {
+      httpMetadata: {
+        cacheControl: CLIP_MEDIA_CACHE_CONTROL,
+        contentType: "video/mp4",
+      },
+    });
+    return multipart.active;
+  };
+
+  const flushPart = async () => {
+    if (filled === 0) {
+      return;
+    }
+    const activeUpload = await startUpload();
+    uploadedParts.push(
+      await activeUpload.uploadPart(partNumber, part.slice(0, filled))
+    );
+    partNumber += 1;
+    filled = 0;
+  };
+
+  try {
+    for await (const value of body) {
+      const chunk = value as Uint8Array;
+      totalBytes += chunk.byteLength;
+      if (totalBytes > MAX_CLIP_BYTES) {
+        throw new Error(
+          `Mux clip exceeds the ${MAX_CLIP_BYTES}-byte R2 export limit`
+        );
+      }
+      let offset = 0;
+      while (offset < chunk.byteLength) {
+        const remainingPart = CLIP_MULTIPART_PART_SIZE - filled;
+        const remainingChunk = chunk.byteLength - offset;
+        const copyLength = Math.min(remainingPart, remainingChunk);
+        part.set(chunk.subarray(offset, offset + copyLength), filled);
+        filled += copyLength;
+        offset += copyLength;
+        if (filled === CLIP_MULTIPART_PART_SIZE) {
+          // oxlint-disable-next-line eslint/no-await-in-loop -- Parts upload sequentially to keep memory bounded.
+          await flushPart();
+        }
+      }
+    }
+    const activeUpload = multipart.active;
+    if (activeUpload) {
+      await flushPart();
+      await activeUpload.complete(uploadedParts);
+      return;
+    }
+    await uploadClipObject(bucket, clipKey, part.slice(0, filled), "video/mp4");
+  } catch (error) {
+    const activeUpload = multipart.active;
+    if (activeUpload) {
+      await Promise.allSettled([activeUpload.abort()]);
+    }
+    throw error;
+  }
+};
+
 const fetchRequired = async (url: string, label: string) => {
   const response = await fetch(url, {
     signal: AbortSignal.timeout(CLIP_FETCH_TIMEOUT_MS),
@@ -125,24 +204,7 @@ const uploadClipStream = async (
     if (!clipResponse.body) {
       throw new Error("Mux clip response has no body");
     }
-    const chunks: Uint8Array[] = [];
-    let totalBytes = 0;
-    for await (const chunk of clipResponse.body) {
-      totalBytes += chunk.byteLength;
-      if (totalBytes > MAX_CLIP_BYTES) {
-        throw new Error(
-          `Mux clip exceeds the ${MAX_CLIP_BYTES}-byte R2 export limit`
-        );
-      }
-      chunks.push(chunk);
-    }
-    const clipBytes = new Uint8Array(totalBytes);
-    let offset = 0;
-    for (const chunk of chunks) {
-      clipBytes.set(chunk, offset);
-      offset += chunk.byteLength;
-    }
-    await uploadClipObject(bucket, clipKey, clipBytes, "video/mp4");
+    await uploadUnknownLengthClip(bucket, clipKey, clipResponse.body);
     return;
   }
 

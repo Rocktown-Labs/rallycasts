@@ -190,16 +190,15 @@ export default Alchemy.Stack(
         }).pipe(RemovalPolicy.retain())
       : undefined;
 
-    // Exported clips are revocable, so production keeps them in a private
+    // Exported clips are revocable, so every stage keeps them in a private
     // bucket with no public custom domain. Only the visibility-checked
-    // `/clips` Worker route can read them. Non-prod stages have no public R2
-    // domain on the media bucket and reuse it.
-    const clipsBucket =
-      isProd && mediaBucket
-        ? yield* Cloudflare.R2.Bucket("clips-v1", {
-            name: "rallycasts-clips",
-          }).pipe(RemovalPolicy.retain())
-        : undefined;
+    // `/clips` Worker route can read them. Preview stages use their own
+    // per-stage bucket so they never write into the shared public media bucket.
+    const clipsBucket = mediaBucket
+      ? yield* Cloudflare.R2.Bucket("clips-v1", {
+          name: physicalName("rallycasts-clips", isProd, stage),
+        }).pipe(RemovalPolicy.retain(isProd))
+      : undefined;
 
     const geofenceDeadLetterQueue = yield* Cloudflare.Queues.Queue(
       "geofence-events-dlq",

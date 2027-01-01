@@ -255,7 +255,7 @@ describe("exportClipToR2", () => {
     expect(stored?.thumbnail_url).toBe(thumbnailUrl);
   });
 
-  it("uses the buffered fallback when content-length is missing", async () => {
+  it("uses a single put for small unknown-length clips", async () => {
     const ownerUserId = await signUp("Clip Buffer Owner");
     const videoId = `clip-buffer-${crypto.randomUUID()}`;
     await seedClip(ownerUserId, videoId, {
@@ -285,6 +285,53 @@ describe("exportClipToR2", () => {
       new Uint8Array([9, 8, 7, 6])
     );
     expect(fetchMock).toHaveBeenCalled();
+  });
+
+  it("streams large unknown-length clips through multipart upload", async () => {
+    const ownerUserId = await signUp("Clip Multipart Owner");
+    const videoId = `clip-multipart-${crypto.randomUUID()}`;
+    await seedClip(ownerUserId, videoId, {
+      thumbnailUrl: "https://media.example.com/existing.webp",
+    });
+    const chunkSize = 1024 * 1024;
+    const chunkCount = 6;
+    const createMultipartSpy = vi.spyOn(
+      env.MEDIA_BUCKET,
+      "createMultipartUpload"
+    );
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = String(input);
+      if (url.endsWith("/highest.mp4")) {
+        return Promise.resolve(
+          new Response(
+            new ReadableStream({
+              start(controller) {
+                for (let index = 0; index < chunkCount; index += 1) {
+                  controller.enqueue(new Uint8Array(chunkSize).fill(index + 1));
+                }
+                controller.close();
+              },
+            }),
+            { status: 200 }
+          )
+        );
+      }
+      if (url.includes("/animated.webp")) {
+        return Promise.resolve(new Response("no", { status: 500 }));
+      }
+      if (url.includes("api.mux.com") && init?.method === "DELETE") {
+        return Promise.resolve(new Response(null, { status: 204 }));
+      }
+      return Promise.resolve(new Response("not found", { status: 404 }));
+    });
+
+    await exportClipToR2(env, createDb(env.DB), clipMessage(videoId));
+
+    const bytes = await readBucketBytes(`clips/${videoId}/clip.mp4`);
+    expect(createMultipartSpy).toHaveBeenCalledTimes(1);
+    expect(bytes?.byteLength).toBe(chunkCount * chunkSize);
+    expect(bytes?.[0]).toBe(1);
+    expect(bytes?.[5 * chunkSize]).toBe(chunkCount);
   });
 
   it("rejects clips larger than 100MB without uploading", async () => {
