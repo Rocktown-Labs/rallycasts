@@ -18,9 +18,9 @@ import { SafeAreaView } from "@/components/safe-area-view";
 import { formatMoney } from "@/lib/active-mode";
 import { authClient } from "@/lib/auth-client";
 import {
-  casterPayoutCents,
   computeRecordingElapsedSeconds,
   formatOrderCode,
+  jobCasterPayoutCents,
   jobPlaceLabel,
 } from "@/lib/casting";
 import {
@@ -142,7 +142,7 @@ export default function CasterJobFlowScreen() {
   const orderCode = formatOrderCode(job);
   const place = jobPlaceLabel(job);
   const playerName = job.requesterName ?? "Player";
-  const earningsCents = casterPayoutCents(job.priceCents ?? 0, job.tipCents ?? 0);
+  const earningsCents = jobCasterPayoutCents(job);
   const totalSec = job.requestedHours * 3600;
   const remainingMin = Math.max(0, Math.ceil((totalSec - elapsedSec) / 60));
 

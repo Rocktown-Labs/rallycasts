@@ -1,4 +1,4 @@
-import { casterPayoutCents, type CastingJob, type CastingJobStatus } from "@/lib/casting";
+import { jobCasterPayoutCents, type CastingJob, type CastingJobStatus } from "@/lib/casting";
 
 /**
  * The caster side of RallyCasts, shared by the app's Caster hub (/u/caster)
@@ -85,9 +85,6 @@ const CASTER_JOB_LABEL: Partial<Record<CastingJobStatus, string>> = {
 
 export const casterJobLabel = (status: CastingJobStatus) => CASTER_JOB_LABEL[status] ?? "Offered";
 
-export const casterOfferPayoutCents = (job: Pick<CasterJob, "payoutCents" | "priceCents" | "tipCents">) => {
-  if (job.payoutCents > 0) {
-    return job.payoutCents;
-  }
-  return casterPayoutCents(job.priceCents ?? 0, job.tipCents ?? 0);
-};
+export const casterOfferPayoutCents = (
+  job: Parameters<typeof jobCasterPayoutCents>[0]
+) => jobCasterPayoutCents(job);

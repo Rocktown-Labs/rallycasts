@@ -23,6 +23,8 @@ import {
   formatJobWhen,
   formatOrderCode,
   getDeliveredVideoId,
+  isRequesterCancellable,
+  isTripFeeStatus,
   jobPlaceLabel,
   needsPayment,
   ORDER_TIMELINE_STEPS,
@@ -40,6 +42,7 @@ import {
   useRespondExtension,
   useSuggestedClips,
   useTipCastingJob,
+  useVideo,
 } from "@/lib/hooks";
 
 const errorText = (error: unknown, fallback: string) =>
@@ -192,6 +195,7 @@ export default function OrderTicketScreen() {
   const rate = useRateCastingJob(jobId);
 
   const deliveredVideoId = getDeliveredVideoId(job);
+  const { data: deliveredVideo } = useVideo(deliveredVideoId ?? "");
   const { data: suggestedData } = useSuggestedClips(
     deliveredVideoId ?? "",
     Boolean(deliveredVideoId)
@@ -317,6 +321,9 @@ export default function OrderTicketScreen() {
     );
   }
 
+  const hasCasterName = Boolean(
+    (job.caster?.displayName ?? job.caster?.name)?.trim()
+  );
   const casterName =
     job.caster?.displayName ?? job.caster?.name ?? "Your caster";
 
@@ -442,9 +449,13 @@ export default function OrderTicketScreen() {
           <View className="mb-4 rounded-xl border border-border/60 bg-surface p-4">
             <View className="flex-row items-center gap-3">
               <View className="h-11 w-11 items-center justify-center rounded-full bg-[#005c23]">
-                <Text className="text-sm font-bold text-white">
-                  {casterName.slice(0, 2).toUpperCase()}
-                </Text>
+                {hasCasterName ? (
+                  <Text className="text-sm font-bold text-white">
+                    {casterName.slice(0, 2).toUpperCase()}
+                  </Text>
+                ) : (
+                  <Ionicons color="#ffffff" name="videocam" size={18} />
+                )}
               </View>
               <View className="flex-1">
                 <Text className="text-sm font-bold text-foreground">{casterName}</Text>
@@ -513,8 +524,12 @@ export default function OrderTicketScreen() {
                 Your raw video
               </Text>
               <RawVideoPlayer
-                durationSeconds={job.rawVideoDurationSeconds}
-                playbackId={job.rawVideoPlaybackId}
+                durationSeconds={
+                  deliveredVideo?.durationSeconds ?? job.rawVideoDurationSeconds
+                }
+                playbackId={
+                  deliveredVideo?.muxPlaybackId ?? job.rawVideoPlaybackId
+                }
                 token={job.rawVideoToken}
               />
               <Text className="mt-2 text-base font-bold text-foreground">
@@ -660,21 +675,31 @@ export default function OrderTicketScreen() {
           </View>
         </View>
 
-        {/* Cancel button */}
+        {/* Cancel button or non-interactive recording/uploading pill */}
         {isRequester &&
-        (cancelPreview?.cancellable ??
-          !["cancelled", "completed", "declined", "failed"].includes(job.status)) ? (
+        isRequesterCancellable(job.status) &&
+        cancelPreview?.cancellable !== false ? (
           <Pressable
             disabled={cancel.isPending}
             onPress={confirmCancel}
             className="mt-4 h-11 items-center justify-center rounded-lg border border-border/60 bg-surface active:opacity-80"
           >
             <Text className="text-sm font-semibold text-red-400">
-              {cancelPreview && !cancelPreview.tripFeeApplies
+              {["draft", "requested", "offered"].includes(job.status) &&
+              !cancelPreview?.tripFeeApplies
                 ? "Cancel · full refund"
-                : "Cancel order"}
+                : cancelPreview?.tripFeeApplies || isTripFeeStatus(job.status)
+                  ? "Cancel order · $10 caster trip fee"
+                  : "Cancel order"}
             </Text>
           </Pressable>
+        ) : isRequester &&
+          (job.status === "recording" || job.status === "uploading") ? (
+          <View className="mt-4 h-11 items-center justify-center rounded-lg border border-border/60 bg-surface/60">
+            <Text className="text-sm font-semibold text-muted">
+              {job.status === "recording" ? "Recording started" : "Uploading video"}
+            </Text>
+          </View>
         ) : null}
       </ScrollView>
 

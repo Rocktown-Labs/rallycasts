@@ -51,6 +51,7 @@ export interface CastingJobCasterInfo {
 }
 
 export interface CastingJob {
+  applicationFeeCents?: number | null;
   cancellationFeeCents?: number | null;
   cancelledBy?: "caster" | "presence" | "requester" | null;
   cancelPreview?: CancelPreview | null;
@@ -74,6 +75,7 @@ export interface CastingJob {
   notes?: string | null;
   package?: CasterPackage | null;
   paymentStatus?: "paid" | "refunded" | "unpaid" | null;
+  payoutCents?: number | null;
   presenceDeadlineAt?: string | null;
   priceCents?: number | null;
   rawVideoDurationSeconds?: number | null;
@@ -240,6 +242,60 @@ export const suggestedTipCents = (baseCents: number, percent: number) =>
 /** Caster receives 90% of base price + 100% of tip. */
 export const casterPayoutCents = (baseCents: number, tipCents = 0) =>
   Math.round(Math.max(0, baseCents) * 0.9) + Math.max(0, tipCents);
+
+/**
+ * Derive caster payout for a job, matching server PR #258 and Web PR #259:
+ * 1) explicit payoutCents, 2) chargedCents + extension - applicationFeeCents,
+ * 3) 90% of base (priceCents - tipCents) + 100% of tipCents.
+ */
+export const jobCasterPayoutCents = (
+  job: Pick<
+    CastingJob,
+    | "applicationFeeCents"
+    | "chargedCents"
+    | "extensionChargedCents"
+    | "payoutCents"
+    | "priceCents"
+    | "tipCents"
+  >
+): number => {
+  if (typeof job.payoutCents === "number" && job.payoutCents > 0) {
+    return job.payoutCents;
+  }
+  if (
+    job.chargedCents &&
+    job.chargedCents > 0 &&
+    typeof job.applicationFeeCents === "number"
+  ) {
+    return Math.max(
+      0,
+      job.chargedCents + (job.extensionChargedCents ?? 0) - job.applicationFeeCents
+    );
+  }
+  const baseCents = Math.max(0, (job.priceCents ?? 0) - (job.tipCents ?? 0));
+  return casterPayoutCents(baseCents, job.tipCents ?? 0);
+};
+
+const REQUESTER_CANCELLABLE_STATUSES: readonly CastingJobStatus[] = [
+  "draft",
+  "requested",
+  "offered",
+  "accepted",
+  "en_route",
+  "arrived",
+];
+
+const TRIP_FEE_STATUSES: readonly CastingJobStatus[] = [
+  "accepted",
+  "en_route",
+  "arrived",
+];
+
+export const isRequesterCancellable = (status: CastingJobStatus): boolean =>
+  REQUESTER_CANCELLABLE_STATUSES.includes(status);
+
+export const isTripFeeStatus = (status: CastingJobStatus): boolean =>
+  TRIP_FEE_STATUSES.includes(status);
 
 export const clampTournamentBlocks = (blocks: number) =>
   Math.min(TOURNAMENT_MAX_BLOCKS, Math.max(1, Math.round(blocks)));

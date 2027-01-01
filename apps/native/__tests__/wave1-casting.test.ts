@@ -8,6 +8,8 @@ import {
   computeRecordingElapsedSeconds,
   formatOrderCode,
   getDeliveredVideoId,
+  isRequesterCancellable,
+  jobCasterPayoutCents,
   suggestedTipCents,
   validateLaterStart,
 } from "../lib/casting";
@@ -213,5 +215,64 @@ describe("Wave 1 Pullfrog review fixes (publish routing, selection, rawVideoId, 
         now
       )
     ).toBe(0);
+  });
+
+  it("computes caster payout without double-counting tip in priceCents", () => {
+    expect(
+      jobCasterPayoutCents({
+        applicationFeeCents: null,
+        chargedCents: null,
+        extensionChargedCents: null,
+        payoutCents: null,
+        priceCents: 6000,
+        tipCents: 1000,
+      })
+    ).toBe(5500);
+
+    expect(
+      jobCasterPayoutCents({
+        applicationFeeCents: 500,
+        chargedCents: 6000,
+        extensionChargedCents: 0,
+        payoutCents: 5500,
+        priceCents: 6000,
+        tipCents: 1000,
+      })
+    ).toBe(5500);
+
+    expect(
+      jobCasterPayoutCents({
+        applicationFeeCents: 500,
+        chargedCents: 6000,
+        extensionChargedCents: 2500,
+        payoutCents: null,
+        priceCents: 6000,
+        tipCents: 1000,
+      })
+    ).toBe(8000);
+  });
+
+  it("gates requester cancel action strictly to pre-recording statuses", () => {
+    for (const status of [
+      "draft",
+      "requested",
+      "offered",
+      "accepted",
+      "en_route",
+      "arrived",
+    ] as const) {
+      expect(isRequesterCancellable(status)).toBe(true);
+    }
+
+    for (const status of [
+      "recording",
+      "uploading",
+      "completed",
+      "cancelled",
+      "declined",
+      "failed",
+    ] as const) {
+      expect(isRequesterCancellable(status)).toBe(false);
+    }
   });
 });
