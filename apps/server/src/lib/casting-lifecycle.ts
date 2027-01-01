@@ -379,13 +379,15 @@ export const castersNear = async (
 /**
  * Send a booking to nearby casters: ASAP bookings at once, held Later
  * bookings once the requester is at the park. Idempotent: only the first
- * call (dispatchedAt unset) inserts offers. Priced orders reach casters once paid, like ASAP requests.
+ * call (dispatchedAt unset) inserts offers. Priced orders reach casters
+ * once paid, like ASAP requests. When no caster could be offered the claim
+ * is released, so the next presence or "I'm here" check tries again.
  */
 export const dispatchCastingJob = async (
   env: CastingEnv,
   db: Db,
   job: CastingJobRow
-): Promise<{ dispatchedAt: Date; offered: number }> => {
+): Promise<{ dispatchedAt: Date | null; offered: number }> => {
   if (job.dispatchedAt) {
     return { dispatchedAt: job.dispatchedAt, offered: 0 };
   }
@@ -410,27 +412,29 @@ export const dispatchCastingJob = async (
         .where(eq(venue.id, job.venueId))
         .limit(1)
     : [];
-  if (!place) {
-    return { dispatchedAt: now, offered: 0 };
-  }
-  const reachable = await castersNear(db, place);
+  const reachable = place ? await castersNear(db, place) : [];
   const nearby = reachable
     .filter((row) => row.userId !== job.requesterUserId)
     .slice(0, CASTER_OFFER_LIMIT);
-  if (nearby.length > 0) {
+  if (!place || nearby.length === 0) {
     await db
-      .insert(castingJobOffer)
-      .values(
-        nearby.map((row) => ({
-          casterUserId: row.userId,
-          distanceMiles: Math.round(row.miles * 10) / 10,
-          expiresAt: new Date(now.getTime() + CASTER_OFFER_WINDOW_MS),
-          id: createId(),
-          jobId: job.id,
-        }))
-      )
-      .onConflictDoNothing();
+      .update(castingJob)
+      .set({ dispatchedAt: null, updatedAt: new Date() })
+      .where(eq(castingJob.id, job.id));
+    return { dispatchedAt: null, offered: 0 };
   }
+  await db
+    .insert(castingJobOffer)
+    .values(
+      nearby.map((row) => ({
+        casterUserId: row.userId,
+        distanceMiles: Math.round(row.miles * 10) / 10,
+        expiresAt: new Date(now.getTime() + CASTER_OFFER_WINDOW_MS),
+        id: createId(),
+        jobId: job.id,
+      }))
+    )
+    .onConflictDoNothing();
   const claimable = job.priceCents === 0 || job.paymentStatus === "paid";
   if (claimable) {
     const hours = `${job.requestedHours} hr${job.requestedHours === 1 ? "" : "s"}`;

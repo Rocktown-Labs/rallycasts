@@ -207,7 +207,8 @@ const applyPaidCastingExtension = async (
   jobId: string,
   hours: number,
   paymentIntentId: string,
-  amountCents: number
+  amountCents: number,
+  stripeSecret?: string
 ) => {
   const [job] = await db
     .select({
@@ -221,6 +222,19 @@ const applyPaidCastingExtension = async (
     .where(eq(castingJob.id, jobId))
     .limit(1);
   if (!job || job.extensionPaymentIntentId === paymentIntentId) {
+    return;
+  }
+  // One paid extension per order: a second paid checkout is refunded in
+  // full instead of stacking hours and overwriting the first charge.
+  if (job.extensionPaymentIntentId) {
+    if (stripeSecret) {
+      await stripeForm(
+        "/v1/refunds",
+        stripeSecret,
+        { payment_intent: paymentIntentId },
+        `cast-ext-dup-refund:${paymentIntentId}`
+      );
+    }
     return;
   }
   const feeCents = Math.round(
@@ -263,7 +277,8 @@ const processCheckoutCompleted = async (
         castingJobId,
         extensionHours,
         paymentIntentId,
-        getNumber(session, "amount_total") ?? 0
+        getNumber(session, "amount_total") ?? 0,
+        stripeSecret
       );
       return;
     }

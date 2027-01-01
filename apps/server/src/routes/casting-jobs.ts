@@ -913,7 +913,9 @@ export const castingJobsRouter = new Hono<AppEnv>()
             "metadata[casting_job_id]": job.id,
             mode: "payment",
             success_url: `${appUrl}/u/casts?checkout=cast_extension_success`,
-          }
+          },
+          // A repeated approve of the same request reuses one session.
+          `cast-ext-checkout:${job.id}:${job.extensionRequestedAt?.getTime() ?? 0}`
         );
         checkoutUrl = typeof session.url === "string" ? session.url : null;
       } catch {

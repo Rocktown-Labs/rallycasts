@@ -381,6 +381,41 @@ describe("Caster on the way and extra time", () => {
       requested_hours: 3,
     });
     expect(Number(after?.ends_at) - Number(before?.ends_at)).toBe(3_600_000);
+
+    // A second paid checkout for the same order is refunded, not stacked.
+    const duplicate = JSON.stringify({
+      data: {
+        object: {
+          amount_total: 2500,
+          id: "cs_ext_2",
+          metadata: { casting_extension_hours: "1", casting_job_id: jobId },
+          mode: "payment",
+          payment_intent: "pi_ext_2",
+          payment_status: "paid",
+        },
+      },
+      id: `evt_${crypto.randomUUID()}`,
+      type: "checkout.session.completed",
+    });
+    const second = await app.request(
+      "/api/v1/stripe/webhook",
+      {
+        body: duplicate,
+        headers: await signStripeWebhook(duplicate),
+        method: "POST",
+      },
+      stripeEnv
+    );
+    expect(second.status).toBe(202);
+    const unchanged = await readJob(jobId);
+    expect(unchanged).toMatchObject({
+      extension_payment_intent_id: "pi_ext_1",
+      requested_hours: 3,
+    });
+    const refunds = stripeCalls(spy, "/v1/refunds");
+    expect(refunds.map((body) => body.get("payment_intent"))).toEqual([
+      "pi_ext_2",
+    ]);
   });
 });
 
@@ -499,6 +534,58 @@ describe("Later bookings wait for the requester at the park", () => {
       env
     );
     expect(((await again.json()) as { offered: number }).offered).toBe(0);
+  });
+
+  it("keeps a held booking open when no caster is near yet", async () => {
+    const venueId = await seedPark();
+    const requester = await signUp("Nia Early");
+    const create = await app.request(
+      "/api/v1/casting-jobs",
+      {
+        body: JSON.stringify({
+          requestedHours: 1,
+          startsAt: new Date(Date.now() + 2 * 3_600_000).toISOString(),
+          venueId,
+        }),
+        headers: {
+          "Content-Type": "application/json",
+          Cookie: requester.cookie,
+        },
+        method: "POST",
+      },
+      env
+    );
+    const { job } = (await create.json()) as { job: { id: string } };
+    const checkIn = () =>
+      app.request(
+        `/api/v1/casting-jobs/${job.id}/arrive`,
+        {
+          body: JSON.stringify({ lat: PARK.latitude, lng: PARK.longitude }),
+          headers: {
+            "Content-Type": "application/json",
+            Cookie: requester.cookie,
+          },
+          method: "POST",
+        },
+        env
+      );
+    const lonely = await checkIn();
+    expect(await lonely.json()).toMatchObject({
+      dispatchedAt: null,
+      offered: 0,
+    });
+    const stored = await readJob(job.id);
+    expect(stored?.dispatched_at).toBeNull();
+
+    // A caster comes online nearby: the next check-in sends the job.
+    await seedCaster("Ola Latecomer", true);
+    const retry = await checkIn();
+    const retried = (await retry.json()) as {
+      dispatchedAt: null | string;
+      offered: number;
+    };
+    expect(retried.offered).toBe(1);
+    expect(retried.dispatchedAt).not.toBeNull();
   });
 
   it("sends an ASAP park booking to nearby casters right away", async () => {
