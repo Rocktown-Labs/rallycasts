@@ -49,7 +49,7 @@ export function ScreenHeader({ showBack = false, subtitle, title }: ScreenHeader
           <Pressable
             hitSlop={8}
             onPress={handleBackPress}
-            className="size-8 items-center justify-center rounded-full bg-surface active:opacity-70"
+            className="size-8 items-center justify-center rounded-full border border-border/70 bg-surface active:opacity-70"
           >
             <Ionicons name="chevron-back" size={20} className="text-foreground" />
           </Pressable>

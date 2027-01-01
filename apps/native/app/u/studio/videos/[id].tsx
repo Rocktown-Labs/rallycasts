@@ -238,7 +238,7 @@ export default function StudioVideoScreen() {
             <View className="mt-5 rounded-xl border border-border/60 bg-surface p-4">
               <View className="flex-row items-center justify-between">
                 <Text className="text-sm font-bold text-foreground">
-                  AI Suggested Clips
+                  Recommended clips
                 </Text>
                 {suggestions.length > 0 ? (
                   <View className="rounded-full bg-[#005c23]/20 px-2.5 py-0.5">
@@ -312,12 +312,12 @@ export default function StudioVideoScreen() {
                     <Ionicons color="#10b981" name="sparkles-outline" size={16} />
                   )}
                   <Text className="text-sm font-semibold text-foreground">
-                    Find rallies with AI
+                    Find recommended clips
                   </Text>
                 </Pressable>
               ) : (
                 <Text className="mt-2 text-xs text-muted">
-                  AI rally suggestions start once your video finishes processing.
+                  Recommended clips show up once your video finishes processing.
                 </Text>
               )}
 

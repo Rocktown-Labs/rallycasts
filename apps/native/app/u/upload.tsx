@@ -222,7 +222,7 @@ export default function UploadVideoScreen() {
             onPress={() => router.replace(`/u/studio/videos/${stage.videoId}`)}
           >
             <Text className="text-sm font-bold text-white">
-              Clip it (AI rallies)
+              Recommended clips
             </Text>
           </Pressable>
           <Pressable
@@ -371,7 +371,7 @@ export default function UploadVideoScreen() {
                 {Math.round(stage.progress * 100)}%
               </Text>
             </View>
-            <View className="mt-3 h-2 overflow-hidden rounded-full bg-background">
+            <View className="mt-3 h-2 overflow-hidden rounded-full bg-surface-secondary">
               <View
                 className="h-full rounded-full bg-[#005c23]"
                 style={{ width: `${Math.round(stage.progress * 100)}%` }}
@@ -405,7 +405,7 @@ export default function UploadVideoScreen() {
         )}
 
         <Text className="text-center text-xs text-muted">
-          Trim while you pick, or clip AI-suggested rallies right after upload.
+          Trim while you pick, or clip recommended rallies right after upload.
         </Text>
       </ScrollView>
     </SafeAreaView>

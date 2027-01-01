@@ -106,7 +106,7 @@ function OfferCard({ hub, offer }: { hub: CasterHub; offer: CasterOffer }) {
       </View>
 
       {/* Countdown bar */}
-      <View className="mt-2 h-1 w-full overflow-hidden rounded-full bg-background">
+      <View className="mt-2 h-1 w-full overflow-hidden rounded-full bg-surface-secondary">
         <View
           className="h-full rounded-full bg-[#005c23]"
           style={{ width: `${(secondsLeft / 30) * 100}%` }}

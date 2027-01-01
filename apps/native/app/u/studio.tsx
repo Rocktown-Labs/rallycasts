@@ -78,7 +78,7 @@ export default function StudioScreen() {
                     contentFit="cover"
                   />
                 ) : (
-                  <View className="h-[54px] w-24 items-center justify-center rounded-lg bg-background">
+                  <View className="h-[54px] w-24 items-center justify-center rounded-lg bg-surface-secondary">
                     <Ionicons name="film-outline" size={20} color="#10b981" />
                   </View>
                 )}

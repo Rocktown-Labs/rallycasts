@@ -89,7 +89,7 @@ export default function NativeClipEditorScreen() {
     video?.durationSeconds ?? job?.rawVideoDurationSeconds ?? 3600
   );
   const streamUrl =
-    playbackData?.playbackUrl ??
+    (playbackData?.playbackUrl?.trim() || "") ||
     (resolveNativePlaybackUrl(video, job?.rawVideoToken) ||
       (job?.rawVideoPlaybackId
         ? `https://stream.mux.com/${encodeURIComponent(job.rawVideoPlaybackId)}.m3u8${
@@ -386,7 +386,7 @@ export default function NativeClipEditorScreen() {
             accessibilityLabel="Close"
             accessibilityRole="button"
             onPress={() => router.back()}
-            className="h-9 w-9 items-center justify-center rounded-full bg-surface"
+            className="h-9 w-9 items-center justify-center rounded-full border border-border/70 bg-surface"
           >
             <Ionicons color="#ffffff" name="close" size={20} />
           </Pressable>
@@ -476,7 +476,7 @@ export default function NativeClipEditorScreen() {
             <View className="flex-row gap-1">
               <Pressable
                 onPress={() => setRange(startSec - 5, endSec)}
-                className="h-8 w-8 items-center justify-center rounded-lg bg-background"
+                className="h-8 w-8 items-center justify-center rounded-lg border border-border/60 bg-background"
               >
                 <Text className="font-bold text-foreground">−</Text>
               </Pressable>
@@ -484,7 +484,7 @@ export default function NativeClipEditorScreen() {
                 onPress={() =>
                   setRange(Math.min(startSec + 5, endSec - MIN_CLIP_SECONDS), endSec)
                 }
-                className="h-8 w-8 items-center justify-center rounded-lg bg-background"
+                className="h-8 w-8 items-center justify-center rounded-lg border border-border/60 bg-background"
               >
                 <Text className="font-bold text-foreground">+</Text>
               </Pressable>
@@ -506,13 +506,13 @@ export default function NativeClipEditorScreen() {
                 onPress={() =>
                   setRange(startSec, Math.max(startSec + MIN_CLIP_SECONDS, endSec - 5))
                 }
-                className="h-8 w-8 items-center justify-center rounded-lg bg-background"
+                className="h-8 w-8 items-center justify-center rounded-lg border border-border/60 bg-background"
               >
                 <Text className="font-bold text-foreground">−</Text>
               </Pressable>
               <Pressable
                 onPress={() => setRange(startSec, endSec + 5)}
-                className="h-8 w-8 items-center justify-center rounded-lg bg-background"
+                className="h-8 w-8 items-center justify-center rounded-lg border border-border/60 bg-background"
               >
                 <Text className="font-bold text-foreground">+</Text>
               </Pressable>
@@ -522,7 +522,7 @@ export default function NativeClipEditorScreen() {
 
         <Text className="mt-2 text-xs text-muted">
           {`Clip length ${formatClipTime(endSec - startSec)}${
-            navigableSuggestions.length > 0 ? " · ▲ AI rally marks" : ""
+            navigableSuggestions.length > 0 ? " · ▲ Recommended marks" : ""
           }`}
         </Text>
 
@@ -562,7 +562,7 @@ export default function NativeClipEditorScreen() {
               <Ionicons color="#10b981" name="sparkles-outline" size={16} />
             )}
             <Text className="text-sm font-semibold text-foreground">
-              Find rallies with AI
+              Find recommended clips
             </Text>
           </Pressable>
         ) : null}
@@ -625,7 +625,7 @@ export default function NativeClipEditorScreen() {
           <View className="mb-4 flex-row items-center gap-3">
             <Pressable
               onPress={() => setPostOpen(false)}
-              className="h-9 w-9 items-center justify-center rounded-full bg-surface"
+              className="h-9 w-9 items-center justify-center rounded-full border border-border/70 bg-surface"
             >
               <Ionicons color="#ffffff" name="chevron-back" size={20} />
             </Pressable>

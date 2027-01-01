@@ -67,7 +67,7 @@ export default function LiveStreamScreen() {
         <View className="space-y-3 p-4">
           <View className="flex-row items-center gap-2">
             <View
-              className={`rounded-full px-2 py-0.5 ${stream.isLive ? "bg-red-500" : "bg-surface"}`}
+              className={`rounded-full px-2 py-0.5 ${stream.isLive ? "bg-red-500" : "border border-border/70 bg-surface"}`}
             >
               <Text className="text-[10px] font-black tracking-wider text-white uppercase">
                 {stream.isLive ? "Live" : "Ended"}

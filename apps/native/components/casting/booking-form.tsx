@@ -257,7 +257,7 @@ export function CastingBookingForm({ initial }: { initial?: RequestWizardInitial
           <Pressable
             accessibilityLabel={step === 2 ? "Back to Step 1" : "Close"}
             accessibilityRole="button"
-            className="h-9 w-9 items-center justify-center rounded-full bg-surface"
+            className="h-9 w-9 items-center justify-center rounded-full border border-border/70 bg-surface"
             onPress={() => (step === 2 ? setStep(1) : router.back())}
           >
             <Ionicons
@@ -399,7 +399,7 @@ export function CastingBookingForm({ initial }: { initial?: RequestWizardInitial
             </Pressable>
 
             {/* Court number pad */}
-            <View className="gap-2 rounded-xl bg-surface/60 p-2">
+            <View className="gap-2 rounded-xl border border-border/60 bg-surface/60 p-2">
               {NUM_PAD_ROWS.map((row, rowIndex) => (
                 // oxlint-disable-next-line no-array-index-key -- Fixed 4x3 keypad rows.
                 <View className="flex-row gap-2" key={rowIndex}>
@@ -413,7 +413,7 @@ export function CastingBookingForm({ initial }: { initial?: RequestWizardInitial
                         accessibilityRole="button"
                         key={key}
                         onPress={() => pressDigit(key)}
-                        className="h-12 flex-1 items-center justify-center rounded-lg bg-surface active:opacity-75"
+                        className="h-12 flex-1 items-center justify-center rounded-lg border border-border/60 bg-surface active:opacity-75"
                       >
                         {key === "back" ? (
                           <Ionicons color="#ffffff" name="backspace-outline" size={20} />
@@ -577,7 +577,7 @@ export function CastingBookingForm({ initial }: { initial?: RequestWizardInitial
                         key={period}
                         onPress={() => setAmpm(period)}
                         className={`items-center rounded-lg py-2.5 ${
-                          active ? "bg-[#005c23]" : "bg-background"
+                          active ? "bg-[#005c23]" : "border border-border/60 bg-background"
                         }`}
                       >
                         <Text
@@ -652,7 +652,7 @@ export function CastingBookingForm({ initial }: { initial?: RequestWizardInitial
                   ? setHours((h) => Math.max(1, h - 1))
                   : setBlocks((b) => Math.max(1, b - 1))
               }
-              className="h-10 w-10 items-center justify-center rounded-lg bg-background"
+              className="h-10 w-10 items-center justify-center rounded-lg border border-border/60 bg-background"
             >
               <Text className="text-xl font-bold text-foreground">−</Text>
             </Pressable>
@@ -676,7 +676,7 @@ export function CastingBookingForm({ initial }: { initial?: RequestWizardInitial
                   ? setHours((h) => Math.min(CASTER_MAX_HOURS, h + 1))
                   : setBlocks((b) => Math.min(TOURNAMENT_MAX_BLOCKS, b + 1))
               }
-              className="h-10 w-10 items-center justify-center rounded-lg bg-background"
+              className="h-10 w-10 items-center justify-center rounded-lg border border-border/60 bg-background"
             >
               <Text className="text-xl font-bold text-foreground">+</Text>
             </Pressable>
