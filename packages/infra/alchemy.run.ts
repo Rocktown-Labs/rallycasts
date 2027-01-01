@@ -85,6 +85,7 @@ export interface ServerEnv {
   ALLOW_DEMO_ENDPOINTS: string;
   BETTER_AUTH_SECRET: string;
   BETTER_AUTH_URL: string;
+  CASTING_ORDER_COORDINATOR: DurableObjectNamespace;
   CHAT_ROOMS: DurableObjectNamespace;
   CORS_ORIGIN: string;
   DB: D1Database;
@@ -267,6 +268,10 @@ export default Alchemy.Stack(
         ...secretBinding("SENTRY_DSN"),
         ...secretBinding("STRIPE_SECRET_KEY"),
         ...secretBinding("STRIPE_WEBHOOK_SECRET"),
+        CASTING_ORDER_COORDINATOR: Cloudflare.DurableObject(
+          "casting-order-coordinator",
+          { className: "CastingOrderCoordinator" }
+        ),
         CHAT_ROOMS: Cloudflare.DurableObject("chat-rooms", {
           className: "ChatRoom",
         }),

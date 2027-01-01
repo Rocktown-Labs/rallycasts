@@ -24,9 +24,9 @@ import previousSnapshotJson from "../../../../packages/db/src/migrations/meta/00
 // @ts-expect-error -- Vite ?raw import (typed by the vitest transform)
 import snapshotJson from "../../../../packages/db/src/migrations/meta/0037_snapshot.json?raw";
 // Live Drizzle tables are compared with the newest snapshot, so later
-// additive migrations (0038 casting orders) do not break this suite.
+// additive migrations (0038 casting orders, 0039 casting completions) do not break this suite.
 // @ts-expect-error -- Vite ?raw import (typed by the vitest transform)
-import headSnapshotJson from "../../../../packages/db/src/migrations/meta/0038_snapshot.json?raw";
+import headSnapshotJson from "../../../../packages/db/src/migrations/meta/0039_snapshot.json?raw";
 // @ts-expect-error -- Vite ?raw import (typed by the vitest transform)
 import journalJson from "../../../../packages/db/src/migrations/meta/_journal.json?raw";
 import { D1_SAFE_BIND_LIMIT } from "./league/chunks";
@@ -554,11 +554,13 @@ describe("0037 D1 bind budget", () => {
     };
     expect(counts).toEqual({
       // 0038 adds code, meetup_code, met_at, mode, presence_deadline_at,
-      // raw_video_id and tip_cents.
-      castingJob: 35,
+      // raw_video_id and tip_cents. 0039 adds the cancel, trip fee,
+      // dispatch hold, reminder and extension columns, plus
+      // video.clip_suggestions_status.
+      castingJob: 46,
       liveStream: 22,
       venueTvDisplay: 15,
-      video: 36,
+      video: 37,
     });
     for (const columns of Object.values(counts)) {
       expect(columns).toBeLessThanOrEqual(D1_SAFE_BIND_LIMIT);
@@ -568,7 +570,7 @@ describe("0037 D1 bind budget", () => {
     expect(MEDIA_ENRICHMENT_ID_CHUNK + 5).toBeLessThanOrEqual(
       D1_SAFE_BIND_LIMIT
     );
-    // A future multi-row video insert may batch at most floor(90 / 36) = 2 rows.
+    // A future multi-row video insert may batch at most floor(90 / 37) = 2 rows.
     expect(Math.floor(D1_SAFE_BIND_LIMIT / counts.video)).toBe(2);
   });
 

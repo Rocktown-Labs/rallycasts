@@ -97,6 +97,7 @@ export { EventCoordinator } from "./durable-objects/event-coordinator";
 export { ChatRoom } from "./durable-objects/chat-room";
 export { UserNotifications } from "./durable-objects/user-notifications";
 export { LeagueCoordinator } from "./durable-objects/league-coordinator";
+export { CastingOrderCoordinator } from "./durable-objects/casting-order-coordinator";
 
 app.use(requestId());
 app.use(timing());

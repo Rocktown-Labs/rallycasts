@@ -1,7 +1,12 @@
 import { createDb } from "@rallycaststv/db";
-import { video, webhookEvent } from "@rallycaststv/db/schema/domain";
+import {
+  castingJob,
+  video,
+  webhookEvent,
+} from "@rallycaststv/db/schema/domain";
 import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
+import type { Context } from "hono";
 import * as HttpStatusCodes from "stoker/http-status-codes";
 
 import { createId } from "../lib/ids";
@@ -13,6 +18,7 @@ import {
   removeSearchDocument,
   upsertSearchDocument,
 } from "../lib/search-index";
+import { queueClipSuggestions } from "../lib/suggested-clips";
 import type { AppEnv } from "../lib/types";
 
 const getRecord = (value: unknown, key: string) => {
@@ -304,6 +310,29 @@ const verifyMuxSignature = async (
   );
 };
 
+/**
+ * Delivered casting footage (or any video a player asked to analyze
+ * before it finished processing) gets AI clip suggestions once ready.
+ */
+const maybeQueueClipSuggestions = async (
+  c: Context<AppEnv>,
+  db: ReturnType<typeof createDb>,
+  updatedVideo: { clipSuggestionsStatus: null | string; id: string }
+) => {
+  let wanted = updatedVideo.clipSuggestionsStatus === "pending";
+  if (!wanted && updatedVideo.clipSuggestionsStatus === null) {
+    const [job] = await db
+      .select({ id: castingJob.id })
+      .from(castingJob)
+      .where(eq(castingJob.rawVideoId, updatedVideo.id))
+      .limit(1);
+    wanted = Boolean(job);
+  }
+  if (wanted) {
+    queueClipSuggestions(c, updatedVideo.id);
+  }
+};
+
 export const muxRouter = new Hono<AppEnv>()
   .get("/status", (c) =>
     c.json(
@@ -468,6 +497,10 @@ export const muxRouter = new Hono<AppEnv>()
       .update(webhookEvent)
       .set({ processedAt: new Date(), status: "processed" })
       .where(eq(webhookEvent.id, webhookEventId ?? ""));
+
+    if (updatedVideo?.status === "ready") {
+      await maybeQueueClipSuggestions(c, db, updatedVideo);
+    }
 
     if (
       updatedVideo?.status === "ready" &&
