@@ -512,3 +512,152 @@ describe("Caster hub", () => {
     expect(requesterHub.caster).toBeNull();
   });
 });
+
+const postJson = (path: string, cookie: string, json: unknown) =>
+  app.request(
+    path,
+    {
+      body: JSON.stringify(json),
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      method: "POST",
+    },
+    env
+  );
+
+const assign = (jobId: string, casterId: string) =>
+  env.DB.prepare(
+    "update casting_job set caster_user_id = ?, status = 'accepted', meetup_code = '4821', code = ? where id = ?"
+  )
+    .bind(casterId, `RC-${crypto.randomUUID().slice(0, 4)}`, jobId)
+    .run();
+
+describe("Casting orders: meet-up code and presence", () => {
+  it("shows the meet-up code to the requester only", async () => {
+    const { caster, jobId, requester } = await setupPaidJobFixture();
+    await assign(jobId, caster.id);
+    const mine = await app.request(
+      `/api/v1/casting-jobs/${jobId}`,
+      { headers: { Cookie: requester.cookie } },
+      env
+    );
+    const theirs = await app.request(
+      `/api/v1/casting-jobs/${jobId}`,
+      { headers: { Cookie: caster.cookie } },
+      env
+    );
+    expect(
+      ((await mine.json()) as { job: { meetupCode: string } }).job.meetupCode
+    ).toBe("4821");
+    expect(
+      ((await theirs.json()) as { job: { meetupCode: null | string } }).job
+        .meetupCode
+    ).toBeNull();
+  });
+
+  it("locks recording until the caster enters the right code", async () => {
+    const { caster, jobId } = await setupPaidJobFixture();
+    await assign(jobId, caster.id);
+    const patch = (status: string) =>
+      app.request(
+        `/api/v1/casting-jobs/${jobId}/status`,
+        {
+          body: JSON.stringify({ status }),
+          headers: {
+            "Content-Type": "application/json",
+            Cookie: caster.cookie,
+          },
+          method: "PATCH",
+        },
+        env
+      );
+
+    const meetup = (code: string) =>
+      postJson(`/api/v1/casting-jobs/${jobId}/meetup`, caster.cookie, { code });
+    const arrived = await patch("arrived");
+    expect(arrived.status).toBe(200);
+    const tooEarly = await patch("recording");
+    expect(tooEarly.status).toBe(409);
+    const wrongCode = await meetup("1111");
+    expect(wrongCode.status).toBe(422);
+    const rightCode = await meetup("4821");
+    expect(rightCode.status).toBe(200);
+    const recording = await patch("recording");
+    expect(recording.status).toBe(200);
+  });
+
+  it("opens a 5-minute window when the requester leaves, and clears it on return", async () => {
+    const { jobId, requester } = await setupPaidJobFixture();
+    const left = await postJson(
+      `/api/v1/casting-jobs/${jobId}/presence`,
+      requester.cookie,
+      {
+        inside: false,
+      }
+    );
+    const body = (await left.json()) as { presenceDeadlineAt: string };
+    const ms = new Date(body.presenceDeadlineAt).getTime() - Date.now();
+    expect(ms).toBeGreaterThan(4 * 60_000);
+    expect(ms).toBeLessThanOrEqual(5 * 60_000);
+
+    const back = await postJson(
+      `/api/v1/casting-jobs/${jobId}/presence`,
+      requester.cookie,
+      {
+        inside: true,
+      }
+    );
+    expect(
+      ((await back.json()) as { presenceDeadlineAt: null }).presenceDeadlineAt
+    ).toBeNull();
+  });
+
+  it("cancels the order once the presence window runs out", async () => {
+    const { jobId, requester } = await setupPaidJobFixture();
+    await env.DB.prepare(
+      "update casting_job set presence_deadline_at = ? where id = ?"
+    )
+      .bind(Date.now() - 1000, jobId)
+      .run();
+    const response = await app.request(
+      `/api/v1/casting-jobs/${jobId}`,
+      { headers: { Cookie: requester.cookie } },
+      env
+    );
+    expect(
+      ((await response.json()) as { job: { status: string } }).job.status
+    ).toBe("cancelled");
+  });
+
+  it("gives new orders a short code and a meet-up code", async () => {
+    const requester = await signUp("Nia Orders");
+    const response = await postJson("/api/v1/casting-jobs", requester.cookie, {
+      priceCents: 6000,
+      requestedHours: 2,
+      startsAt: new Date(Date.now() + 3_600_000).toISOString(),
+    });
+    expect(response.status).toBe(201);
+    const { job } = (await response.json()) as {
+      job: {
+        code: string;
+        meetupCode: string;
+        priceCents: number;
+        tipCents: number;
+      };
+    };
+    expect(job.code).toMatch(/^RC-[2-9A-HJ-NP-Z]{4}$/u);
+    expect(job.meetupCode).toMatch(/^\d{4}$/u);
+    expect(job.priceCents).toBe(6000);
+    expect(job.tipCents).toBe(1000);
+  });
+
+  it("refuses a total that implies a tip over the cap", async () => {
+    const requester = await signUp("Nia Typo");
+    const response = await postJson("/api/v1/casting-jobs", requester.cookie, {
+      // $5,050 for 2 hours: a $5,000 tip, over the $500 cap.
+      priceCents: 505_000,
+      requestedHours: 2,
+      startsAt: new Date(Date.now() + 3_600_000).toISOString(),
+    });
+    expect(response.status).toBe(422);
+  });
+});

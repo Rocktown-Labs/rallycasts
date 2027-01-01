@@ -23,6 +23,10 @@ import migrationSql from "../../../../packages/db/src/migrations/0037_video_moat
 import previousSnapshotJson from "../../../../packages/db/src/migrations/meta/0036_snapshot.json?raw";
 // @ts-expect-error -- Vite ?raw import (typed by the vitest transform)
 import snapshotJson from "../../../../packages/db/src/migrations/meta/0037_snapshot.json?raw";
+// Live Drizzle tables are compared with the newest snapshot, so later
+// additive migrations (0038 casting orders) do not break this suite.
+// @ts-expect-error -- Vite ?raw import (typed by the vitest transform)
+import headSnapshotJson from "../../../../packages/db/src/migrations/meta/0038_snapshot.json?raw";
 // @ts-expect-error -- Vite ?raw import (typed by the vitest transform)
 import journalJson from "../../../../packages/db/src/migrations/meta/_journal.json?raw";
 import { D1_SAFE_BIND_LIMIT } from "./league/chunks";
@@ -75,6 +79,7 @@ interface JournalEntry {
 }
 
 const snapshot = JSON.parse(snapshotJson as string) as Snapshot;
+const headSnapshot = JSON.parse(headSnapshotJson as string) as Snapshot;
 const previousSnapshot = JSON.parse(previousSnapshotJson as string) as Snapshot;
 const journal = JSON.parse(journalJson as string) as {
   entries: JournalEntry[];
@@ -117,7 +122,7 @@ const drizzleColumns = (table: SQLiteTable) => {
 
 const snapshotColumns = (table: string) =>
   Object.fromEntries(
-    Object.values(snapshot.tables[table]?.columns ?? {})
+    Object.values(headSnapshot.tables[table]?.columns ?? {})
       .map((column) => [
         column.name,
         {
@@ -148,7 +153,7 @@ const drizzleIndexes = (table: SQLiteTable) =>
 
 const snapshotIndexes = (table: string) =>
   Object.fromEntries(
-    Object.values(snapshot.tables[table]?.indexes ?? {})
+    Object.values(headSnapshot.tables[table]?.indexes ?? {})
       .map((tableIndex) => [
         tableIndex.name,
         {
@@ -182,7 +187,7 @@ const drizzleForeignKeys = (table: SQLiteTable) =>
 
 const snapshotForeignKeys = (table: string) =>
   Object.fromEntries(
-    Object.values(snapshot.tables[table]?.foreignKeys ?? {})
+    Object.values(headSnapshot.tables[table]?.foreignKeys ?? {})
       .map((foreignKey) => [
         foreignKey.name,
         {
@@ -368,7 +373,9 @@ describe("0037_video_moat_and_tv_display migration SQL", () => {
       const addedIndexes = Object.keys(drizzleIndexes(table))
         .filter(
           (name) =>
-            previousSnapshot.tables[tableName]?.indexes[name] === undefined
+            previousSnapshot.tables[tableName]?.indexes[name] === undefined &&
+            // Indexes from later migrations (0038+) are not 0037's job.
+            snapshot.tables[tableName]?.indexes[name] !== undefined
         )
         .toSorted();
       expect(addedIndexes).toEqual(
@@ -460,7 +467,7 @@ describe("0037_video_moat_and_tv_display migration SQL", () => {
   });
 
   it("publishes a journal entry and snapshot chained to 0036", () => {
-    const entry = journal.entries.at(-1);
+    const entry = journal.entries.find(({ tag }) => tag === MIGRATION_TAG);
     expect(entry).toMatchObject({
       breakpoints: true,
       idx: 37,
@@ -546,7 +553,9 @@ describe("0037 D1 bind budget", () => {
       video: columnCount(video),
     };
     expect(counts).toEqual({
-      castingJob: 28,
+      // 0038 adds code, meetup_code, met_at, mode, presence_deadline_at,
+      // raw_video_id and tip_cents.
+      castingJob: 35,
       liveStream: 22,
       venueTvDisplay: 15,
       video: 36,

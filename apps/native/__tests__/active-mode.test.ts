@@ -365,6 +365,8 @@ describe("park mode", () => {
     expect(casterPrice("hourly", 3)).toEqual({ hours: 3, priceCents: 7500 });
     expect(casterPrice("hourly", 99)).toEqual({ hours: 8, priceCents: 20_000 });
     expect(casterPrice("tournament")).toEqual({ hours: 4, priceCents: 8000 });
+    expect(casterPrice("tournament", 8)).toEqual({ hours: 8, priceCents: 16_000 });
+    expect(casterPrice("tournament", 99)).toEqual({ hours: 12, priceCents: 24_000 });
     expect(TOURNAMENT_BLOCK_SAVINGS_CENTS).toBe(2000);
     expect(casterAvailability(quote)).toBe("2 casters nearby");
     expect(casterTileSub(quote)).toBe("$25/hr · 2 nearby");
