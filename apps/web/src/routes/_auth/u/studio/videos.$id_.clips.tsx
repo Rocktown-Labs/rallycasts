@@ -613,7 +613,7 @@ function RallyNavigator({
             <Sparkles className="size-4" />
           </span>
           <h2 className="font-bold" id="rally-navigator-title">
-            AI rallies
+            Recommended clips
           </h2>
         </div>
         {suggestions.length > 0 ? (
@@ -723,7 +723,7 @@ function RallyNavigatorEmpty({
   if (!canAnalyze) {
     return (
       <p className="text-muted-foreground mt-3 text-sm">
-        Trim by hand below. AI rallies need a ready video of at least{" "}
+        Trim by hand below. Recommended clips need a ready video of at least{" "}
         {SUGGESTED_CLIP_MIN_SECONDS} seconds.
       </p>
     );
@@ -731,11 +731,12 @@ function RallyNavigatorEmpty({
   return (
     <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
       <p className="text-muted-foreground text-sm">
-        No rallies yet. Let AI find them, or trim by hand below.
+        No recommended clips yet. Find rallies automatically, or trim by hand
+        below.
       </p>
       <Button className="rounded-lg" onClick={onAnalyze} type="button">
         <Sparkles className="size-4" />
-        Find rallies with AI
+        Find recommended clips
       </Button>
     </div>
   );

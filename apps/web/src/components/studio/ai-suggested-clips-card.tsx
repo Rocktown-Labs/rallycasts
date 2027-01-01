@@ -26,8 +26,8 @@ interface AiSuggestedClipsCardProps {
 
 const EMPTY_COPY: Record<ClipSuggestionsStatus, string> = {
   failed: "We couldn't find rallies last time. Try again.",
-  none: "Let AI find the rallies worth posting.",
-  pending: "Let AI find the rallies worth posting.",
+  none: "Find the rallies worth posting.",
+  pending: "Find the rallies worth posting.",
   ready: "No rallies found yet. You can still clip it yourself.",
 };
 
@@ -194,7 +194,7 @@ export function AiSuggestedClipsCard({
           type="button"
         >
           <Sparkles className="size-4" />
-          Find rallies with AI
+          Find recommended clips
         </Button>
       </div>
     );
@@ -202,7 +202,7 @@ export function AiSuggestedClipsCard({
     body = (
       <p className="text-muted-foreground text-sm">
         {videoStatus === "ready"
-          ? `Videos need at least ${SUGGESTED_CLIP_MIN_SECONDS} seconds for AI rallies.`
+          ? `Videos need at least ${SUGGESTED_CLIP_MIN_SECONDS} seconds for recommended clips.`
           : "Rallies show up here once the video is ready."}
       </p>
     );
@@ -220,7 +220,7 @@ export function AiSuggestedClipsCard({
         </span>
         <div>
           <h2 className="font-bold" id="ai-suggested-clips-title">
-            AI Suggested Clips
+            Recommended clips
           </h2>
           <p className="text-muted-foreground mt-0.5 text-sm">
             Your best rallies, ready to post in one tap.
