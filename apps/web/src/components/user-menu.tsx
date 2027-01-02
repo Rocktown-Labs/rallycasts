@@ -90,7 +90,7 @@ const UserMenu = ({ collapsed = false }: { collapsed?: boolean }) => {
             }}
           >
             <Video className="text-primary size-3.5" />
-            <span className="text-xs font-medium">Order a Caster ($25/hr)</span>
+            <span className="text-xs font-medium">Get recorded</span>
           </DropdownMenuItem>
           <DropdownMenuItem
             className="flex cursor-pointer items-center gap-2 px-2 py-1.5"
@@ -99,7 +99,7 @@ const UserMenu = ({ collapsed = false }: { collapsed?: boolean }) => {
             }}
           >
             <Calendar className="text-muted-foreground size-3.5" />
-            <span className="text-xs">Casting Requests</span>
+            <span className="text-xs">Orders</span>
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem

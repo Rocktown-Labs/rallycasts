@@ -7,7 +7,6 @@ export const breadcrumbLabels = new Map<string, string>([
   ["/trending", "trending"],
   ["/players", "players"],
   ["/events", "events"],
-  ["/casters", "casters"],
   ["/events/hosts", "hosts"],
   ["/events/hosts/new", "new"],
   ["/hosts", "hosts"],
@@ -23,12 +22,12 @@ export const breadcrumbLabels = new Map<string, string>([
   ["/u/studio/upload", "upload"],
   ["/u/studio/clips", "clips"],
   ["/u/studio/live", "live"],
-  ["/u/casts", "casts"],
+  ["/u/casts", "orders"],
   ["/u/casts/all", "all"],
   ["/u/casts/new", "new"],
-  ["/u/casts/pending", "pending"],
-  ["/u/casts/approved", "approved"],
-  ["/u/casts/completed", "completed"],
+  ["/u/casts/pending", "active"],
+  ["/u/casts/approved", "active"],
+  ["/u/casts/completed", "delivered"],
   ["/u/messages", "messages"],
   ["/u/history", "history"],
   ["/onboarding", "onboarding"],
@@ -117,7 +116,7 @@ export default function Breadcrumbs() {
               className={cn(
                 "inline-flex h-7 items-center justify-center rounded-full px-3.5 text-xs font-semibold transition-all duration-150 active:scale-97",
                 isLast
-                  ? "border border-[#2d6833] bg-[#183e1c] text-[#bcdf21] shadow-xs hover:bg-[#1f4e24] hover:text-[#d4f842]"
+                  ? "border-primary/40 bg-primary/15 text-primary hover:bg-primary/20 border shadow-xs"
                   : "text-muted-foreground hover:bg-muted/50 hover:text-foreground px-2.5"
               )}
             >

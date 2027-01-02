@@ -4,9 +4,11 @@ import {
   CalendarDays,
   ChevronLeft,
   ChevronRight,
+  ClipboardList,
   Radio,
   Swords,
   Trophy,
+  Upload,
   UserSearch,
   Video,
 } from "lucide-react";
@@ -17,19 +19,8 @@ import { toast } from "sonner";
 import {
   busyLevel,
   busyNowLabel,
-  casterAvailability,
-  casterTileSub,
-  casterNeedsPayment,
-  CASTER_HOURLY_CENTS,
-  CASTER_MAX_HOURS,
-  casterPrice,
-  TOURNAMENT_BLOCK_CENTS,
-  TOURNAMENT_BLOCK_HOURS,
-  TOURNAMENT_BLOCK_SAVINGS_CENTS,
-  casterStatusLabel,
   CHALLENGE_DELAYS,
   feeLabel,
-  formatMoney,
   heatCaption,
   hourLabel,
   initials,
@@ -40,7 +31,6 @@ import {
 import type {
   ActiveModeData,
   ActiveModePlayer,
-  CasterPackage,
   MatchMode,
 } from "@/lib/active-mode";
 import type { useActiveMode } from "@/lib/hooks/use-active-mode";
@@ -50,7 +40,7 @@ import { actionClass } from "./tournament-section";
 
 type ActiveMode = ReturnType<typeof useActiveMode>;
 
-export type SheetView = "home" | "challenge" | "caster";
+export type SheetView = "home" | "challenge";
 
 const LEVEL_OPACITY = [0.1, 0.3, 0.5, 0.75, 1] as const;
 const PARK_GREEN = "#005c23";
@@ -267,29 +257,67 @@ export const FindGameTile = ({
   );
 };
 
-/** Park, event and league tiles share the same caster and go-live tiles. */
-export const CasterTile = ({
-  data,
-  onOpen,
+/** A tile for every link-shaped park action. */
+export const LinkTile = ({
+  icon,
+  label,
+  onClose,
+  sub,
+  to,
 }: {
-  data: ActiveModeData;
-  onOpen: () => void;
+  icon: LucideIcon;
+  label: string;
+  onClose: () => void;
+  sub: string;
+  to: "/u/casts/new" | "/u/matches" | "/u/studio/live" | "/u/studio/upload";
 }) => (
-  <Tile
+  <Link className={tileClass} onClick={onClose} to={to}>
+    <TileBody icon={icon} label={label} sub={sub} />
+  </Link>
+);
+
+/** Book a caster to record or live stream your match. */
+export const GetRecordedTile = ({ onClose }: { onClose: () => void }) => (
+  <LinkTile
     icon={Video}
-    label={data.caster ? casterStatusLabel(data.caster) : "Request a caster"}
-    onClick={onOpen}
-    sub={data.caster ? "Tap for details" : casterTileSub(data.casterQuote)}
+    label="Get recorded"
+    onClose={onClose}
+    sub="Book a caster nearby"
+    to="/u/casts/new"
   />
 );
 
 export const GoLiveTile = ({ onClose }: { onClose: () => void }) => (
-  <Link className={tileClass} onClick={onClose} to="/u/studio/live">
-    <TileBody icon={Radio} label="Go live" sub="Stream from your phone" />
-  </Link>
+  <LinkTile
+    icon={Radio}
+    label="Go live"
+    onClose={onClose}
+    sub="Stream from your phone"
+    to="/u/studio/live"
+  />
 );
 
-/** The four park actions: find a game, challenge, caster, go live. */
+export const LogMatchTile = ({ onClose }: { onClose: () => void }) => (
+  <LinkTile
+    icon={ClipboardList}
+    label="Log a match"
+    onClose={onClose}
+    sub="Track scores and results"
+    to="/u/matches"
+  />
+);
+
+export const UploadVideoTile = ({ onClose }: { onClose: () => void }) => (
+  <LinkTile
+    icon={Upload}
+    label="Upload video"
+    onClose={onClose}
+    sub="Add footage from your phone"
+    to="/u/studio/upload"
+  />
+);
+
+/** Six equal park actions: find a game, challenge, get recorded, go live, log, upload. */
 export const ParkTiles = ({
   data,
   mode,
@@ -303,7 +331,7 @@ export const ParkTiles = ({
 }) => {
   const challengeable = data.playersHere.length;
   return (
-    <div className="grid grid-cols-2 gap-2">
+    <div className="grid grid-cols-2 gap-2" data-testid="park-tiles">
       <FindGameTile data={data} mode={mode} />
       <Tile
         icon={Swords}
@@ -315,8 +343,10 @@ export const ParkTiles = ({
             : "Friends and players looking"
         }
       />
-      <CasterTile data={data} onOpen={() => onView("caster")} />
+      <GetRecordedTile onClose={onClose} />
       <GoLiveTile onClose={onClose} />
+      <LogMatchTile onClose={onClose} />
+      <UploadVideoTile onClose={onClose} />
     </div>
   );
 };
@@ -423,193 +453,17 @@ export const ChallengeView = ({
 };
 
 /**
- * Request a caster: by the hour, or the tournament block at events (picked
- * first there). Pay up front, like a ride; the caster is paid out later.
- */
-export const CasterView = ({
-  data,
-  mode,
-  onBack,
-}: {
-  data: ActiveModeData;
-  mode: ActiveMode;
-  onBack: () => void;
-}) => {
-  const [choice, setChoice] = useState<CasterPackage>(
-    data.event ? "tournament" : "hourly"
-  );
-  const [hours, setHours] = useState(1);
-  const price = casterPrice(choice, hours);
-  const job = data.caster;
-
-  const pay = (jobId: string) =>
-    mode.payCaster.mutate(jobId, {
-      onError: (error) => toast.error(error.message || "Payment unavailable"),
-      onSuccess: (url) => {
-        if (url) {
-          window.location.assign(url);
-        }
-      },
-    });
-  const send = () =>
-    mode.requestCaster.mutate(
-      {
-        eventId: data.event?.id,
-        hours: price.hours,
-        matchId: data.event?.nextMatch?.id,
-        package: choice,
-      },
-      {
-        onError: (error) => toast.error(error.message || "Request not sent"),
-        onSuccess: (result) => {
-          if (casterNeedsPayment(result.job)) {
-            pay(result.job.id);
-          } else {
-            toast.success("Request sent to casters nearby");
-          }
-        },
-      }
-    );
-
-  if (job) {
-    return (
-      <div data-testid="caster-status">
-        <BackHeader onBack={onBack} title="Your caster" />
-        <section className="border-border bg-card rounded-xl border p-4">
-          <p className="text-sm font-semibold">{casterStatusLabel(job)}</p>
-          <p className="text-muted-foreground text-xs">
-            {job.requestedHours} hr{job.requestedHours === 1 ? "" : "s"}
-            {job.priceCents > 0 ? ` · ${formatMoney(job.priceCents)}` : ""}
-          </p>
-          <div className="mt-3 grid gap-2">
-            {casterNeedsPayment(job) ? (
-              <button
-                className={actionClass(true)}
-                disabled={mode.payCaster.isPending}
-                onClick={() => pay(job.id)}
-                type="button"
-              >
-                Pay {formatMoney(job.priceCents)} to send
-              </button>
-            ) : null}
-            <Link className={actionClass()} to="/u/casts">
-              Details
-            </Link>
-          </div>
-        </section>
-      </div>
-    );
-  }
-
-  return (
-    <div data-testid="caster-request">
-      <BackHeader onBack={onBack} title="Request a caster" />
-      <p className="text-muted-foreground mb-2 text-xs">
-        {casterAvailability(data.casterQuote)}
-      </p>
-      <div className="grid gap-2">
-        <div
-          className={cn(
-            "flex min-h-12 items-center justify-between gap-2 rounded-xl border px-3 py-2 text-sm",
-            choice === "hourly"
-              ? "border-primary bg-primary/10"
-              : "border-border"
-          )}
-        >
-          <button
-            aria-pressed={choice === "hourly"}
-            className="min-w-0 flex-1 text-left"
-            onClick={() => setChoice("hourly")}
-            type="button"
-          >
-            <span className="block font-semibold">By the hour</span>
-            <span className="text-muted-foreground block text-xs">
-              {formatMoney(CASTER_HOURLY_CENTS)}/hr
-            </span>
-          </button>
-          <span className="flex items-center gap-1">
-            <button
-              aria-label="One hour less"
-              className="hover:bg-muted size-9 rounded-lg text-lg font-bold disabled:opacity-40"
-              disabled={hours <= 1}
-              onClick={() => {
-                setChoice("hourly");
-                setHours((value) => Math.max(1, value - 1));
-              }}
-              type="button"
-            >
-              −
-            </button>
-            <span className="w-10 text-center font-semibold tabular-nums">
-              {hours} hr
-            </span>
-            <button
-              aria-label="One hour more"
-              className="hover:bg-muted size-9 rounded-lg text-lg font-bold disabled:opacity-40"
-              disabled={hours >= CASTER_MAX_HOURS}
-              onClick={() => {
-                setChoice("hourly");
-                setHours((value) => Math.min(CASTER_MAX_HOURS, value + 1));
-              }}
-              type="button"
-            >
-              +
-            </button>
-          </span>
-        </div>
-        {data.event ? (
-          <button
-            aria-pressed={choice === "tournament"}
-            className={cn(
-              "flex min-h-12 items-center justify-between rounded-xl border px-3 py-2 text-left text-sm",
-              choice === "tournament"
-                ? "border-primary bg-primary/10"
-                : "border-border"
-            )}
-            onClick={() => setChoice("tournament")}
-            type="button"
-          >
-            <span>
-              <span className="block font-semibold">
-                Tournament block · {TOURNAMENT_BLOCK_HOURS} hrs
-              </span>
-              <span className="text-muted-foreground block text-xs">
-                Save {formatMoney(TOURNAMENT_BLOCK_SAVINGS_CENTS)}
-              </span>
-            </span>
-            <span className="font-semibold">
-              {formatMoney(TOURNAMENT_BLOCK_CENTS)}
-            </span>
-          </button>
-        ) : null}
-      </div>
-      <button
-        className={cn(actionClass(true), "mt-3 w-full")}
-        disabled={mode.requestCaster.isPending || mode.payCaster.isPending}
-        onClick={send}
-        type="button"
-      >
-        {mode.requestCaster.isPending
-          ? "Sending…"
-          : `Pay ${formatMoney(price.priceCents)} and send`}
-      </button>
-      <p className="text-muted-foreground mt-2 text-center text-[11px]">
-        You pay now. Your caster is paid after the job.
-      </p>
-    </div>
-  );
-};
-
-/**
  * Up to two leagues or events at this park, then the park page for the
  * rest. Leagues first: they are the reason to come back every week.
  */
 export const AtThisPark = ({
   data,
   onClose,
+  onHide,
 }: {
   data: ActiveModeData;
   onClose: () => void;
+  onHide: () => void;
 }) => {
   const rows = [
     ...data.place.leagues.map((league) => ({
@@ -656,14 +510,19 @@ export const AtThisPark = ({
           ))}
         </ul>
       ) : null}
-      <Link
-        className={cn(actionClass(), "mt-2 w-full")}
-        onClick={onClose}
-        params={{ id: data.venue.id }}
-        to="/venues/$id"
-      >
-        Park page
-      </Link>
+      <div className="mt-2 grid grid-cols-2 gap-2">
+        <Link
+          className={actionClass()}
+          onClick={onClose}
+          params={{ id: data.venue.id }}
+          to="/venues/$id"
+        >
+          Park page
+        </Link>
+        <button className={actionClass()} onClick={onHide} type="button">
+          Hide me today
+        </button>
+      </div>
     </section>
   );
 };

@@ -1,6 +1,6 @@
 import { Button } from "@rallycaststv/ui/components/button";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, createFileRoute } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import {
   Calendar,
   Camera,
@@ -204,12 +204,14 @@ function EarnPage() {
             through RallyCasts. Apply once, then offers show up here and in the
             app.
           </p>
-          <Link
-            to="/casters"
+          <a
+            href="https://rallycasts.com/casters"
             className="mt-6 inline-flex rounded-lg bg-[#005c23] px-4 py-2 text-sm font-semibold text-white"
+            rel="noopener noreferrer"
+            target="_blank"
           >
             Become a caster
-          </Link>
+          </a>
         </div>
       </div>
     );

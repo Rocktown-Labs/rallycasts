@@ -29,7 +29,6 @@ export const discoverNavItems = [
   { icon: Users, label: "Players", to: "/players" },
   { icon: Calendar, label: "Events", to: "/events" },
   { icon: ShoppingBag, label: "Shop", to: "/shop" },
-  { icon: Camera, label: "Casters", to: "/casters" },
 ] as const;
 
 export const organizerNavItems = [
@@ -51,7 +50,7 @@ export const accountNavItems = [
   { icon: UploadCloud, label: "Studio", to: "/u/studio" },
   {
     icon: Calendar,
-    label: "Casting Requests",
+    label: "Orders",
     to: "/u/casts/all",
   },
   { icon: MessageSquare, label: "Messages", to: "/u/messages" },
@@ -72,7 +71,7 @@ export const mobileDiscoverItems = [
 export const mobileAccountItems = [
   { icon: LayoutDashboard, label: "Dashboard", to: "/u/me" },
   { icon: UploadCloud, label: "Studio", to: "/u/studio" },
-  { icon: Camera, label: "Requests", to: "/u/casts/all" },
+  { icon: Camera, label: "Orders", to: "/u/casts/all" },
   { icon: MessageSquare, label: "Messages", to: "/u/messages" },
   { icon: ArrowLeft, label: "Back", to: "/" },
 ] as const;
