@@ -54,6 +54,10 @@
         "name": "LEAGUE_COORDINATOR",
         "class_name": "LeagueCoordinator",
       },
+      {
+        "name": "CASTING_ORDER_COORDINATOR",
+        "class_name": "CastingOrderCoordinator",
+      },
     ],
   },
   "queues": {
@@ -84,6 +88,10 @@
     {
       "tag": "v3",
       "new_sqlite_classes": ["LeagueCoordinator"],
+    },
+    {
+      "tag": "v4",
+      "new_sqlite_classes": ["CastingOrderCoordinator"],
     },
   ],
 }

@@ -50,13 +50,13 @@ import {
   latestVenueByUser,
   MAX_GEOFENCE_RADIUS_METERS,
   matchRecord,
-  METERS_PER_MILE,
   pickActiveEvent,
   pickVenueInside,
   PRESENCE_TTL_MS,
   stillInside,
   tournamentState,
 } from "../lib/active-mode";
+import { castersNear } from "../lib/casting-lifecycle";
 import {
   insertWithOrderCode,
   MAX_TIP_CENTS,
@@ -79,8 +79,6 @@ const COURTS_LIMIT = 8;
 const LOOKING_MS = 45 * 60_000;
 const LOOKING_PING_LIMIT = 25;
 const CASTER_OFFER_LIMIT = 10;
-/** Widest service area we search; each caster's own radius still applies. */
-const MAX_CASTER_REACH_MILES = 100;
 const BUSY_HISTORY_DAYS = 28;
 const UPCOMING_DAYS = 30;
 const CLOSED_JOB_STATUSES = [
@@ -796,43 +794,6 @@ const loadPlace = async (
   };
 };
 
-/** Active casters whose service area covers the park, nearest first. */
-const castersNear = async (
-  db: Db,
-  point: { latitude: number; longitude: number }
-) => {
-  const box = boundingBox(point, MAX_CASTER_REACH_MILES * METERS_PER_MILE);
-  const rows = await db
-    .select({
-      baseLatitude: casterProfile.baseLatitude,
-      baseLongitude: casterProfile.baseLongitude,
-      serviceRadiusMiles: casterProfile.serviceRadiusMiles,
-      userId: casterProfile.userId,
-    })
-    .from(casterProfile)
-    .where(
-      and(
-        eq(casterProfile.status, "active"),
-        between(casterProfile.baseLatitude, box.minLat, box.maxLat),
-        between(casterProfile.baseLongitude, box.minLng, box.maxLng)
-      )
-    )
-    .limit(200);
-  return rows
-    .flatMap((row) => {
-      if (row.baseLatitude === null || row.baseLongitude === null) {
-        return [];
-      }
-      const miles =
-        distanceMeters(point, {
-          latitude: row.baseLatitude,
-          longitude: row.baseLongitude,
-        }) / METERS_PER_MILE;
-      return miles <= row.serviceRadiusMiles ? [{ ...row, miles }] : [];
-    })
-    .toSorted((a, b) => a.miles - b.miles);
-};
-
 /** The viewer's open caster request at this park, and a price guide. */
 const loadCaster = async (
   db: Db,
@@ -1369,6 +1330,8 @@ export const activeModeRouter = new Hono<AppEnv>()
       const draft = {
         code: makeOrderCode(),
         courtLabel: input.courtLabel ?? match?.courtLabel ?? null,
+        // Requested from the park, so nearby casters are offered it now.
+        dispatchedAt: now,
         endsAt: new Date(startsAt.getTime() + hours * HOUR_MS),
         id: createId(),
         meetupCode: makeMeetupCode(),

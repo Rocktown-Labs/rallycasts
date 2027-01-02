@@ -34,6 +34,7 @@ export interface AppEnv {
     ALLOW_DEMO_ENDPOINTS?: string;
     BETTER_AUTH_SECRET: string;
     BETTER_AUTH_URL: string;
+    CASTING_ORDER_COORDINATOR: DurableObjectNamespace;
     CHAT_ROOMS: DurableObjectNamespace;
     CORS_ORIGIN?: string;
     EVENT_ACTIVITY_QUEUE?: Queue<EventActivityMessage>;

@@ -197,6 +197,65 @@ const notifyOfferedCasters = async (
   );
 };
 
+/**
+ * Approved extra hours on a paid casting order were paid: extend the
+ * order, and fold the platform fee into the stored split so the caster's
+ * payout on completion includes 90% of the extension. Replays are no-ops.
+ */
+const applyPaidCastingExtension = async (
+  db: ReturnType<typeof createDb>,
+  jobId: string,
+  hours: number,
+  paymentIntentId: string,
+  amountCents: number,
+  stripeSecret?: string
+) => {
+  const [job] = await db
+    .select({
+      applicationFeeCents: castingJob.applicationFeeCents,
+      endsAt: castingJob.endsAt,
+      extensionPaymentIntentId: castingJob.extensionPaymentIntentId,
+      requestedHours: castingJob.requestedHours,
+      startsAt: castingJob.startsAt,
+    })
+    .from(castingJob)
+    .where(eq(castingJob.id, jobId))
+    .limit(1);
+  if (!job || job.extensionPaymentIntentId === paymentIntentId) {
+    return;
+  }
+  // One paid extension per order: a second paid checkout is refunded in
+  // full instead of stacking hours and overwriting the first charge.
+  if (job.extensionPaymentIntentId) {
+    if (stripeSecret) {
+      await stripeForm(
+        "/v1/refunds",
+        stripeSecret,
+        { payment_intent: paymentIntentId },
+        `cast-ext-dup-refund:${paymentIntentId}`
+      );
+    }
+    return;
+  }
+  const feeCents = Math.round(
+    (amountCents * APPLICATION_FEE_BASIS_POINTS) / 10_000
+  );
+  await db
+    .update(castingJob)
+    .set({
+      applicationFeeCents: job.applicationFeeCents + feeCents,
+      endsAt: new Date(
+        (job.endsAt ?? job.startsAt).getTime() + hours * 3_600_000
+      ),
+      extensionChargedCents: amountCents,
+      extensionPaymentIntentId: paymentIntentId,
+      extensionRequestedAt: null,
+      extensionRequestedHours: null,
+      requestedHours: job.requestedHours + hours,
+    })
+    .where(eq(castingJob.id, jobId));
+};
+
 // oxlint-disable-next-line complexity -- Payment validation and registration reconciliation are intentionally explicit.
 const processCheckoutCompleted = async (
   db: ReturnType<typeof createDb>,
@@ -209,6 +268,20 @@ const processCheckoutCompleted = async (
   const castingJobId = metadata ? getString(metadata, "casting_job_id") : null;
   if (castingJobId) {
     const paymentIntentId = getString(session, "payment_intent");
+    const extensionHours = Number(
+      metadata ? getString(metadata, "casting_extension_hours") : null
+    );
+    if (paymentIntentId && extensionHours > 0) {
+      await applyPaidCastingExtension(
+        db,
+        castingJobId,
+        extensionHours,
+        paymentIntentId,
+        getNumber(session, "amount_total") ?? 0,
+        stripeSecret
+      );
+      return;
+    }
     if (paymentIntentId) {
       await db
         .update(castingJob)

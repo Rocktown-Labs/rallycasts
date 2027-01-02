@@ -35,7 +35,8 @@ export const createMuxPlaybackToken = async (
   playbackId: string,
   signingKeyId: string,
   privateKey: string,
-  expiresInSeconds = 60 * 60
+  expiresInSeconds = 60 * 60,
+  audience: "s" | "t" | "v" = "v"
 ): Promise<string> => {
   const key = await crypto.subtle.importKey(
     "pkcs8",
@@ -50,7 +51,7 @@ export const createMuxPlaybackToken = async (
   const payload = base64UrlEncode(
     new TextEncoder().encode(
       JSON.stringify({
-        aud: "v",
+        aud: audience,
         exp: Math.floor(Date.now() / 1000) + expiresInSeconds,
         kid: signingKeyId,
         sub: playbackId,

@@ -11,6 +11,7 @@ import {
   video,
   videoComment,
   videoLike,
+  videoSuggestedClip,
   videoView,
 } from "@rallycaststv/db/schema/domain";
 import { and, desc, eq, inArray, lt, ne, or, sql } from "drizzle-orm";
@@ -38,6 +39,10 @@ import {
   ensureShowcaseVideoInDb,
 } from "../lib/showcase-videos";
 import { extractVideoUuid, slugifyVideoTitle } from "../lib/slugs";
+import {
+  analyzeSuggestedClips,
+  listSuggestedClips,
+} from "../lib/suggested-clips";
 import type { AppEnv } from "../lib/types";
 import { requireAuth } from "../middleware/auth";
 import { requireVerifiedAuth } from "../middleware/security";
@@ -89,17 +94,44 @@ const watchProgressSchema = z.object({
 const CLIP_MIN_SECONDS = 15;
 const CLIP_MAX_SECONDS = 120;
 
+const visibilitySchema = z.enum(["public", "friends", "private"]);
+
 const createClipSchema = z
   .object({
     endTime: z.number().positive(),
     startTime: z.number().min(0),
+    taggedUserIds: z.array(z.string().min(1)).max(20).optional(),
     title: z.string().trim().min(1).max(160),
+    visibility: visibilitySchema.default("public"),
   })
   .refine(({ endTime, startTime }) => endTime > startTime, {
     message: "Clip end time must be after its start time",
   })
   .refine(({ endTime, startTime }) => endTime - startTime <= CLIP_MAX_SECONDS, {
     message: "Clips can be at most 2 minutes long",
+  });
+
+const acceptSuggestedClipSchema = z
+  .object({
+    endSeconds: z.number().positive().optional(),
+    startSeconds: z.number().min(0).optional(),
+    taggedUserIds: z.array(z.string().min(1)).max(20).optional(),
+    title: z.string().trim().min(1).max(160).optional(),
+    visibility: visibilitySchema.default("private"),
+  })
+  .default({ visibility: "private" });
+
+const publishVideoSchema = z
+  .object({
+    clipIds: z.array(z.string().min(1)).max(20).default([]),
+    includeFullMatch: z.boolean().default(true),
+    mode: z.enum(["as_is", "selected"]),
+    taggedUserIds: z.array(z.string().min(1)).max(20).optional(),
+    title: z.string().trim().min(1).max(160),
+    visibility: visibilitySchema.default("public"),
+  })
+  .refine(({ clipIds, mode }) => mode === "as_is" || clipIds.length > 0, {
+    message: "Pick at least one clip to post",
   });
 
 const DEFAULT_VIDEO_PAGE_SIZE = 12;
@@ -333,6 +365,215 @@ const resolveVideoId = async (
     (cand) => slugifyVideoTitle(cand.title) === normalized
   );
   return matched?.id ?? idOrSlug;
+};
+
+type VideoRow = typeof video.$inferSelect;
+type Visibility = z.infer<typeof visibilitySchema>;
+
+class ClipRequestError extends Error {
+  readonly status: 400 | 500 | 502;
+
+  constructor(message: string, status: 400 | 500 | 502) {
+    super(message);
+    this.name = "ClipRequestError";
+    this.status = status;
+  }
+}
+
+const parseTaggedUserIds = (value: null | string) => {
+  if (!value) {
+    return [];
+  }
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
+const withParsedTags = <T extends { taggedUserIds: null | string }>(
+  record: T
+) => ({ ...record, taggedUserIds: parseTaggedUserIds(record.taggedUserIds) });
+
+interface ClipRequest {
+  endTime: number;
+  startTime: number;
+  taggedUserIds?: string[];
+  title: string;
+  visibility: Visibility;
+}
+
+/**
+ * Cuts a clip from the player's own ready video through Mux and stores it
+ * as a new video linked back to the source with its time range.
+ */
+const createClipFromSource = async (
+  db: ReturnType<typeof createDb>,
+  env: AppEnv["Bindings"],
+  sourceVideo: VideoRow,
+  request: ClipRequest
+) => {
+  if (
+    !sourceVideo.muxAssetId ||
+    sourceVideo.status !== "ready" ||
+    request.endTime <= request.startTime ||
+    request.endTime - request.startTime > CLIP_MAX_SECONDS ||
+    (sourceVideo.durationSeconds !== null &&
+      request.endTime > sourceVideo.durationSeconds)
+  ) {
+    throw new ClipRequestError(
+      "The source video is not ready for that clip range",
+      HttpStatusCodes.BAD_REQUEST
+    );
+  }
+  // Clips run 15-120 seconds. Videos shorter than the minimum can still
+  // be clipped whole.
+  if (
+    sourceVideo.durationSeconds !== null &&
+    sourceVideo.durationSeconds >= CLIP_MIN_SECONDS &&
+    request.endTime - request.startTime < CLIP_MIN_SECONDS
+  ) {
+    throw new ClipRequestError(
+      "Clips must be at least 15 seconds long",
+      HttpStatusCodes.BAD_REQUEST
+    );
+  }
+  if (!(env.MUX_TOKEN_ID && env.MUX_TOKEN_SECRET)) {
+    throw new ClipRequestError(
+      "Mux not configured",
+      HttpStatusCodes.INTERNAL_SERVER_ERROR
+    );
+  }
+  const clipId = createId();
+  const playbackPolicy =
+    request.visibility === "public" ? ("public" as const) : ("signed" as const);
+  let muxClip: Awaited<ReturnType<typeof createMuxClip>>;
+  try {
+    muxClip = await createMuxClip(
+      sourceVideo.muxAssetId,
+      request.startTime,
+      request.endTime,
+      env.MUX_TOKEN_ID,
+      env.MUX_TOKEN_SECRET,
+      clipId,
+      playbackPolicy
+    );
+  } catch {
+    throw new ClipRequestError(
+      "Could not create the clip",
+      HttpStatusCodes.BAD_GATEWAY
+    );
+  }
+  const clip = {
+    clipEndSeconds: request.endTime,
+    clipStartSeconds: request.startTime,
+    description: `Clip from ${sourceVideo.title}`,
+    durationSeconds: Math.round(request.endTime - request.startTime),
+    id: clipId,
+    mediaType: "short" as const,
+    muxAssetId: muxClip.assetId,
+    muxPlaybackId: muxClip.playbackId,
+    muxPlaybackPolicy: playbackPolicy,
+    muxStatus: muxClip.status,
+    ownerUserId: sourceVideo.ownerUserId,
+    sourceVideoId: sourceVideo.id,
+    status: "processing" as const,
+    taggedUserIds: request.taggedUserIds?.length
+      ? JSON.stringify(request.taggedUserIds)
+      : null,
+    title: request.title,
+    venueId: sourceVideo.venueId,
+    visibility: request.visibility,
+  };
+  await db.insert(video).values(clip);
+  return withParsedTags(clip);
+};
+
+const loadOwnedVideo = async (
+  db: ReturnType<typeof createDb>,
+  id: string,
+  ownerUserId: string
+) => {
+  const [record] = await db
+    .select()
+    .from(video)
+    .where(
+      and(
+        eq(video.id, id),
+        eq(video.ownerUserId, ownerUserId),
+        ne(video.status, "deleted")
+      )
+    )
+    .limit(1);
+  return record ?? null;
+};
+
+/**
+ * Publishes an existing video: title, visibility and tags, swapping the
+ * Mux playback policy when a ready asset changes between public and
+ * signed. Processing assets are realigned by the Mux ready webhook.
+ */
+const publishExistingVideo = async (
+  db: ReturnType<typeof createDb>,
+  env: AppEnv["Bindings"],
+  record: VideoRow,
+  patch: { taggedUserIds?: string[]; title?: string; visibility: Visibility }
+) => {
+  const desiredPolicy = patch.visibility === "public" ? "public" : "signed";
+  let muxPlaybackId: string | undefined;
+  let muxPlaybackPolicy: "public" | "signed" | undefined;
+  if (
+    record.status === "ready" &&
+    record.muxAssetId &&
+    record.muxPlaybackPolicy !== desiredPolicy
+  ) {
+    if (!(env.MUX_TOKEN_ID && env.MUX_TOKEN_SECRET)) {
+      throw new ClipRequestError(
+        "Mux playback policy is not configured",
+        HttpStatusCodes.INTERNAL_SERVER_ERROR
+      );
+    }
+    try {
+      muxPlaybackId = await replaceMuxAssetPlaybackPolicy(
+        record.muxAssetId,
+        desiredPolicy,
+        env.MUX_TOKEN_ID,
+        env.MUX_TOKEN_SECRET,
+        record.muxPlaybackId
+      );
+    } catch {
+      throw new ClipRequestError(
+        "Could not update video playback policy",
+        HttpStatusCodes.BAD_GATEWAY
+      );
+    }
+    muxPlaybackPolicy = desiredPolicy;
+  }
+  const [updated] = await db
+    .update(video)
+    .set({
+      muxPlaybackId,
+      muxPlaybackPolicy,
+      publishedAt: new Date(),
+      taggedUserIds: patch.taggedUserIds
+        ? JSON.stringify(patch.taggedUserIds)
+        : undefined,
+      title: patch.title,
+      updatedAt: new Date(),
+      visibility: patch.visibility,
+      ...(patch.visibility === "public" ? {} : { thumbnailUrl: null }),
+    })
+    .where(eq(video.id, record.id))
+    .returning();
+  return updated ?? record;
+};
+
+const clipErrorResponse = (error: unknown) => {
+  if (error instanceof ClipRequestError) {
+    return { message: error.message, status: error.status };
+  }
+  throw error;
 };
 
 export const videosRouter = new Hono<AppEnv>()
@@ -763,72 +1004,254 @@ export const videosRouter = new Hono<AppEnv>()
     async (c) => {
       const db = createDb(c.env.DB);
       const { user: authUser } = c.var.authSession;
-      const id = c.req.param("id");
       const data = c.req.valid("json");
-      const [sourceVideo] = await db
-        .select()
-        .from(video)
-        .where(and(eq(video.id, id), eq(video.ownerUserId, authUser.id)))
-        .limit(1);
-
-      if (
-        !sourceVideo?.muxAssetId ||
-        sourceVideo.status !== "ready" ||
-        (sourceVideo.durationSeconds !== null &&
-          data.endTime > sourceVideo.durationSeconds)
-      ) {
+      const sourceVideo = await loadOwnedVideo(
+        db,
+        c.req.param("id"),
+        authUser.id
+      );
+      if (!sourceVideo) {
         return c.json(
           { message: "The source video is not ready for that clip range" },
           HttpStatusCodes.BAD_REQUEST
         );
       }
-
-      // Clips run 15-120 seconds. Videos shorter than the minimum can still
-      // be clipped whole.
+      try {
+        const clip = await createClipFromSource(db, c.env, sourceVideo, data);
+        return c.json({ video: clip }, HttpStatusCodes.CREATED);
+      } catch (error) {
+        const { message, status } = clipErrorResponse(error);
+        return c.json({ message }, status);
+      }
+    }
+  )
+  .get("/:id/suggested-clips", requireAuth, async (c) => {
+    const db = createDb(c.env.DB);
+    const { user: authUser } = c.var.authSession;
+    const record = await loadOwnedVideo(db, c.req.param("id"), authUser.id);
+    if (!record) {
+      return c.json({ message: "Video not found" }, HttpStatusCodes.NOT_FOUND);
+    }
+    const clips = await listSuggestedClips(db, record.id);
+    return c.json(
+      {
+        clips,
+        status: record.clipSuggestionsStatus ?? "none",
+        videoId: record.id,
+      },
+      HttpStatusCodes.OK
+    );
+  })
+  .post(
+    "/:id/suggested-clips/analyze",
+    requireAuth,
+    requireVerifiedAuth,
+    async (c) => {
+      const db = createDb(c.env.DB);
+      const { user: authUser } = c.var.authSession;
+      const record = await loadOwnedVideo(db, c.req.param("id"), authUser.id);
+      if (!record) {
+        return c.json(
+          { message: "Video not found" },
+          HttpStatusCodes.NOT_FOUND
+        );
+      }
+      const result = await analyzeSuggestedClips(c.env, db, record.id);
+      return c.json(
+        { clips: result.clips, status: result.status, videoId: record.id },
+        result.status === "pending"
+          ? HttpStatusCodes.ACCEPTED
+          : HttpStatusCodes.OK
+      );
+    }
+  )
+  .post(
+    "/:id/suggested-clips/:clipId/accept",
+    requireAuth,
+    requireVerifiedAuth,
+    zValidator("json", acceptSuggestedClipSchema),
+    async (c) => {
+      const db = createDb(c.env.DB);
+      const { user: authUser } = c.var.authSession;
+      const data = c.req.valid("json");
+      const record = await loadOwnedVideo(db, c.req.param("id"), authUser.id);
+      const [suggestion] = record
+        ? await db
+            .select()
+            .from(videoSuggestedClip)
+            .where(
+              and(
+                eq(videoSuggestedClip.id, c.req.param("clipId")),
+                eq(videoSuggestedClip.videoId, record.id)
+              )
+            )
+            .limit(1)
+        : [];
+      if (!(record && suggestion)) {
+        return c.json(
+          { message: "Suggested clip not found" },
+          HttpStatusCodes.NOT_FOUND
+        );
+      }
+      if (suggestion.clipVideoId) {
+        return c.json(
+          { message: "This clip was already created" },
+          HttpStatusCodes.CONFLICT
+        );
+      }
+      try {
+        const clip = await createClipFromSource(db, c.env, record, {
+          endTime: data.endSeconds ?? suggestion.endSeconds,
+          startTime: data.startSeconds ?? suggestion.startSeconds,
+          taggedUserIds: data.taggedUserIds,
+          title: data.title ?? suggestion.label,
+          visibility: data.visibility,
+        });
+        const [accepted] = await db
+          .update(videoSuggestedClip)
+          .set({ clipVideoId: clip.id, status: "accepted" })
+          .where(eq(videoSuggestedClip.id, suggestion.id))
+          .returning();
+        return c.json(
+          { suggestion: accepted, video: clip },
+          HttpStatusCodes.CREATED
+        );
+      } catch (error) {
+        const { message, status } = clipErrorResponse(error);
+        return c.json({ message }, status);
+      }
+    }
+  )
+  .post("/:id/suggested-clips/:clipId/dismiss", requireAuth, async (c) => {
+    const db = createDb(c.env.DB);
+    const { user: authUser } = c.var.authSession;
+    const record = await loadOwnedVideo(db, c.req.param("id"), authUser.id);
+    const [dismissed] = record
+      ? await db
+          .update(videoSuggestedClip)
+          .set({ status: "dismissed" })
+          .where(
+            and(
+              eq(videoSuggestedClip.id, c.req.param("clipId")),
+              eq(videoSuggestedClip.videoId, record.id),
+              eq(videoSuggestedClip.status, "suggested")
+            )
+          )
+          .returning()
+      : [];
+    if (!dismissed) {
+      return c.json(
+        { message: "Suggested clip not found" },
+        HttpStatusCodes.NOT_FOUND
+      );
+    }
+    return c.json({ suggestion: dismissed }, HttpStatusCodes.OK);
+  })
+  .post(
+    "/:id/publish",
+    requireAuth,
+    requireVerifiedAuth,
+    zValidator("json", publishVideoSchema),
+    async (c) => {
+      const db = createDb(c.env.DB);
+      const { user: authUser } = c.var.authSession;
+      const data = c.req.valid("json");
+      const record = await loadOwnedVideo(db, c.req.param("id"), authUser.id);
+      if (!record || record.status !== "ready") {
+        return c.json(
+          { message: "The video is not ready to post" },
+          record ? HttpStatusCodes.CONFLICT : HttpStatusCodes.NOT_FOUND
+        );
+      }
+      const suggestions =
+        data.mode === "selected"
+          ? await db
+              .select()
+              .from(videoSuggestedClip)
+              .where(
+                and(
+                  eq(videoSuggestedClip.videoId, record.id),
+                  inArray(videoSuggestedClip.id, data.clipIds),
+                  ne(videoSuggestedClip.status, "dismissed")
+                )
+              )
+          : [];
       if (
-        sourceVideo.durationSeconds !== null &&
-        sourceVideo.durationSeconds >= CLIP_MIN_SECONDS &&
-        data.endTime - data.startTime < CLIP_MIN_SECONDS
+        data.mode === "selected" &&
+        suggestions.length !== new Set(data.clipIds).size
       ) {
         return c.json(
-          { message: "Clips must be at least 15 seconds long" },
+          { message: "Some selected clips were not found" },
           HttpStatusCodes.BAD_REQUEST
         );
       }
-
-      if (!c.env.MUX_TOKEN_ID || !c.env.MUX_TOKEN_SECRET) {
-        return c.json(
-          { message: "Mux not configured" },
-          HttpStatusCodes.INTERNAL_SERVER_ERROR
+      try {
+        const clips = await Promise.all(
+          suggestions.map(async (suggestion) => {
+            const patch = {
+              taggedUserIds: data.taggedUserIds,
+              title: `${data.title} · ${suggestion.label}`.slice(0, 160),
+              visibility: data.visibility,
+            };
+            const existing = suggestion.clipVideoId
+              ? await loadOwnedVideo(db, suggestion.clipVideoId, authUser.id)
+              : null;
+            if (existing) {
+              return withParsedTags(
+                await publishExistingVideo(db, c.env, existing, patch)
+              );
+            }
+            const clip = await createClipFromSource(db, c.env, record, {
+              ...patch,
+              endTime: suggestion.endSeconds,
+              startTime: suggestion.startSeconds,
+            });
+            await db
+              .update(videoSuggestedClip)
+              .set({ clipVideoId: clip.id, status: "accepted" })
+              .where(eq(videoSuggestedClip.id, suggestion.id));
+            return clip;
+          })
         );
+        const publishFull = data.mode === "as_is" || data.includeFullMatch;
+        const fullMatch = publishFull
+          ? await publishExistingVideo(db, c.env, record, {
+              taggedUserIds: data.taggedUserIds,
+              title: data.title,
+              visibility: data.visibility,
+            })
+          : record;
+        if (publishFull && fullMatch.visibility === "public") {
+          const searchRecord = await upsertSearchDocument(db, {
+            content: [fullMatch.title, fullMatch.description]
+              .filter(Boolean)
+              .join("\n"),
+            entityId: fullMatch.id,
+            entityType: "video",
+            metadata: {
+              mediaType: fullMatch.mediaType,
+              ownerUserId: fullMatch.ownerUserId,
+              venueId: fullMatch.venueId,
+            },
+            title: fullMatch.title,
+          });
+          scheduleSearchDocumentIndex(
+            () => c.executionCtx,
+            db,
+            c.env,
+            searchRecord
+          );
+        } else if (publishFull) {
+          await removeSearchDocument(db, c.env, "video", fullMatch.id);
+        }
+        return c.json(
+          { clips, video: withParsedTags(fullMatch) },
+          HttpStatusCodes.OK
+        );
+      } catch (error) {
+        const { message, status } = clipErrorResponse(error);
+        return c.json({ message }, status);
       }
-
-      const clipId = createId();
-      const muxClip = await createMuxClip(
-        sourceVideo.muxAssetId,
-        data.startTime,
-        data.endTime,
-        c.env.MUX_TOKEN_ID,
-        c.env.MUX_TOKEN_SECRET,
-        clipId
-      );
-      const clip = {
-        description: `Clip from ${sourceVideo.title}`,
-        durationSeconds: Math.round(data.endTime - data.startTime),
-        id: clipId,
-        mediaType: "short" as const,
-        muxAssetId: muxClip.assetId,
-        muxPlaybackId: muxClip.playbackId,
-        muxPlaybackPolicy: "public" as const,
-        muxStatus: muxClip.status,
-        ownerUserId: authUser.id,
-        status: "processing" as const,
-        title: data.title,
-        visibility: "public" as const,
-      };
-
-      await db.insert(video).values(clip);
-      return c.json({ video: clip }, HttpStatusCodes.CREATED);
     }
   )
   .get("/:id", async (c) => {

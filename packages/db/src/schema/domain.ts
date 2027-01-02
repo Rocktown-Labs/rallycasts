@@ -181,6 +181,10 @@ export const video = sqliteTable(
   {
     clipEndSeconds: real("clip_end_seconds"),
     clipStartSeconds: real("clip_start_seconds"),
+    /** AI clip suggestions for a raw match video. */
+    clipSuggestionsStatus: text("clip_suggestions_status", {
+      enum: ["pending", "ready", "failed"],
+    }),
     courtLabel: text("court_label"),
     createdAt: timestamp("created_at"),
     description: text("description"),
@@ -1106,6 +1110,16 @@ export const castingJob = sqliteTable(
   "casting_job",
   {
     applicationFeeCents: integer("application_fee_cents").default(0).notNull(),
+    /**
+     * Who cancelled and the caster trip fee kept from the refund: $10 once
+     * a caster accepted, capped at the charge.
+     */
+    cancellationFeeCents: integer("cancellation_fee_cents")
+      .default(0)
+      .notNull(),
+    cancelledBy: text("cancelled_by", {
+      enum: ["requester", "caster", "presence"],
+    }),
     casterUserId: text("caster_user_id").references(
       () => casterProfile.userId,
       {
@@ -1121,6 +1135,10 @@ export const castingJob = sqliteTable(
     courtLabel: text("court_label"),
     createdAt: timestamp("created_at"),
     currency: text("currency").default("usd").notNull(),
+    /** When offers went out. Later bookings wait for the requester to arrive. */
+    dispatchedAt: nullableTimestamp("dispatched_at"),
+    /** When the caster tapped "On my way". */
+    enRouteAt: nullableTimestamp("en_route_at"),
     endsAt: integer("ends_at", { mode: "timestamp_ms" }),
     eventId: text("event_id").references(() => event.id, {
       onDelete: "set null",
@@ -1128,6 +1146,18 @@ export const castingJob = sqliteTable(
     eventMatchId: text("event_match_id").references(() => eventMatch.id, {
       onDelete: "set null",
     }),
+    /** Second Checkout charge for approved extra hours on a paid order. */
+    extensionChargedCents: integer("extension_charged_cents")
+      .default(0)
+      .notNull(),
+    extensionPaymentIntentId: text("extension_payment_intent_id"),
+    /** Extra on-site hours the caster asked for, waiting on the requester. */
+    extensionRequestedAt: nullableTimestamp("extension_requested_at"),
+    extensionRequestedHours: real("extension_requested_hours"),
+    /** Later bookings: casters are dispatched once the requester arrives. */
+    holdForArrival: integer("hold_for_arrival", { mode: "boolean" })
+      .default(false)
+      .notNull(),
     id: text("id").primaryKey(),
     leagueId: text("league_id").references(() => league.id, {
       onDelete: "set null",
@@ -1164,6 +1194,10 @@ export const castingJob = sqliteTable(
     /** The raw recording delivered to the requester (private video). */
     rawVideoId: text("raw_video_id"),
     refundedAt: nullableTimestamp("refunded_at"),
+    /** Refunded to the requester on cancel (charge minus any trip fee). */
+    refundedCents: integer("refunded_cents").default(0).notNull(),
+    /** "Head to the park" reminder for Later bookings. */
+    reminderSentAt: nullableTimestamp("reminder_sent_at"),
     requestedHours: real("requested_hours").notNull(),
     requesterUserId: text("requester_user_id")
       .notNull()
@@ -1175,6 +1209,7 @@ export const castingJob = sqliteTable(
         "requested",
         "offered",
         "accepted",
+        "en_route",
         "declined",
         "cancelled",
         "arrived",
@@ -1208,6 +1243,36 @@ export const castingJob = sqliteTable(
     index("casting_job_league_matchup_idx").on(table.leagueMatchupId),
     index("casting_job_open_idx").on(table.status, table.casterUserId),
   ]
+);
+
+/** AI-suggested rally/highlight segments of a raw match video. */
+export const videoSuggestedClip = sqliteTable(
+  "video_suggested_clip",
+  {
+    /** The clip video made from this suggestion once accepted. */
+    clipVideoId: text("clip_video_id").references(
+      (): AnySQLiteColumn => video.id,
+      { onDelete: "set null" }
+    ),
+    createdAt: timestamp("created_at"),
+    endSeconds: real("end_seconds").notNull(),
+    id: text("id").primaryKey(),
+    label: text("label").notNull(),
+    /** 0 to 1, higher is a stronger highlight. */
+    score: real("score").default(0).notNull(),
+    source: text("source", { enum: ["gemini", "heuristic"] })
+      .default("heuristic")
+      .notNull(),
+    startSeconds: real("start_seconds").notNull(),
+    status: text("status", { enum: ["suggested", "accepted", "dismissed"] })
+      .default("suggested")
+      .notNull(),
+    updatedAt: timestamp("updated_at").$onUpdate(() => new Date()),
+    videoId: text("video_id")
+      .notNull()
+      .references(() => video.id, { onDelete: "cascade" }),
+  },
+  (table) => [index("video_suggested_clip_video_idx").on(table.videoId)]
 );
 
 export const castingJobOffer = sqliteTable(
