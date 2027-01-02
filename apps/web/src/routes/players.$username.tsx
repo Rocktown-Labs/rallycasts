@@ -1879,13 +1879,32 @@ function FeedDetailContent({ item }: { item: FeedItem }) {
   switch (item.type) {
     case "video": {
       const video = item.data as VideoCardData;
+      const aspectRatio = video.mediaType === "short" ? "9 / 16" : "16 / 9";
+      if (video.playbackUrl) {
+        return (
+          <div className="flex size-full items-center justify-center bg-black">
+            <video
+              aria-label={video.title}
+              className="size-full object-contain"
+              controls
+              playsInline
+              poster={getVideoThumbnail(video) ?? undefined}
+              preload="metadata"
+              src={video.playbackUrl}
+              style={{ aspectRatio, maxHeight: "100%", maxWidth: "100%" }}
+            >
+              <track kind="captions" />
+            </video>
+          </div>
+        );
+      }
       return video.muxPlaybackId ? (
         <div className="flex size-full items-center justify-center bg-black">
           <MuxPlayer
             className="size-full"
             playbackId={video.muxPlaybackId}
             style={{
-              aspectRatio: video.mediaType === "short" ? "9 / 16" : "16 / 9",
+              aspectRatio,
               maxHeight: "100%",
               maxWidth: "100%",
             }}

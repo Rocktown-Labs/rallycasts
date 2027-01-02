@@ -10,6 +10,7 @@ import {
 } from "@tanstack/react-router";
 import {
   ChevronLeft,
+  Download,
   Video as VideoIcon,
   MapPin,
   ThumbsUp,
@@ -25,6 +26,7 @@ import { toast } from "sonner";
 
 import { SponsoredPlayer } from "@/components/ads/sponsored-player";
 import { authClient } from "@/lib/auth-client";
+import { clipDownloadName, downloadFile } from "@/lib/download-file";
 import {
   useAddVideoComment,
   useFriends,
@@ -41,6 +43,8 @@ import {
   useVideoSocial,
 } from "@/lib/hooks";
 import { createPlaybackTracker } from "@/lib/playback-tracking";
+import { resolveVideoPlayback } from "@/lib/video-media";
+import type { VideoMediaFields } from "@/lib/video-media";
 
 interface CommentUser {
   id: string;
@@ -210,6 +214,8 @@ interface VideoMetaHeaderProps {
   handleSubscribeToggle: () => void;
   handleLikeToggle: () => void;
   handleShare: () => void;
+  /** Direct R2 clip file; shows a Download button next to Share. */
+  downloadUrl?: string | null;
   isDemo: boolean;
   venue?: {
     id: string;
@@ -239,6 +245,7 @@ function VideoMetaHeader({
   handleSubscribeToggle,
   handleLikeToggle,
   handleShare,
+  downloadUrl,
   isDemo,
   venue,
   taggedUsers,
@@ -351,6 +358,22 @@ function VideoMetaHeader({
             <Share2 className="size-4" />
             Share
           </Button>
+
+          {downloadUrl ? (
+            <a
+              className="border-input bg-background hover:bg-muted inline-flex h-9 touch-manipulation items-center gap-2 rounded-lg border px-4 text-xs font-bold transition-all select-none active:scale-[0.97]"
+              download={clipDownloadName(video.title)}
+              href={downloadUrl}
+              onClick={(event) => {
+                event.preventDefault();
+                void downloadFile(downloadUrl, clipDownloadName(video.title));
+              }}
+              rel="noopener"
+            >
+              <Download className="size-4" />
+              Download
+            </a>
+          ) : null}
         </div>
       </div>
 
@@ -1068,6 +1091,8 @@ function VideoDetailContent({ id }: { id: string }) {
   }
 
   const { video, owner, venue, taggedUsers, relatedVideos } = videoData;
+  const playback = resolveVideoPlayback(video as VideoMediaFields);
+  const clipFileUrl = playback?.kind === "r2" ? playback.url : null;
   const isOwnChannel = Boolean(
     currentUser?.id && owner?.id && currentUser.id === owner.id
   );
@@ -1239,7 +1264,7 @@ function VideoDetailContent({ id }: { id: string }) {
       <div className="grid gap-8 lg:grid-cols-[1fr_360px]">
         <div className="space-y-6">
           <div>
-            {video.muxPlaybackId ? (
+            {playback ? (
               <SponsoredPlayer
                 adContext={{
                   city: venue?.city ?? null,
@@ -1258,19 +1283,20 @@ function VideoDetailContent({ id }: { id: string }) {
                 }}
                 poster={posterUrl}
                 playbackId={video.muxPlaybackId}
+                playbackUrl={clipFileUrl}
                 title={video.title}
                 vertical={video.mediaType === "short"}
                 videoId={video.id}
                 viewerId={currentUser?.id}
               />
             ) : (
-              <div className="flex size-full flex-col items-center justify-center gap-3 bg-[radial-gradient(circle_at_top,hsl(142_100%_18%/.45),transparent_65%)] px-6 text-center text-white">
-                <VideoIcon className="size-12 text-[#bcdf21]" />
+              <div className="bg-muted flex aspect-video w-full flex-col items-center justify-center gap-3 rounded-xl px-6 text-center text-white">
+                <VideoIcon className="text-primary size-12" />
                 <div>
                   <p className="font-bold">Demo video preview</p>
                   <p className="mt-1 max-w-md text-xs text-white/65">
                     This card exercises the real detail layout. Playback appears
-                    here after a Mux-backed video is published.
+                    here once the video is published.
                   </p>
                 </div>
               </div>
@@ -1294,6 +1320,7 @@ function VideoDetailContent({ id }: { id: string }) {
             handleSubscribeToggle={handleSubscribeToggle}
             handleLikeToggle={handleLikeToggle}
             handleShare={handleShare}
+            downloadUrl={clipFileUrl}
             isDemo={isDemoVideo}
             venue={venue}
             taggedUsers={taggedUsers}

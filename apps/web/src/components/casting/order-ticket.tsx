@@ -496,7 +496,7 @@ const RawVideoPanel = ({
         {suggested.length > 0 ? (
           <div data-testid="suggested-clips">
             <p className="text-muted-foreground text-xs font-semibold uppercase">
-              Suggested clips
+              Recommended clips
             </p>
             <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
               {suggested.map((clip) => (

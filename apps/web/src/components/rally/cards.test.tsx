@@ -126,4 +126,42 @@ describe("hover video previews", () => {
     dwell();
     expect(findPreview()?.src).toContain("animated.webp");
   });
+
+  it("uses the R2 previewUrl for clips moved off Mux", () => {
+    render(
+      <VideoCard
+        video={{
+          ...baseVideo,
+          muxPlaybackId: null,
+          playbackUrl: "https://api.example.com/clips/clip-uuid-1/clip.mp4",
+          previewUrl: "https://api.example.com/clips/clip-uuid-1/animated.webp",
+          thumbnailUrl:
+            "https://api.example.com/clips/clip-uuid-1/thumbnail.webp",
+        }}
+      />
+    );
+    const link = getThumbnailLink(/kitchen showdown/iu);
+    fireEvent.pointerEnter(link);
+    dwell();
+    expect(findPreview()?.src).toBe(
+      "https://api.example.com/clips/clip-uuid-1/animated.webp"
+    );
+  });
+
+  it("prefers previewUrl over Mux on short cards", () => {
+    render(
+      <RallyClipCard
+        video={{
+          ...baseVideo,
+          previewUrl: "https://api.example.com/clips/clip-uuid-1/animated.webp",
+        }}
+      />
+    );
+    const link = getThumbnailLink(/kitchen showdown/iu);
+    fireEvent.pointerEnter(link);
+    dwell();
+    const src = findPreview()?.src ?? "";
+    expect(src).toContain("/clips/clip-uuid-1/animated.webp");
+    expect(src).not.toContain("image.mux.com");
+  });
 });
