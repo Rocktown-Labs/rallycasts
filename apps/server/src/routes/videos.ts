@@ -19,16 +19,26 @@ import { Hono } from "hono";
 import * as HttpStatusCodes from "stoker/http-status-codes";
 import { z } from "zod";
 
+import {
+  clipMediaKeyList,
+  getClipBucket,
+  signPrivateClipToken,
+} from "../lib/clip-media";
 import { generateEmbedding } from "../lib/embeddings";
 import { createId } from "../lib/ids";
 import {
   createMuxClip,
   createMuxPlaybackToken,
   deleteMuxAsset,
+  ensureMuxStaticRendition,
   replaceMuxAssetPlaybackPolicy,
 } from "../lib/mux-client";
 import { createNotification } from "../lib/notifications";
-import { toPublicVenue, toPublicVideo } from "../lib/public-data";
+import {
+  resolveMediaBaseUrl,
+  toPublicVenue,
+  toPublicVideo,
+} from "../lib/public-data";
 import {
   removeSearchDocument,
   scheduleSearchDocumentIndex,
@@ -312,11 +322,101 @@ async function resolveVideosRelations(
 }
 
 const toPublicResolvedVideo = (
-  record: Awaited<ReturnType<typeof resolveVideosRelations>>[number]
+  record: Awaited<ReturnType<typeof resolveVideosRelations>>[number],
+  mediaBaseUrl = ""
 ) => ({
-  ...toPublicVideo(record),
+  ...toPublicVideo(record, mediaBaseUrl),
   venue: record.venue ? toPublicVenue(record.venue) : record.venue,
 });
+
+const enrichOwnerVideo = async <
+  T extends {
+    id: string;
+    ownerUserId?: string;
+    r2Key?: null | string;
+    visibility?: string;
+  },
+>(
+  record: T,
+  mediaBaseUrl: string,
+  env: Pick<AppEnv["Bindings"], "BETTER_AUTH_SECRET">
+) => {
+  if (
+    !(typeof record.r2Key === "string" && record.r2Key.startsWith("clips/"))
+  ) {
+    return record;
+  }
+  const playbackUrl = `${mediaBaseUrl}/${record.r2Key}`;
+  const previewUrl = `${mediaBaseUrl}/clips/${record.id}/animated.webp`;
+  if (record.visibility === "public") {
+    return { ...record, playbackUrl, previewUrl };
+  }
+  if (!(env.BETTER_AUTH_SECRET && record.ownerUserId)) {
+    return record;
+  }
+  const token = await signPrivateClipToken(env.BETTER_AUTH_SECRET, {
+    ownerUserId: record.ownerUserId,
+    videoId: record.id,
+  });
+  const query = `?token=${encodeURIComponent(token)}`;
+  return {
+    ...record,
+    playbackUrl: `${playbackUrl}${query}`,
+    previewUrl: `${previewUrl}${query}`,
+  };
+};
+
+interface ClipExportEligibleRecord {
+  id: string;
+  muxAssetId: null | string;
+  muxPlaybackId: null | string;
+  r2Key: null | string;
+  sourceVideoId: null | string;
+  status: string;
+  visibility: string;
+}
+
+/**
+ * Requests a Mux `highest.mp4` static rendition for a clip that just became
+ * public, then hands it to the R2 export queue if the file is already ready.
+ * Best-effort: publishing must still succeed if Mux rejects the request.
+ */
+const ensureClipStaticRenditionExport = async (
+  env: AppEnv["Bindings"],
+  record: ClipExportEligibleRecord
+) => {
+  if (
+    record.sourceVideoId === null ||
+    record.visibility !== "public" ||
+    record.r2Key ||
+    !record.muxAssetId ||
+    !(env.MUX_TOKEN_ID && env.MUX_TOKEN_SECRET)
+  ) {
+    return;
+  }
+  try {
+    const rendition = await ensureMuxStaticRendition(
+      record.muxAssetId,
+      env.MUX_TOKEN_ID,
+      env.MUX_TOKEN_SECRET
+    );
+    if (rendition.status === "ready" && env.CLIP_EXPORT_QUEUE) {
+      await env.CLIP_EXPORT_QUEUE.send({
+        muxAssetId: record.muxAssetId,
+        muxPlaybackId: record.muxPlaybackId,
+        videoId: record.id,
+      });
+    }
+  } catch (error) {
+    console.warn(
+      JSON.stringify({
+        event: "clip_static_rendition_request_failed",
+        message: error instanceof Error ? error.message : "unknown error",
+        videoId: record.id,
+      })
+    );
+  }
+};
 
 /**
  * Resolve a video id that may arrive as a raw UUID, a human-readable slug
@@ -566,7 +666,11 @@ const publishExistingVideo = async (
     })
     .where(eq(video.id, record.id))
     .returning();
-  return updated ?? record;
+  const published = updated ?? record;
+  if (patch.visibility === "public" && record.visibility !== "public") {
+    await ensureClipStaticRenditionExport(env, published);
+  }
+  return published;
 };
 
 const clipErrorResponse = (error: unknown) => {
@@ -624,7 +728,9 @@ export const videosRouter = new Hono<AppEnv>()
     const resultVideos =
       resolved.length === 0 && !cursor
         ? DEFAULT_SHOWCASE_VIDEOS
-        : resolved.map(toPublicResolvedVideo);
+        : resolved.map((record) =>
+            toPublicResolvedVideo(record, resolveMediaBaseUrl(c.env))
+          );
 
     return c.json(
       {
@@ -646,7 +752,17 @@ export const videosRouter = new Hono<AppEnv>()
       .limit(100);
 
     const resolved = await resolveVideosRelations(db, videos);
-    return c.json({ videos: resolved }, HttpStatusCodes.OK);
+    const mediaBaseUrl = resolveMediaBaseUrl(c.env);
+    return c.json(
+      {
+        videos: await Promise.all(
+          resolved.map((record) =>
+            enrichOwnerVideo(record, mediaBaseUrl, c.env)
+          )
+        ),
+      },
+      HttpStatusCodes.OK
+    );
   })
   // oxlint-disable-next-line complexity -- Legacy video feed combines semantic, social, location, freshness, and engagement signals.
   .get("/feed", requireAuth, async (c) => {
@@ -885,7 +1001,9 @@ export const videosRouter = new Hono<AppEnv>()
 
     return c.json({
       mode: semanticScores.size > 0 ? "hybrid" : "fallback",
-      videos: ranked.map(toPublicResolvedVideo),
+      videos: ranked.map((record) =>
+        toPublicResolvedVideo(record, resolveMediaBaseUrl(c.env))
+      ),
     });
   })
   .post("/", requireAuth, zValidator("json", createVideoSchema), async (c) => {
@@ -989,7 +1107,11 @@ export const videosRouter = new Hono<AppEnv>()
     return c.json(
       {
         video: {
-          ...(resolved ?? record),
+          ...(await enrichOwnerVideo(
+            resolved ?? record,
+            resolveMediaBaseUrl(c.env),
+            c.env
+          )),
           editRecipe: parseEditRecipe(record.editRecipe),
         },
       },
@@ -1096,6 +1218,12 @@ export const videosRouter = new Hono<AppEnv>()
       if (suggestion.clipVideoId) {
         return c.json(
           { message: "This clip was already created" },
+          HttpStatusCodes.CONFLICT
+        );
+      }
+      if (suggestion.status === "dismissed") {
+        return c.json(
+          { message: "This suggested clip was dismissed" },
           HttpStatusCodes.CONFLICT
         );
       }
@@ -1361,11 +1489,14 @@ export const videosRouter = new Hono<AppEnv>()
     if (!resolved) {
       return c.json({ message: "Video not found" }, HttpStatusCodes.NOT_FOUND);
     }
-    const publicVideo = toPublicResolvedVideo(resolved);
+    const mediaBaseUrl = resolveMediaBaseUrl(c.env);
+    const publicVideo = toPublicResolvedVideo(resolved, mediaBaseUrl);
     const fallbackRelated =
       relatedVideos.length === 0
         ? DEFAULT_SHOWCASE_VIDEOS.filter((v) => v.id !== id)
-        : relatedVideos.map(toPublicResolvedVideo);
+        : relatedVideos.map((record) =>
+            toPublicResolvedVideo(record, mediaBaseUrl)
+          );
     return c.json(
       {
         owner: publicVideo.owner,
@@ -1391,6 +1522,7 @@ export const videosRouter = new Hono<AppEnv>()
         muxPlaybackId: video.muxPlaybackId,
         muxPlaybackPolicy: video.muxPlaybackPolicy,
         ownerUserId: video.ownerUserId,
+        r2Key: video.r2Key,
         status: video.status,
         visibility: video.visibility,
       })
@@ -1398,11 +1530,39 @@ export const videosRouter = new Hono<AppEnv>()
       .where(eq(video.id, id))
       .limit(1);
 
-    if (!record || record.status !== "ready" || !record.muxPlaybackId) {
+    if (!record || record.status !== "ready") {
       return c.json({ message: "Video not found" }, HttpStatusCodes.NOT_FOUND);
     }
     if (record.visibility !== "public" && record.ownerUserId !== authUser.id) {
       return c.json({ message: "Forbidden" }, HttpStatusCodes.FORBIDDEN);
+    }
+
+    if (typeof record.r2Key === "string" && record.r2Key.startsWith("clips/")) {
+      const playbackUrl = `${resolveMediaBaseUrl(c.env)}/${record.r2Key}`;
+      if (record.visibility === "public") {
+        return c.json({ playbackUrl, source: "r2" }, HttpStatusCodes.OK);
+      }
+      if (!c.env.BETTER_AUTH_SECRET) {
+        return c.json(
+          { message: "Clip playback is unavailable" },
+          HttpStatusCodes.SERVICE_UNAVAILABLE
+        );
+      }
+      const token = await signPrivateClipToken(c.env.BETTER_AUTH_SECRET, {
+        ownerUserId: record.ownerUserId,
+        videoId: id,
+      });
+      return c.json(
+        {
+          playbackUrl: `${playbackUrl}?token=${encodeURIComponent(token)}`,
+          source: "r2",
+        },
+        HttpStatusCodes.OK
+      );
+    }
+
+    if (!record.muxPlaybackId) {
+      return c.json({ message: "Video not found" }, HttpStatusCodes.NOT_FOUND);
     }
 
     if (
@@ -1463,9 +1623,13 @@ export const videosRouter = new Hono<AppEnv>()
       const data = c.req.valid("json");
       const [currentVideo] = await db
         .select({
+          id: video.id,
           muxAssetId: video.muxAssetId,
           muxPlaybackId: video.muxPlaybackId,
           muxPlaybackPolicy: video.muxPlaybackPolicy,
+          r2Key: video.r2Key,
+          sourceVideoId: video.sourceVideoId,
+          status: video.status,
           visibility: video.visibility,
         })
         .from(video)
@@ -1578,6 +1742,14 @@ export const videosRouter = new Hono<AppEnv>()
         .where(and(eq(video.id, id), eq(video.ownerUserId, authUser.id)))
         .limit(1);
 
+      if (
+        updated &&
+        data.visibility === "public" &&
+        currentVideo.visibility !== "public"
+      ) {
+        await ensureClipStaticRenditionExport(c.env, updated);
+      }
+
       if (updated?.status === "ready" && updated.visibility === "public") {
         const searchRecord = await upsertSearchDocument(db, {
           content: [updated.title, updated.description]
@@ -1646,6 +1818,13 @@ export const videosRouter = new Hono<AppEnv>()
           })
         );
       }
+    }
+
+    const clipBucket = getClipBucket(c.env);
+    if (record.r2Key?.startsWith("clips/") && clipBucket) {
+      await Promise.allSettled(
+        clipMediaKeyList(id).map((key) => clipBucket.delete(key))
+      );
     }
 
     await db

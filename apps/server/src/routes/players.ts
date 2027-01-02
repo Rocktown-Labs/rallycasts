@@ -14,7 +14,7 @@ import { alias } from "drizzle-orm/sqlite-core";
 import { Hono } from "hono";
 import * as HttpStatusCodes from "stoker/http-status-codes";
 
-import { toPublicVideo } from "../lib/public-data";
+import { resolveMediaBaseUrl, toPublicVideo } from "../lib/public-data";
 import type { AppEnv } from "../lib/types";
 import { optionalAuth, requireAuth } from "../middleware/auth";
 
@@ -266,7 +266,9 @@ export const playersRouter = new Hono<AppEnv>()
     return c.json(
       {
         challenges: playerChallenges,
-        photos: playerPhotos.map(toPublicVideo),
+        photos: playerPhotos.map((record) =>
+          toPublicVideo(record, resolveMediaBaseUrl(c.env))
+        ),
         player,
         posts: playerPosts,
         stats: {
@@ -278,7 +280,9 @@ export const playersRouter = new Hono<AppEnv>()
           matchCount,
           wins,
         },
-        videos: playerVideos.map(toPublicVideo),
+        videos: playerVideos.map((record) =>
+          toPublicVideo(record, resolveMediaBaseUrl(c.env))
+        ),
       },
       HttpStatusCodes.OK
     );

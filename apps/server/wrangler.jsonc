@@ -74,6 +74,10 @@
         "binding": "EVENT_ACTIVITY_QUEUE",
         "queue": "event-activity",
       },
+      {
+        "binding": "CLIP_EXPORT_QUEUE",
+        "queue": "clip-export",
+      },
     ],
   },
   "migrations": [

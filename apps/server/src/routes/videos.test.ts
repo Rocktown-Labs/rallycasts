@@ -69,6 +69,11 @@ const jsonRequest = (
     env
   );
 
+const mockClipExportQueue = () => {
+  const send = vi.fn().mockResolvedValue();
+  return { queue: { send } as unknown as Queue, send };
+};
+
 describe("videos API", () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -818,5 +823,221 @@ describe("videos API", () => {
       video?: { thumbnailUrl?: string | null };
     };
     expect(frameBody.video?.thumbnailUrl ?? null).toBeNull();
+  });
+
+  it("exposes R2 clip URLs on public videos while hiding internal fields", async () => {
+    const owner = await signUp("R2 Public Clip Owner");
+    const videoId = `r2-public-${crypto.randomUUID()}`;
+    const thumbnailUrl = `http://localhost:3000/clips/${videoId}/thumbnail.webp`;
+    await env.DB.prepare(
+      "insert into video (id, owner_user_id, title, status, visibility, media_type, mux_asset_id, mux_playback_id, mux_playback_policy, mux_status, mux_upload_id, r2_key, thumbnail_url) values (?, ?, 'R2 clip', 'ready', 'public', 'short', 'internal-asset', null, null, 'r2_exported', 'internal-upload', ?, ?)"
+    )
+      .bind(videoId, owner.id, `clips/${videoId}/clip.mp4`, thumbnailUrl)
+      .run();
+
+    const response = await app.request(`/api/v1/videos/${videoId}`, {}, env);
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { video: Record<string, unknown> };
+    expect(body.video).toMatchObject({
+      playbackUrl: `http://localhost:3000/clips/${videoId}/clip.mp4`,
+      previewUrl: `http://localhost:3000/clips/${videoId}/animated.webp`,
+      thumbnailUrl,
+    });
+    for (const hidden of [
+      "editRecipe",
+      "muxAssetId",
+      "muxPlaybackId",
+      "muxPlaybackPolicy",
+      "muxStatus",
+      "muxUploadId",
+      "r2Key",
+    ]) {
+      expect(body.video).not.toHaveProperty(hidden);
+    }
+  });
+
+  it("enriches owner /me and studio responses with R2 clip URLs", async () => {
+    const owner = await signUp("R2 Owner Enrichment");
+    const clipId = `r2-owner-clip-${crypto.randomUUID()}`;
+    await env.DB.prepare(
+      "insert into video (id, owner_user_id, title, status, visibility, media_type, mux_status, r2_key) values (?, ?, 'Owner R2 clip', 'ready', 'public', 'short', 'r2_exported', ?)"
+    )
+      .bind(clipId, owner.id, `clips/${clipId}/clip.mp4`)
+      .run();
+    const rawId = `non-clip-${crypto.randomUUID()}`;
+    await env.DB.prepare(
+      "insert into video (id, owner_user_id, title, status, visibility, media_type, mux_asset_id, mux_playback_id, mux_playback_policy) values (?, ?, 'Raw match', 'ready', 'public', 'video', 'asset-raw', 'pb-raw', 'public')"
+    )
+      .bind(rawId, owner.id)
+      .run();
+
+    const meResponse = await app.request(
+      "/api/v1/videos/me",
+      { headers: { Cookie: owner.cookie } },
+      env
+    );
+    expect(meResponse.status).toBe(200);
+    const me = (await meResponse.json()) as {
+      videos: Record<string, unknown>[];
+    };
+    const meClip = me.videos.find((video) => video.id === clipId);
+    expect(meClip).toMatchObject({
+      playbackUrl: `http://localhost:3000/clips/${clipId}/clip.mp4`,
+      previewUrl: `http://localhost:3000/clips/${clipId}/animated.webp`,
+      r2Key: `clips/${clipId}/clip.mp4`,
+    });
+    const meRaw = me.videos.find((video) => video.id === rawId);
+    expect(meRaw).not.toHaveProperty("playbackUrl");
+    expect(meRaw).not.toHaveProperty("previewUrl");
+
+    const studioResponse = await app.request(
+      `/api/v1/videos/${clipId}/studio`,
+      { headers: { Cookie: owner.cookie } },
+      env
+    );
+    expect(studioResponse.status).toBe(200);
+    const studio = (await studioResponse.json()) as {
+      video: Record<string, unknown>;
+    };
+    expect(studio.video).toMatchObject({
+      playbackUrl: `http://localhost:3000/clips/${clipId}/clip.mp4`,
+      previewUrl: `http://localhost:3000/clips/${clipId}/animated.webp`,
+    });
+  });
+
+  it("returns the R2 playback URL for an exported clip even without a Mux playback ID", async () => {
+    const owner = await signUp("R2 Playback Owner");
+    await markEmailVerified(owner.id);
+    const videoId = `r2-playback-${crypto.randomUUID()}`;
+    await env.DB.prepare(
+      "insert into video (id, owner_user_id, title, status, visibility, media_type, mux_asset_id, mux_playback_id, mux_playback_policy, mux_status, r2_key) values (?, ?, 'R2 playback clip', 'ready', 'public', 'short', null, null, null, 'r2_exported', ?)"
+    )
+      .bind(videoId, owner.id, `clips/${videoId}/clip.mp4`)
+      .run();
+
+    const response = await app.request(
+      `/api/v1/videos/${videoId}/playback`,
+      { headers: { Cookie: owner.cookie } },
+      env
+    );
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      playbackUrl: `http://localhost:3000/clips/${videoId}/clip.mp4`,
+      source: "r2",
+    });
+  });
+
+  it("deletes only the three R2 clip objects when deleting an exported clip", async () => {
+    const owner = await signUp("R2 Delete Owner");
+    const videoId = `r2-delete-${crypto.randomUUID()}`;
+    await env.DB.prepare(
+      "insert into video (id, owner_user_id, title, status, visibility, media_type, mux_status, r2_key) values (?, ?, 'R2 delete clip', 'ready', 'public', 'short', 'r2_exported', ?)"
+    )
+      .bind(videoId, owner.id, `clips/${videoId}/clip.mp4`)
+      .run();
+    const deletedKeys = [
+      `clips/${videoId}/clip.mp4`,
+      `clips/${videoId}/thumbnail.webp`,
+      `clips/${videoId}/animated.webp`,
+    ];
+    const keptKeys = [`clips/${videoId}/other.bin`, "images/keep.txt"];
+    await Promise.all(
+      [...deletedKeys, ...keptKeys].map((key) =>
+        env.MEDIA_BUCKET.put(key, "data")
+      )
+    );
+
+    const response = await app.request(
+      `/api/v1/videos/${videoId}`,
+      { headers: { Cookie: owner.cookie }, method: "DELETE" },
+      env
+    );
+    expect(response.status).toBe(200);
+
+    await Promise.all(
+      deletedKeys.map(async (key) => {
+        expect(await env.MEDIA_BUCKET.head(key), key).toBeNull();
+      })
+    );
+    await Promise.all(
+      keptKeys.map(async (key) => {
+        expect(await env.MEDIA_BUCKET.head(key), key).not.toBeNull();
+      })
+    );
+    const stored = await env.DB.prepare("select status from video where id = ?")
+      .bind(videoId)
+      .first<{ status: string }>();
+    expect(stored?.status).toBe("deleted");
+  });
+
+  it("requests a static rendition and queues export when a private clip is patched public", async () => {
+    const owner = await signUp("Clip Publish Render Owner");
+    await markEmailVerified(owner.id);
+    const sourceId = `source-${crypto.randomUUID()}`;
+    await env.DB.prepare(
+      "insert into video (id, owner_user_id, title, status, visibility) values (?, ?, 'Source match', 'ready', 'private')"
+    )
+      .bind(sourceId, owner.id)
+      .run();
+    const clipId = `clip-render-${crypto.randomUUID()}`;
+    const assetId = `asset-${clipId}`;
+    await env.DB.prepare(
+      "insert into video (id, owner_user_id, title, status, visibility, media_type, source_video_id, mux_asset_id, mux_playback_id, mux_playback_policy, mux_status) values (?, ?, 'Private clip', 'ready', 'private', 'short', ?, ?, 'old-signed', 'signed', 'ready')"
+    )
+      .bind(clipId, owner.id, sourceId, assetId)
+      .run();
+    const { queue, send } = mockClipExportQueue();
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        Response.json({ data: { id: assetId, playback_ids: [] } })
+      )
+      .mockResolvedValueOnce(
+        Response.json({ data: { id: "new-public", policy: "public" } })
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(
+        Response.json({ data: { status: "ready" } }, { status: 201 })
+      );
+
+    const response = await app.request(
+      `/api/v1/videos/${clipId}`,
+      {
+        body: JSON.stringify({ visibility: "public" }),
+        headers: {
+          "Content-Type": "application/json",
+          Cookie: owner.cookie,
+        },
+        method: "PATCH",
+      },
+      { ...env, CLIP_EXPORT_QUEUE: queue }
+    );
+    expect(response.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledWith(
+      `https://api.mux.com/video/v1/assets/${assetId}/static-renditions`,
+      expect.objectContaining({
+        body: JSON.stringify({ resolution: "highest" }),
+        method: "POST",
+      })
+    );
+    expect(send).toHaveBeenCalledWith({
+      muxAssetId: assetId,
+      muxPlaybackId: "new-public",
+      videoId: clipId,
+    });
+    const stored = await env.DB.prepare(
+      "select visibility, mux_playback_policy, mux_playback_id from video where id = ?"
+    )
+      .bind(clipId)
+      .first<{
+        mux_playback_id: string;
+        mux_playback_policy: string;
+        visibility: string;
+      }>();
+    expect(stored).toEqual({
+      mux_playback_id: "new-public",
+      mux_playback_policy: "public",
+      visibility: "public",
+    });
   });
 });

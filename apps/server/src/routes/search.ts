@@ -19,7 +19,11 @@ import {
   signDisplayTracking,
 } from "../lib/ads";
 import { generateEmbedding } from "../lib/embeddings";
-import { toPublicVenue, toPublicVideo } from "../lib/public-data";
+import {
+  resolveMediaBaseUrl,
+  toPublicVenue,
+  toPublicVideo,
+} from "../lib/public-data";
 import { backfillSearchDocuments } from "../lib/search-backfill";
 import type { AppEnv } from "../lib/types";
 import { optionalAuth, requireAuth } from "../middleware/auth";
@@ -222,7 +226,7 @@ export const searchRouter = new Hono<AppEnv>()
       );
     const videos = mergeById(orderedSemanticVideos, keywordVideos)
       .slice(0, 6)
-      .map(toPublicVideo);
+      .map((record) => toPublicVideo(record, resolveMediaBaseUrl(c.env)));
     const keywordPosts =
       type === "all" || type === "posts"
         ? await db

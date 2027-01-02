@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import app from "../index";
 
@@ -59,6 +59,63 @@ const pngFile = (contents: Uint8Array = new Uint8Array([1, 2, 3])) =>
     "logo.png",
     { type: "image/png" }
   );
+
+describe("Mux upload API", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("creates basic-quality uploads and marks drafts pending for clip suggestions", async () => {
+    const user = await verifiedUser("Mux Pending Uploader");
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      Response.json(
+        {
+          data: {
+            id: "mux-upload-pending",
+            new_asset_settings: { playback_policy: ["public"] },
+            status: "waiting",
+            url: "https://storage.googleapis.com/video-upload-pending",
+          },
+        },
+        { status: 201 }
+      )
+    );
+
+    const response = await app.request(
+      "/api/v1/upload/mux",
+      {
+        body: JSON.stringify({ title: "Pending upload" }),
+        headers: {
+          "Content-Type": "application/json",
+          Cookie: user.cookie,
+        },
+        method: "POST",
+      },
+      { ...env, MUX_TOKEN_ID: "mux-token", MUX_TOKEN_SECRET: "mux-secret" }
+    );
+
+    expect(response.status).toBe(201);
+    const body = (await response.json()) as {
+      uploadId: string;
+      video: { clipSuggestionsStatus: string; id: string };
+    };
+    expect(body.uploadId).toBe("mux-upload-pending");
+    expect(body.video.clipSuggestionsStatus).toBe("pending");
+
+    const uploadBody = JSON.parse(
+      String((fetchMock.mock.calls[0]?.[1] as RequestInit | undefined)?.body)
+    ) as { new_asset_settings: Record<string, unknown> };
+    expect(uploadBody.new_asset_settings).toMatchObject({
+      playback_policy: ["public"],
+      video_quality: "basic",
+    });
+
+    const stored = await env.DB.prepare(
+      "select clip_suggestions_status from video where id = ?"
+    )
+      .bind(body.video.id)
+      .first<{ clip_suggestions_status: null | string }>();
+    expect(stored?.clip_suggestions_status).toBe("pending");
+  });
+});
 
 describe("image upload API", () => {
   it("rejects unauthenticated uploads", async () => {

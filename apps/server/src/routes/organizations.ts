@@ -18,7 +18,7 @@ import { z } from "zod";
 
 import { isPlatformAdminUser } from "../lib/admin";
 import { createId } from "../lib/ids";
-import { toPublicVideo } from "../lib/public-data";
+import { resolveMediaBaseUrl, toPublicVideo } from "../lib/public-data";
 import type { AppEnv } from "../lib/types";
 import { optionalAuth, requireAuth } from "../middleware/auth";
 import {
@@ -312,7 +312,9 @@ export const organizationsRouter = new Hono<AppEnv>()
         organization: toPublicOrganization(record),
         posts: formattedPosts,
         userRole: userMembership?.role ?? null,
-        videos: videos.map(toPublicVideo),
+        videos: videos.map((videoRecord) =>
+          toPublicVideo(videoRecord, resolveMediaBaseUrl(c.env))
+        ),
       },
       HttpStatusCodes.OK
     );

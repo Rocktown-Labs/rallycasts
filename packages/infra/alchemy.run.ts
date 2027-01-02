@@ -87,6 +87,8 @@ export interface ServerEnv {
   BETTER_AUTH_URL: string;
   CASTING_ORDER_COORDINATOR: DurableObjectNamespace;
   CHAT_ROOMS: DurableObjectNamespace;
+  CLIP_EXPORT_QUEUE: Queue;
+  CLIPS_BUCKET: R2Bucket;
   CORS_ORIGIN: string;
   DB: D1Database;
   E2E_SEED_TOKEN: string;
@@ -139,6 +141,7 @@ export default Alchemy.Stack(
     providers: Layer.mergeAll(Cloudflare.providers(), GitHub.providers()),
     state: Cloudflare.state(),
   },
+  // oxlint-disable-next-line complexity -- Stack composition declares every Worker binding and resource in one generator.
   Effect.gen(function* props() {
     const rawStage: string = yield* Stage;
     const stage = rawStage === "ubuntu" ? "prod" : (rawStage ?? "dev");
@@ -187,6 +190,16 @@ export default Alchemy.Stack(
         }).pipe(RemovalPolicy.retain())
       : undefined;
 
+    // Exported clips are revocable, so every stage keeps them in a private
+    // bucket with no public custom domain. Only the visibility-checked
+    // `/clips` Worker route can read them. Preview stages use their own
+    // per-stage bucket so they never write into the shared public media bucket.
+    const clipsBucket = mediaBucket
+      ? yield* Cloudflare.R2.Bucket("clips-v1", {
+          name: physicalName("rallycasts-clips", isProd, stage),
+        }).pipe(RemovalPolicy.retain())
+      : undefined;
+
     const geofenceDeadLetterQueue = yield* Cloudflare.Queues.Queue(
       "geofence-events-dlq",
       { name: physicalName("rallycasts-geofence-events-dlq", isProd, stage) }
@@ -209,6 +222,13 @@ export default Alchemy.Stack(
     const adsQueue = yield* Cloudflare.Queues.Queue("ads-events", {
       name: physicalName("rallycasts-ads-events", isProd, stage),
     });
+    const clipExportDeadLetterQueue = yield* Cloudflare.Queues.Queue(
+      "clip-export-dlq",
+      { name: physicalName("rallycasts-clip-export-dlq", isProd, stage) }
+    );
+    const clipExportQueue = yield* Cloudflare.Queues.Queue("clip-export", {
+      name: physicalName("rallycasts-clip-export", isProd, stage),
+    });
 
     // Worker-only send_email binding on the onboarded mail.rallycasts.com
     // subdomain; no cloud-side resource is provisioned.
@@ -229,6 +249,8 @@ export default Alchemy.Stack(
         ...(isProd ? {} : { ALLOW_DEMO_ENDPOINTS: "true" }),
         ...secretBinding("BETTER_AUTH_SECRET"),
         BETTER_AUTH_URL: serverWorkerUrl,
+        CLIP_EXPORT_QUEUE: clipExportQueue,
+        ...(clipsBucket ? { CLIPS_BUCKET: clipsBucket } : {}),
         CORS_ORIGIN: corsOrigin,
         DB: db,
         ...(isProd ? {} : secretBinding("E2E_SEED_TOKEN")),
@@ -305,6 +327,25 @@ export default Alchemy.Stack(
       name: physicalName("rallycasts-ads-events", isProd, stage),
       observability,
     });
+
+    const clipExportWorker = yield* Cloudflare.Worker(
+      "rallycasts-clip-export",
+      {
+        ...workerDefaults,
+        env: {
+          BETTER_AUTH_URL: serverWorkerUrl,
+          ...(clipsBucket ? { CLIPS_BUCKET: clipsBucket } : {}),
+          DB: db,
+          ...(mediaBucket ? { MEDIA_BUCKET: mediaBucket } : {}),
+          ...secretBinding("MUX_TOKEN_ID"),
+          ...secretBinding("MUX_TOKEN_SECRET"),
+          ...plainBinding("R2_PUBLIC_URL"),
+        },
+        main: "../../apps/server/src/queues/clip-export.ts",
+        name: physicalName("rallycasts-clip-export", isProd, stage),
+        observability,
+      }
+    );
 
     const geofenceEventsWorker = yield* Cloudflare.Worker(
       "rallycasts-geofence-events",
@@ -411,6 +452,19 @@ export default Alchemy.Stack(
       settings: {
         batchSize: 100,
         maxConcurrency: 5,
+        maxRetries: 5,
+        maxWaitTimeMs: 5000,
+        retryDelay: 60,
+      },
+    });
+
+    yield* Cloudflare.Queues.Consumer("clip-export-consumer", {
+      deadLetterQueue: clipExportDeadLetterQueue.queueName,
+      queueId: clipExportQueue.queueId,
+      scriptName: clipExportWorker.workerName,
+      settings: {
+        batchSize: 1,
+        maxConcurrency: 3,
         maxRetries: 5,
         maxWaitTimeMs: 5000,
         retryDelay: 60,
