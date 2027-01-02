@@ -142,7 +142,7 @@ function PresenceCountdownSheet({
             {`You left the park area. We'll cancel in ${mins}:${String(remSecs).padStart(2, "0")} if we don't hear from you.`}
           </Text>
 
-          <View className="mt-4 h-1.5 w-full overflow-hidden rounded-full bg-surface">
+          <View className="mt-4 h-1.5 w-full overflow-hidden rounded-full bg-surface-secondary">
             <View
               className="h-full rounded-full bg-amber-400"
               style={{ width: `${pct}%` }}
@@ -339,7 +339,7 @@ export default function OrderTicketScreen() {
             accessibilityLabel="Back"
             accessibilityRole="button"
             onPress={() => router.back()}
-            className="h-9 w-9 items-center justify-center rounded-full bg-surface"
+            className="h-9 w-9 items-center justify-center rounded-full border border-border/70 bg-surface"
           >
             <Ionicons color="#ffffff" name="chevron-back" size={20} />
           </Pressable>
@@ -573,7 +573,7 @@ export default function OrderTicketScreen() {
                     </Text>
                     <View className="rounded-full bg-[#005c23]/20 px-2.5 py-0.5">
                       <Text className="text-[11px] font-bold text-emerald-400">
-                        {`AI · ${suggestions.length} rallies found`}
+                        {`Recommended · ${suggestions.length} clips`}
                       </Text>
                     </View>
                   </View>

@@ -17,11 +17,15 @@ export const VISIBILITY_OPTIONS: {
 ];
 
 export interface StudioVideo {
+  clipSuggestionsStatus?: "pending" | "ready" | "failed" | null;
   description?: string | null;
   durationSeconds?: number | null;
   id: string;
   muxPlaybackId?: string | null;
+  playbackUrl?: string | null;
+  previewUrl?: string | null;
   publishedAt?: string | null;
+  sourceVideoId?: string | null;
   status?: string | null;
   thumbnailUrl?: string | null;
   title: string;
@@ -32,7 +36,7 @@ export const MAX_VIDEO_TITLE = 160;
 export const MAX_VIDEO_DESCRIPTION = 2000;
 
 export const isPublishable = (video: StudioVideo) =>
-  video.status === "ready" && Boolean(video.muxPlaybackId);
+  video.status === "ready" && Boolean(video.muxPlaybackId || video.playbackUrl);
 
 export const studioStatus = (video: StudioVideo) => {
   if (video.publishedAt) {

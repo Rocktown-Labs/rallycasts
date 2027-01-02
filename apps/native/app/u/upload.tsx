@@ -214,14 +214,25 @@ export default function UploadVideoScreen() {
             Uploaded
           </Text>
           <Text className="mt-1 text-center text-sm text-muted">
-            We're getting it ready to stream. It plays in a minute or two.
+            We're preparing your video and finding highlight rallies.
           </Text>
           <Pressable
             accessibilityRole="button"
             className="mt-5 w-full items-center rounded-lg bg-[#005c23] py-3 active:opacity-80"
+            onPress={() => router.replace(`/u/studio/videos/${stage.videoId}`)}
+          >
+            <Text className="text-sm font-bold text-white">
+              Recommended clips
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            className="mt-2 w-full items-center rounded-lg border border-border/60 py-3 active:opacity-80"
             onPress={() => router.replace(`/videos/${stage.videoId}`)}
           >
-            <Text className="text-sm font-bold text-white">Open video</Text>
+            <Text className="text-sm font-semibold text-foreground">
+              Open video
+            </Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"
@@ -360,7 +371,7 @@ export default function UploadVideoScreen() {
                 {Math.round(stage.progress * 100)}%
               </Text>
             </View>
-            <View className="mt-3 h-2 overflow-hidden rounded-full bg-background">
+            <View className="mt-3 h-2 overflow-hidden rounded-full bg-surface-secondary">
               <View
                 className="h-full rounded-full bg-[#005c23]"
                 style={{ width: `${Math.round(stage.progress * 100)}%` }}
@@ -394,7 +405,7 @@ export default function UploadVideoScreen() {
         )}
 
         <Text className="text-center text-xs text-muted">
-          Trim while you pick. Clips are made in Studio on rallycasts.com.
+          Trim while you pick, or clip recommended rallies right after upload.
         </Text>
       </ScrollView>
     </SafeAreaView>

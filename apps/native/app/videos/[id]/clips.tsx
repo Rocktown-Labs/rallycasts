@@ -27,6 +27,7 @@ import {
   partitionPublishTargets,
   replaceSuggestionSelection,
   shouldInitializePostSelection,
+  suggestedRallies,
   VISIBILITY_CHOICES,
   type SavedClipItem,
   type Visibility,
@@ -34,6 +35,7 @@ import {
 import {
   pauseVideoPlayer,
   useAcceptSuggestedClip,
+  useAnalyzeSuggestedClips,
   useCastingJob,
   useCreateClip,
   useDebouncedValue,
@@ -43,7 +45,9 @@ import {
   useSearch,
   useSuggestedClips,
   useVideo,
+  useVideoPlayback,
 } from "@/lib/hooks";
+import { resolveNativePlaybackUrl } from "@/lib/video-player";
 
 const errorText = (error: unknown, fallback: string) =>
   error instanceof Error && error.message ? error.message : fallback;
@@ -67,7 +71,12 @@ export default function NativeClipEditorScreen() {
   const { data: session } = authClient.useSession();
   const { data: videoData, isLoading: videoLoading } = useVideo(videoId);
   const { data: job } = useCastingJob(orderId, Boolean(orderId && session?.user));
+  const { data: playbackData } = useVideoPlayback(
+    videoId,
+    Boolean(videoId && !job?.rawVideoToken && session?.user)
+  );
   const { data: suggestedData } = useSuggestedClips(videoId, Boolean(videoId));
+  const analyzeSuggestions = useAnalyzeSuggestedClips(videoId);
 
   const createClip = useCreateClip(videoId);
   const acceptSuggestion = useAcceptSuggestedClip(videoId);
@@ -79,12 +88,14 @@ export default function NativeClipEditorScreen() {
     60,
     video?.durationSeconds ?? job?.rawVideoDurationSeconds ?? 3600
   );
-  const playbackId = video?.muxPlaybackId ?? job?.rawVideoPlaybackId ?? null;
-  const streamUrl = playbackId
-    ? `https://stream.mux.com/${playbackId}.m3u8${
-        job?.rawVideoToken ? `?token=${encodeURIComponent(job.rawVideoToken)}` : ""
-      }`
-    : "";
+  const streamUrl =
+    (playbackData?.playbackUrl?.trim() || "") ||
+    (resolveNativePlaybackUrl(video, job?.rawVideoToken) ||
+      (job?.rawVideoPlaybackId
+        ? `https://stream.mux.com/${encodeURIComponent(job.rawVideoPlaybackId)}.m3u8${
+            job.rawVideoToken ? `?token=${encodeURIComponent(job.rawVideoToken)}` : ""
+          }`
+        : ""));
 
   const player = useVideoPlayer(streamUrl, (instance) => {
     instance.loop = false;
@@ -93,6 +104,10 @@ export default function NativeClipEditorScreen() {
   usePauseOnBlur(player);
 
   const suggestions = suggestedData?.clips ?? [];
+  const navigableSuggestions = useMemo(
+    () => suggestedRallies(suggestions),
+    [suggestions]
+  );
 
   const [startSec, setStartSec] = useState(0);
   const [endSec, setEndSec] = useState(20);
@@ -137,19 +152,19 @@ export default function NativeClipEditorScreen() {
     }
   }, [job, postTitle, session?.user?.name, video?.title]);
 
-  // Pre-load suggested clip if opened from a suggestion card
+  // Pre-load suggested clip if opened from a suggestion card (only when still unaccepted)
   useEffect(() => {
-    if (!suggestionId || suggestions.length === 0) {
+    if (!suggestionId || navigableSuggestions.length === 0) {
       return;
     }
-    const match = suggestions.find((c) => c.id === suggestionId);
+    const match = navigableSuggestions.find((c) => c.id === suggestionId);
     if (match) {
       const clamped = clampClipRange(match.startSeconds, match.endSeconds, durationSeconds);
       setStartSec(clamped.startSeconds);
       setEndSec(clamped.endSeconds);
       setActiveSuggestionId(match.id);
     }
-  }, [durationSeconds, suggestionId, suggestions]);
+  }, [durationSeconds, navigableSuggestions, suggestionId]);
 
   // Pre-select accepted suggestions + saved clips once when Post sheet opens
   const allPostableClips = useMemo(
@@ -222,7 +237,7 @@ export default function NativeClipEditorScreen() {
   );
 
   const jumpPrevRally = () => {
-    const prev = findPrevRally(suggestions, startSec);
+    const prev = findPrevRally(navigableSuggestions, startSec);
     if (!prev) {
       return;
     }
@@ -231,7 +246,7 @@ export default function NativeClipEditorScreen() {
   };
 
   const jumpNextRally = () => {
-    const next = findNextRally(suggestions, startSec);
+    const next = findNextRally(navigableSuggestions, startSec);
     if (!next) {
       return;
     }
@@ -266,6 +281,7 @@ export default function NativeClipEditorScreen() {
         setSelectedIds((prev) =>
           replaceSuggestionSelection(prev, activeSuggestionId, res.video.id)
         );
+        setActiveSuggestionId(null);
       } else {
         const res = await createClip.mutateAsync({
           endTime: endSec,
@@ -370,7 +386,7 @@ export default function NativeClipEditorScreen() {
             accessibilityLabel="Close"
             accessibilityRole="button"
             onPress={() => router.back()}
-            className="h-9 w-9 items-center justify-center rounded-full bg-surface"
+            className="h-9 w-9 items-center justify-center rounded-full border border-border/70 bg-surface"
           >
             <Ionicons color="#ffffff" name="close" size={20} />
           </Pressable>
@@ -460,7 +476,7 @@ export default function NativeClipEditorScreen() {
             <View className="flex-row gap-1">
               <Pressable
                 onPress={() => setRange(startSec - 5, endSec)}
-                className="h-8 w-8 items-center justify-center rounded-lg bg-background"
+                className="h-8 w-8 items-center justify-center rounded-lg border border-border/60 bg-background"
               >
                 <Text className="font-bold text-foreground">−</Text>
               </Pressable>
@@ -468,7 +484,7 @@ export default function NativeClipEditorScreen() {
                 onPress={() =>
                   setRange(Math.min(startSec + 5, endSec - MIN_CLIP_SECONDS), endSec)
                 }
-                className="h-8 w-8 items-center justify-center rounded-lg bg-background"
+                className="h-8 w-8 items-center justify-center rounded-lg border border-border/60 bg-background"
               >
                 <Text className="font-bold text-foreground">+</Text>
               </Pressable>
@@ -490,13 +506,13 @@ export default function NativeClipEditorScreen() {
                 onPress={() =>
                   setRange(startSec, Math.max(startSec + MIN_CLIP_SECONDS, endSec - 5))
                 }
-                className="h-8 w-8 items-center justify-center rounded-lg bg-background"
+                className="h-8 w-8 items-center justify-center rounded-lg border border-border/60 bg-background"
               >
                 <Text className="font-bold text-foreground">−</Text>
               </Pressable>
               <Pressable
                 onPress={() => setRange(startSec, endSec + 5)}
-                className="h-8 w-8 items-center justify-center rounded-lg bg-background"
+                className="h-8 w-8 items-center justify-center rounded-lg border border-border/60 bg-background"
               >
                 <Text className="font-bold text-foreground">+</Text>
               </Pressable>
@@ -506,12 +522,12 @@ export default function NativeClipEditorScreen() {
 
         <Text className="mt-2 text-xs text-muted">
           {`Clip length ${formatClipTime(endSec - startSec)}${
-            suggestions.length > 0 ? " · ▲ AI rally marks" : ""
+            navigableSuggestions.length > 0 ? " · ▲ Recommended marks" : ""
           }`}
         </Text>
 
         {/* Prev rally | Next rally */}
-        {suggestions.length > 0 ? (
+        {navigableSuggestions.length > 0 ? (
           <View className="mt-3 flex-row gap-2.5">
             <Pressable
               onPress={jumpPrevRally}
@@ -526,6 +542,29 @@ export default function NativeClipEditorScreen() {
               <Text className="text-sm font-semibold text-foreground">Next rally ▶</Text>
             </Pressable>
           </View>
+        ) : suggestedData?.status === "pending" ? (
+          <View className="mt-3 flex-row items-center gap-2 rounded-xl border border-border/60 bg-surface px-3.5 py-2.5">
+            <ActivityIndicator color="#10b981" size="small" />
+            <Text className="text-xs font-medium text-muted">
+              Finding best rallies...
+            </Text>
+          </View>
+        ) : suggestedData?.status === "none" || suggestedData?.status === "failed" ? (
+          <Pressable
+            accessibilityRole="button"
+            disabled={analyzeSuggestions.isPending}
+            onPress={() => analyzeSuggestions.mutate()}
+            className="mt-3 flex-row items-center justify-center gap-2 rounded-lg border border-border/60 bg-surface py-2.5 active:opacity-80"
+          >
+            {analyzeSuggestions.isPending ? (
+              <ActivityIndicator color="#10b981" size="small" />
+            ) : (
+              <Ionicons color="#10b981" name="sparkles-outline" size={16} />
+            )}
+            <Text className="text-sm font-semibold text-foreground">
+              Find recommended clips
+            </Text>
+          </Pressable>
         ) : null}
 
         {/* Save clip button */}
@@ -586,7 +625,7 @@ export default function NativeClipEditorScreen() {
           <View className="mb-4 flex-row items-center gap-3">
             <Pressable
               onPress={() => setPostOpen(false)}
-              className="h-9 w-9 items-center justify-center rounded-full bg-surface"
+              className="h-9 w-9 items-center justify-center rounded-full border border-border/70 bg-surface"
             >
               <Ionicons color="#ffffff" name="chevron-back" size={20} />
             </Pressable>

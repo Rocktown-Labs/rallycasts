@@ -4,6 +4,21 @@
 
 @source './node_modules/heroui-native/lib';
 
+@layer theme {
+  :root {
+    @variant dark {
+      --background: #09090b;
+      --surface: #09090b;
+      --surface-secondary: #141419;
+      --surface-tertiary: #1c1c23;
+      --overlay: #111115;
+      --field-background: #09090b;
+      --border: #383840;
+      --separator: #2c2c34;
+    }
+  }
+}
+
 @theme {
   --color-brand-green: #005c23;
 }

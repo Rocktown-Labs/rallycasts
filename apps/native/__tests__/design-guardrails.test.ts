@@ -47,6 +47,24 @@ describe("mobile global design guardrails", () => {
     }
   });
 
+  it("never labels clip recommendations with 'AI' in user-facing native screens and components", () => {
+    const screenFiles = [
+      ...collectSourceFiles(resolve(NATIVE_ROOT, "app")),
+      ...collectSourceFiles(resolve(NATIVE_ROOT, "components")),
+    ];
+    for (const filePath of screenFiles) {
+      const content = readFileSync(filePath, "utf8");
+      expect(content).not.toMatch(/AI Suggested Clips/iu);
+      expect(content).not.toMatch(/Find rallies with AI/iu);
+      expect(content).not.toMatch(/AI rally/iu);
+    }
+  });
+
+  it("overrides dark --surface to #09090b in global.css so cards use border-only dark styling", () => {
+    const globalCss = readFileSync(resolve(NATIVE_ROOT, "global.css"), "utf8");
+    expect(globalCss).toMatch(/--surface:\s*#09090b/iu);
+  });
+
   it("routes all organizer and bracket notification links natively", () => {
     expect(isNativeNotificationHref("/events/evt-1/bracket")).toBe(true);
     expect(isNativeNotificationHref("/u/organizer/tournaments")).toBe(true);

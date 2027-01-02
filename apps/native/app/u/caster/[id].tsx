@@ -210,7 +210,7 @@ export default function CasterJobFlowScreen() {
         <View className="flex-row items-center gap-3 flex-1">
           <Pressable
             onPress={() => router.back()}
-            className="h-9 w-9 items-center justify-center rounded-full bg-surface"
+            className="h-9 w-9 items-center justify-center rounded-full border border-border/70 bg-surface"
           >
             <Ionicons color="#ffffff" name="chevron-back" size={20} />
           </Pressable>

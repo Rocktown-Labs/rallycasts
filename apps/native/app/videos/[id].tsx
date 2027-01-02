@@ -15,6 +15,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "@/components/safe-area-view";
 
+import { authClient } from "@/lib/auth-client";
 import {
   usePauseOnBlur,
   useRecordVideoView,
@@ -22,18 +23,18 @@ import {
   useVideo,
   useVideoSocial,
 } from "@/lib/hooks";
+import { resolveNativePlaybackUrl } from "@/lib/video-player";
 
 export default function VideoDetailScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
+  const { data: session } = authClient.useSession();
   const { data: video, error: videoError } = useVideo(id || "");
   const { data: social } = useVideoSocial(id || "");
   const likeMutation = useToggleVideoLike(id || "");
   const recordView = useRecordVideoView(id || "");
   const viewRecordedRef = useRef(false);
-  const playbackUrl = video?.muxPlaybackId
-    ? `https://stream.mux.com/${encodeURIComponent(video.muxPlaybackId)}.m3u8`
-    : "";
+  const playbackUrl = resolveNativePlaybackUrl(video);
   const player = useVideoPlayer(playbackUrl, (configuredPlayer) => {
     configuredPlayer.loop = false;
   });
@@ -202,6 +203,20 @@ export default function VideoDetailScreen() {
               <Text className="text-xs font-bold text-white">Get Recorded</Text>
             </Pressable>
           </View>
+
+          {session?.user?.id &&
+          video.owner?.id &&
+          session.user.id === video.owner.id &&
+          !video.sourceVideoId ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => router.push(`/videos/${video.id}/clips` as never)}
+              className="mb-4 flex-row items-center justify-center gap-2 rounded-lg bg-[#005c23] py-2.5 active:opacity-90"
+            >
+              <Ionicons name="cut-outline" size={16} color="#ffffff" />
+              <Text className="text-sm font-bold text-white">Clip it</Text>
+            </Pressable>
+          ) : null}
 
           {/* Author Card */}
           <Pressable

@@ -1,4 +1,5 @@
 export interface VideoData {
+  clipSuggestionsStatus?: "pending" | "ready" | "failed" | null;
   createdAt?: string | null;
   description?: string | null;
   durationSeconds?: number | null;
@@ -12,7 +13,10 @@ export interface VideoData {
     name: string;
     username?: string | null;
   } | null;
+  playbackUrl?: string | null;
+  previewUrl?: string | null;
   publishedAt?: string | null;
+  sourceVideoId?: string | null;
   status?: string;
   thumbnailUrl?: string | null;
   title: string;

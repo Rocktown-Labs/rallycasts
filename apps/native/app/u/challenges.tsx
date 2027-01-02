@@ -108,7 +108,7 @@ function ChallengeCard({ row, userId }: { row: ChallengeRow; userId?: string | n
       </View>
 
       {challenge.message ? (
-        <Text className="mt-3 rounded-lg bg-background p-3 text-sm text-foreground">
+        <Text className="mt-3 rounded-lg border border-border/60 bg-background p-3 text-sm text-foreground">
           “{challenge.message}”
         </Text>
       ) : null}

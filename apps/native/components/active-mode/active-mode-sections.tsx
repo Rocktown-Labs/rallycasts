@@ -101,7 +101,7 @@ const Avatar = ({ player, size = 28 }: { player: ActiveModePlayer; size?: number
     />
   ) : (
     <View
-      className="items-center justify-center rounded-full bg-background"
+      className="items-center justify-center rounded-full border border-border/60 bg-surface-secondary"
       style={{ height: size, width: size }}
     >
       <Text className="text-[10px] font-bold text-foreground">
@@ -291,7 +291,7 @@ export const TournamentCard = ({
       {chips.length > 0 || record ? (
         <View className="mt-2 flex-row flex-wrap items-center gap-1.5">
           {chips.map((chip) => (
-            <View className="rounded-full bg-background px-2.5 py-1" key={chip}>
+            <View className="rounded-full border border-border/60 bg-surface-secondary px-2.5 py-1" key={chip}>
               <Text className="text-xs font-semibold text-foreground">{chip}</Text>
             </View>
           ))}

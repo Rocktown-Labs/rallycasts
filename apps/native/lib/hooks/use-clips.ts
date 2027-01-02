@@ -27,6 +27,22 @@ export interface SuggestedClipsResponse {
   videoId: string;
 }
 
+export interface VideoPlaybackResponse {
+  playbackUrl: string;
+  source?: "r2" | string;
+}
+
+export function useVideoPlayback(videoId: string, enabled = true) {
+  return useQuery({
+    enabled: enabled && videoId.length > 0,
+    queryKey: ["videos", videoId, "playback"],
+    queryFn: () =>
+      serverJson<VideoPlaybackResponse>(
+        `/api/v1/videos/${encodeURIComponent(videoId)}/playback`
+      ),
+  });
+}
+
 export function useSuggestedClips(videoId: string, enabled = true) {
   return useQuery({
     enabled: enabled && videoId.length > 0,
@@ -36,7 +52,7 @@ export function useSuggestedClips(videoId: string, enabled = true) {
         `/api/v1/videos/${encodeURIComponent(videoId)}/suggested-clips`
       ),
     refetchInterval: (query) =>
-      query.state.data?.status === "pending" ? 5000 : false,
+      query.state.data?.status === "pending" ? 4000 : false,
   });
 }
 
