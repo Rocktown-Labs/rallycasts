@@ -5,6 +5,7 @@ import React, { useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -17,154 +18,216 @@ import {
   CASTER_HOURLY_CENTS,
   CASTER_MAX_HOURS,
   formatMoney,
+  isInsideVenue,
   TOURNAMENT_BLOCK_CENTS,
   TOURNAMENT_BLOCK_HOURS,
-  TOURNAMENT_BLOCK_SAVINGS_CENTS,
+  TOURNAMENT_MAX_BLOCKS,
   type CasterPackage,
 } from "@/lib/active-mode";
 import { authClient } from "@/lib/auth-client";
 import {
-  atMinute,
   castingDayOptions,
   castingNotes,
   castingQuote,
-  castingTimeSlots,
   clampHours,
+  clampTournamentBlocks,
+  DEFAULT_TIP_PERCENT,
   formatDayChip,
-  formatSlot,
-  TIP_OPTIONS_CENTS,
+  suggestedTipCents,
+  TIP_PERCENTAGES,
+  validateLaterStart,
+  type CastingMode,
 } from "@/lib/casting";
-import type { CasterData } from "@/lib/demo-data";
-import { payForCastingJob, useCreateCastingJob, useProfile } from "@/lib/hooks";
+import {
+  payForCastingJob,
+  useCreateCastingJob,
+  useProfile,
+  useSearch,
+} from "@/lib/hooks";
+import { useActiveMode } from "@/lib/hooks/use-active-mode";
+import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
 
-const inputClass =
-  "rounded-lg border border-border/60 bg-background px-3.5 py-2.5 text-sm text-foreground";
+const NUM_PAD_ROWS = [
+  ["1", "2", "3"],
+  ["4", "5", "6"],
+  ["7", "8", "9"],
+  ["", "0", "back"],
+] as const;
 
-function Chip({
-  active,
-  label,
-  onPress,
-}: {
-  active: boolean;
-  label: string;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ selected: active }}
-      onPress={onPress}
-      className={`rounded-full border px-3.5 py-2 active:opacity-80 ${
-        active ? "border-[#005c23] bg-[#005c23]" : "border-border/60 bg-surface"
-      }`}
-    >
-      <Text
-        className={`text-xs font-semibold ${active ? "text-white" : "text-foreground"}`}
-      >
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
+const HOURS_12 = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
+const MINUTES = [0, 15, 30, 45] as const;
 
-function SectionLabel({ children }: { children: string }) {
-  return (
-    <Text className="mb-2 mt-5 text-xs font-bold uppercase tracking-wider text-muted">
-      {children}
-    </Text>
-  );
+export interface RequestWizardInitial {
+  atPark?: boolean;
+  venueId?: string;
+  venueName?: string;
 }
 
 /**
- * Book a caster: the same request the web form at /u/casts/new sends.
- * The job is created, then Stripe Checkout opens right away, because only
- * paid requests are dispatched to casters.
+ * 2-Step On-Demand Request Wizard (Wave 1 spec §2, §8, §10, mockups v4).
+ * Step 1: Park (auto-detected or Places search), court number pad / "Not sure", Record it | Live stream.
+ * Step 2: ASAP | Later, By the hour | Tournament stepper, 15/20/25%/Other tip, closed notes accordion, Pay.
  */
-export function CastingBookingForm({ caster }: { caster?: CasterData | null }) {
+export function CastingBookingForm({ initial }: { initial?: RequestWizardInitial }) {
   const router = useRouter();
   const { data: session } = authClient.useSession();
   const { data: profileData } = useProfile();
+  const activeMode = useActiveMode();
   const createJob = useCreateCastingJob();
+
+  const insideVenue = isInsideVenue(activeMode.data) ? activeMode.data?.venue : null;
+  const isAtPark = Boolean(initial?.atPark || insideVenue);
+
+  const defaultVenueId = initial?.venueId ?? insideVenue?.id ?? undefined;
+  const defaultVenueName =
+    initial?.venueName ??
+    insideVenue?.name ??
+    profileData?.profile?.homeCity ??
+    "";
+
+  const [step, setStep] = useState<1 | 2>(1);
+  const [venueId, setVenueId] = useState<string | undefined>(defaultVenueId);
+  const [place, setPlace] = useState<string>(defaultVenueName);
+  const [placeModalOpen, setPlaceModalOpen] = useState(false);
+  const [placeQuery, setPlaceQuery] = useState("");
+  const debouncedQuery = useDebouncedValue(placeQuery, 250);
+  const { data: searchResults, isFetching: searchingPlaces } = useSearch(
+    debouncedQuery,
+    "parks"
+  );
+
+  // Step 1 state
+  const [court, setCourt] = useState("");
+  const [notSureCourt, setNotSureCourt] = useState(false);
+  const [mode, setMode] = useState<CastingMode>("record");
+
+  // Step 2 state
+  const [whenMode, setWhenMode] = useState<"asap" | "later">(isAtPark ? "asap" : "later");
   const [now] = useState(() => new Date());
-  const days = useMemo(() => castingDayOptions(now), [now]);
+  const days = useMemo(() => castingDayOptions(now, 7), [now]);
+  const [dayIndex, setDayIndex] = useState(0);
+  const [hour12, setHour12] = useState(9);
+  const [minute, setMinute] = useState(0);
+  const [ampm, setAmpm] = useState<"AM" | "PM">("AM");
 
   const [pkg, setPkg] = useState<CasterPackage>("hourly");
-  const [hours, setHours] = useState(1);
-  const [dayIndex, setDayIndex] = useState(0);
-  const [minute, setMinute] = useState<number | null>(null);
-  const [place, setPlace] = useState<string | null>(null);
-  const [court, setCourt] = useState("");
+  const [hours, setHours] = useState(2);
+  const [blocks, setBlocks] = useState(1);
+
+  const [tipChoice, setTipChoice] = useState<number | "other">(DEFAULT_TIP_PERCENT);
+  const [customTipText, setCustomTipText] = useState("");
+  const [notesOpen, setNotesOpen] = useState(false);
   const [notes, setNotes] = useState("");
-  const [tipCents, setTipCents] = useState<number>(500);
   const [paying, setPaying] = useState(false);
 
-  const day = days[dayIndex] ?? days[0];
-  const slots = useMemo(() => castingTimeSlots(day, now), [day, now]);
-  const placeValue = place ?? profileData?.profile?.homeCourtName ?? "";
-  const quote = castingQuote(pkg, hours, tipCents);
-  const busy = createJob.isPending || paying;
+  const effectiveHours =
+    pkg === "tournament"
+      ? clampTournamentBlocks(blocks) * TOURNAMENT_BLOCK_HOURS
+      : clampHours(hours);
+  const baseQuote = useMemo(
+    () => castingQuote(pkg, effectiveHours, 0),
+    [effectiveHours, pkg]
+  );
 
-  if (!session?.user) {
-    return (
-      <View className="m-4 rounded-xl border border-border/60 bg-surface p-5">
-        <Text className="text-base font-bold text-foreground">
-          Sign in to book a caster
-        </Text>
-        <Text className="mt-1 text-sm text-muted">
-          Requests are paid up front and tied to your account.
-        </Text>
-        <Pressable
-          onPress={() => router.push("/sign-in" as never)}
-          className="mt-4 items-center rounded-lg bg-[#005c23] py-3 active:opacity-90"
-        >
-          <Text className="text-sm font-bold text-white">Sign in</Text>
-        </Pressable>
-      </View>
-    );
-  }
+  const tipCents = useMemo(() => {
+    if (tipChoice === "other") {
+      const parsed = Number.parseFloat(customTipText);
+      return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed * 100) : 0;
+    }
+    return suggestedTipCents(baseQuote.baseCents, tipChoice);
+  }, [baseQuote.baseCents, customTipText, tipChoice]);
+
+  const quote = useMemo(
+    () => castingQuote(pkg, effectiveHours, tipCents),
+    [effectiveHours, pkg, tipCents]
+  );
+
+  const laterDate = useMemo(() => {
+    const day = days[dayIndex] ?? days[0]!;
+    const d = new Date(day);
+    let h24 = hour12 % 12;
+    if (ampm === "PM") {
+      h24 += 12;
+    }
+    d.setHours(h24, minute, 0, 0);
+    return d;
+  }, [ampm, dayIndex, days, hour12, minute]);
+
+  const laterError = whenMode === "later" ? validateLaterStart(laterDate, now) : null;
+  const courtLabel = notSureCourt ? "Not sure" : court.trim();
+
+  const pressDigit = (key: string) => {
+    if (Platform.OS === "ios") {
+      void Haptics.selectionAsync();
+    }
+    setNotSureCourt(false);
+    if (key === "back") {
+      setCourt((prev) => prev.slice(0, -1));
+      return;
+    }
+    setCourt((prev) => (prev.length >= 2 ? prev : prev + key));
+  };
+
+  const toggleNotSure = () => {
+    setNotSureCourt((prev) => !prev);
+    setCourt("");
+  };
+
+  const goStep2 = () => {
+    if (!place.trim()) {
+      setPlaceModalOpen(true);
+      return;
+    }
+    setStep(2);
+  };
 
   const submit = async () => {
-    if (minute === null || !slots.includes(minute)) {
-      Alert.alert("Pick a start time", "Choose when the match starts.");
+    if (!session?.user) {
+      router.push("/sign-in" as never);
       return;
     }
-    if (!placeValue.trim()) {
-      Alert.alert("Add the park", "Tell the caster where to go.");
+    if (!place.trim()) {
+      Alert.alert("Pick a park", "Choose the park where you're playing.");
       return;
     }
-    if (Platform.OS === "ios") {
-      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    if (whenMode === "later" && laterError) {
+      Alert.alert("Check the time", laterError);
+      return;
     }
+
+    const startsAt = whenMode === "asap" ? new Date() : laterDate;
+    setPaying(true);
     try {
       const job = await createJob.mutateAsync({
+        courtLabel: courtLabel || undefined,
+        mode,
         notes: castingNotes({
-          casterName: caster?.displayName,
-          court,
+          court: courtLabel || undefined,
+          mode,
           notes,
+          place,
           pkg,
-          place: placeValue,
           quote,
         }),
         package: pkg,
         priceCents: quote.totalCents,
         requestedHours: quote.hours,
-        startsAt: atMinute(day, minute),
+        startsAt,
+        tipCents: quote.tipCents,
+        venueId,
       });
-      setPaying(true);
-      try {
-        await payForCastingJob(job.id);
-      } catch (error) {
-        Alert.alert(
-          "Request saved",
-          error instanceof Error
-            ? `${error.message} You can pay from Casting requests.`
-            : "Pay from Casting requests to dispatch it."
-        );
+
+      if (Platform.OS === "ios") {
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       }
-      router.replace("/u/casts" as never);
+
+      if (quote.totalCents > 0) {
+        await payForCastingJob(job.id);
+      }
+      router.replace(`/u/casts/${job.id}` as never);
     } catch (error) {
       Alert.alert(
-        "Could not create the request",
+        "Request could not be sent",
         error instanceof Error ? error.message : "Try again in a moment."
       );
     } finally {
@@ -172,182 +235,646 @@ export function CastingBookingForm({ caster }: { caster?: CasterData | null }) {
     }
   };
 
-  return (
-    <ScrollView
-      automaticallyAdjustKeyboardInsets
-      keyboardShouldPersistTaps="handled"
-      contentContainerStyle={{ padding: 16, paddingBottom: 48 }}
-    >
-      <SectionLabel>Package</SectionLabel>
-      <View className="gap-2.5">
-        <Pressable
-          onPress={() => setPkg("hourly")}
-          className={`rounded-xl border p-4 ${pkg === "hourly" ? "border-[#005c23] bg-[#005c23]/15" : "border-border/60 bg-surface"}`}
-        >
-          <Text className="text-sm font-bold text-foreground">By the hour</Text>
-          <Text className="mt-0.5 text-xs text-muted">
-            {formatMoney(CASTER_HOURLY_CENTS)} an hour, 1 to {CASTER_MAX_HOURS} hours
-          </Text>
-        </Pressable>
-        <Pressable
-          onPress={() => setPkg("tournament")}
-          className={`rounded-xl border p-4 ${pkg === "tournament" ? "border-[#005c23] bg-[#005c23]/15" : "border-border/60 bg-surface"}`}
-        >
-          <Text className="text-sm font-bold text-foreground">Tournament block</Text>
-          <Text className="mt-0.5 text-xs text-muted">
-            {TOURNAMENT_BLOCK_HOURS} hours for {formatMoney(TOURNAMENT_BLOCK_CENTS)} (save{" "}
-            {formatMoney(TOURNAMENT_BLOCK_SAVINGS_CENTS)})
-          </Text>
-        </Pressable>
-      </View>
+  const summaryCourt = notSureCourt
+    ? "Court TBD"
+    : court.trim()
+      ? `Court ${court.trim()}`
+      : "Any court";
+  const summaryMode = mode === "live" ? "Live stream" : "Record it";
+  const summaryWhen =
+    whenMode === "asap"
+      ? "ASAP"
+      : `${formatDayChip(laterDate, now)} ${laterDate.toLocaleTimeString(undefined, {
+          hour: "numeric",
+          minute: "2-digit",
+        })}`;
 
-      {pkg === "hourly" ? (
-        <View className="mt-3 flex-row items-center justify-between rounded-xl border border-border/60 bg-surface p-3">
-          <Text className="text-sm font-semibold text-foreground">Hours</Text>
-          <View className="flex-row items-center gap-3">
-            <Pressable
-              accessibilityLabel="Fewer hours"
-              disabled={hours <= 1}
-              onPress={() => setHours((value) => clampHours(value - 1))}
-              className="size-9 items-center justify-center rounded-lg border border-border/60 active:opacity-80"
-            >
-              <Ionicons name="remove" size={18} color={hours <= 1 ? "#666666" : "#10b981"} />
-            </Pressable>
-            <Text className="w-14 text-center text-base font-bold text-foreground">
-              {hours} hr{hours === 1 ? "" : "s"}
+  return (
+    <View className="flex-1 bg-background">
+      {/* Header & 2-step progress bar */}
+      <View className="border-b border-border/60 px-4 pb-3 pt-2">
+        <View className="flex-row items-center gap-3">
+          <Pressable
+            accessibilityLabel={step === 2 ? "Back to Step 1" : "Close"}
+            accessibilityRole="button"
+            className="h-9 w-9 items-center justify-center rounded-full bg-surface"
+            onPress={() => (step === 2 ? setStep(1) : router.back())}
+          >
+            <Ionicons
+              color="#ffffff"
+              name={step === 2 ? "chevron-back" : "close"}
+              size={20}
+            />
+          </Pressable>
+          <View className="flex-1">
+            <Text className="text-base font-bold text-foreground">Get recorded</Text>
+            <Text className="text-xs text-muted">
+              {step === 1 ? "Step 1 of 2 · Where and what" : "Step 2 of 2 · When"}
             </Text>
-            <Pressable
-              accessibilityLabel="More hours"
-              disabled={hours >= CASTER_MAX_HOURS}
-              onPress={() => setHours((value) => clampHours(value + 1))}
-              className="size-9 items-center justify-center rounded-lg border border-border/60 active:opacity-80"
-            >
-              <Ionicons
-                name="add"
-                size={18}
-                color={hours >= CASTER_MAX_HOURS ? "#666666" : "#10b981"}
-              />
-            </Pressable>
           </View>
         </View>
-      ) : null}
-
-      <SectionLabel>Day</SectionLabel>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-        <View className="flex-row gap-2">
-          {days.map((option, index) => (
-            <Chip
-              key={option.toISOString()}
-              active={index === dayIndex}
-              label={formatDayChip(option, now)}
-              onPress={() => {
-                setDayIndex(index);
-                setMinute(null);
-              }}
-            />
-          ))}
+        <View className="mt-3 flex-row gap-2">
+          <View className="h-1 flex-1 rounded-full bg-[#005c23]" />
+          <View
+            className={`h-1 flex-1 rounded-full ${
+              step === 2 ? "bg-[#005c23]" : "bg-border/60"
+            }`}
+          />
         </View>
-      </ScrollView>
+      </View>
 
-      <SectionLabel>Start time</SectionLabel>
-      {slots.length === 0 ? (
-        <Text className="text-sm text-muted">No start times left today. Pick another day.</Text>
+      {step === 1 ? (
+        <View className="flex-1 justify-between px-4 pb-4 pt-3">
+          <View>
+            {/* Park card */}
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setPlaceModalOpen(true)}
+              className="flex-row items-center gap-3 rounded-xl border border-border/60 bg-surface p-3.5"
+            >
+              <View className="h-10 w-10 items-center justify-center rounded-lg bg-[#005c23]/20">
+                <Ionicons color="#10b981" name="location-outline" size={20} />
+              </View>
+              <View className="flex-1">
+                <Text className="text-sm font-bold text-foreground" numberOfLines={1}>
+                  {place || "Select a park"}
+                </Text>
+                <View className="mt-0.5 flex-row items-center gap-1.5">
+                  {isAtPark ? (
+                    <>
+                      <View className="h-2 w-2 rounded-full bg-emerald-400" />
+                      <Text className="text-xs text-emerald-400">You're here</Text>
+                    </>
+                  ) : (
+                    <Text className="text-xs text-muted">Tap to search parks</Text>
+                  )}
+                </View>
+              </View>
+              <Text className="text-xs font-semibold text-emerald-400">Change</Text>
+            </Pressable>
+
+            {/* Court number */}
+            <Text className="mb-2 mt-4 text-xs font-bold uppercase tracking-wider text-muted">
+              Court number
+            </Text>
+            <View className="flex-row gap-2.5">
+              <View
+                className={`h-14 flex-1 justify-center rounded-lg border px-4 ${
+                  !notSureCourt
+                    ? "border-[#005c23] bg-surface"
+                    : "border-border/60 bg-surface"
+                }`}
+              >
+                <Text className="text-xl font-bold text-foreground">
+                  {notSureCourt ? "Not sure" : court || "—"}
+                </Text>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ selected: notSureCourt }}
+                onPress={toggleNotSure}
+                className={`h-14 items-center justify-center rounded-lg border px-5 ${
+                  notSureCourt
+                    ? "border-[#005c23] bg-[#005c23]"
+                    : "border-border/60 bg-surface"
+                }`}
+              >
+                <Text
+                  className={`text-sm font-semibold ${
+                    notSureCourt ? "text-white" : "text-foreground"
+                  }`}
+                >
+                  Not sure
+                </Text>
+              </Pressable>
+            </View>
+            <Text className="mt-1.5 text-xs text-muted">
+              Your caster will look for you here. You can change it later.
+            </Text>
+
+            {/* What do you want? (No subtext underneath per spec §10) */}
+            <Text className="mb-2 mt-4 text-xs font-bold uppercase tracking-wider text-muted">
+              What do you want?
+            </Text>
+            <View className="flex-row gap-2.5">
+              {(
+                [
+                  { label: "Record it", value: "record" as const },
+                  { label: "Live stream", value: "live" as const },
+                ] as const
+              ).map((option) => {
+                const active = mode === option.value;
+                return (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                    key={option.value}
+                    onPress={() => setMode(option.value)}
+                    className={`h-14 flex-1 items-center justify-center rounded-lg border ${
+                      active
+                        ? "border-[#005c23] bg-[#005c23]"
+                        : "border-border/60 bg-surface"
+                    }`}
+                  >
+                    <Text
+                      className={`text-sm font-bold ${
+                        active ? "text-white" : "text-foreground"
+                      }`}
+                    >
+                      {option.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+
+          <View className="gap-3">
+            <Pressable
+              accessibilityRole="button"
+              onPress={goStep2}
+              className="h-12 items-center justify-center rounded-lg bg-[#005c23] active:opacity-90"
+            >
+              <Text className="text-base font-bold text-white">Next</Text>
+            </Pressable>
+
+            {/* Court number pad */}
+            <View className="gap-2 rounded-xl bg-surface/60 p-2">
+              {NUM_PAD_ROWS.map((row, rowIndex) => (
+                // oxlint-disable-next-line no-array-index-key -- Fixed 4x3 keypad rows.
+                <View className="flex-row gap-2" key={rowIndex}>
+                  {row.map((key) => {
+                    if (!key) {
+                      return <View className="h-12 flex-1" key="empty" />;
+                    }
+                    return (
+                      <Pressable
+                        accessibilityLabel={key === "back" ? "Backspace" : `Court ${key}`}
+                        accessibilityRole="button"
+                        key={key}
+                        onPress={() => pressDigit(key)}
+                        className="h-12 flex-1 items-center justify-center rounded-lg bg-surface active:opacity-75"
+                      >
+                        {key === "back" ? (
+                          <Ionicons color="#ffffff" name="backspace-outline" size={20} />
+                        ) : (
+                          <Text className="text-lg font-semibold text-foreground">
+                            {key}
+                          </Text>
+                        )}
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              ))}
+            </View>
+          </View>
+        </View>
       ) : (
-        <View className="flex-row flex-wrap gap-2">
-          {slots.map((slot) => (
-            <Chip
-              key={slot}
-              active={slot === minute}
-              label={formatSlot(day, slot)}
-              onPress={() => setMinute(slot)}
+        <ScrollView
+          contentContainerStyle={{ padding: 16, paddingBottom: 40 }}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          {/* ASAP | Later */}
+          <View className="flex-row gap-2.5">
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ disabled: !isAtPark, selected: whenMode === "asap" }}
+              disabled={!isAtPark}
+              onPress={() => setWhenMode("asap")}
+              className={`flex-1 items-center rounded-lg border p-3 ${
+                whenMode === "asap"
+                  ? "border-[#005c23] bg-[#005c23]"
+                  : "border-border/60 bg-surface"
+              } ${!isAtPark ? "opacity-45" : ""}`}
+            >
+              <Text
+                className={`text-sm font-bold ${
+                  whenMode === "asap" ? "text-white" : "text-foreground"
+                }`}
+              >
+                ASAP
+              </Text>
+              <Text
+                className={`mt-0.5 text-[11px] ${
+                  whenMode === "asap" ? "text-gray-200" : "text-muted"
+                }`}
+              >
+                {isAtPark ? "Usually here in 15 min" : "Only at the park"}
+              </Text>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: whenMode === "later" }}
+              onPress={() => setWhenMode("later")}
+              className={`flex-1 items-center rounded-lg border p-3 ${
+                whenMode === "later"
+                  ? "border-[#005c23] bg-[#005c23]"
+                  : "border-border/60 bg-surface"
+              }`}
+            >
+              <Text
+                className={`text-sm font-bold ${
+                  whenMode === "later" ? "text-white" : "text-foreground"
+                }`}
+              >
+                Later
+              </Text>
+              <Text
+                className={`mt-0.5 text-[11px] ${
+                  whenMode === "later" ? "text-gray-200" : "text-muted"
+                }`}
+              >
+                Pick a day and time
+              </Text>
+            </Pressable>
+          </View>
+
+          {whenMode === "later" ? (
+            <View className="mt-3">
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                <View className="flex-row gap-2">
+                  {days.map((day, index) => {
+                    const active = index === dayIndex;
+                    return (
+                      <Pressable
+                        key={day.toISOString()}
+                        onPress={() => setDayIndex(index)}
+                        className={`rounded-full border px-4 py-2 ${
+                          active
+                            ? "border-[#005c23] bg-[#005c23]"
+                            : "border-border/60 bg-surface"
+                        }`}
+                      >
+                        <Text
+                          className={`text-xs font-semibold ${
+                            active ? "text-white" : "text-foreground"
+                          }`}
+                        >
+                          {formatDayChip(day, now)}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </ScrollView>
+
+              {/* Validated time wheel */}
+              <View className="mt-3 flex-row gap-2 rounded-xl border border-border/60 bg-surface p-2">
+                <ScrollView className="h-28 flex-1" nestedScrollEnabled>
+                  {HOURS_12.map((h) => {
+                    const active = h === hour12;
+                    return (
+                      <Pressable
+                        key={h}
+                        onPress={() => setHour12(h)}
+                        className={`items-center rounded-lg py-1.5 ${
+                          active ? "bg-[#005c23]" : ""
+                        }`}
+                      >
+                        <Text
+                          className={`text-sm font-bold ${
+                            active ? "text-white" : "text-muted"
+                          }`}
+                        >
+                          {h}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+
+                <ScrollView className="h-28 flex-1" nestedScrollEnabled>
+                  {MINUTES.map((m) => {
+                    const active = m === minute;
+                    return (
+                      <Pressable
+                        key={m}
+                        onPress={() => setMinute(m)}
+                        className={`items-center rounded-lg py-1.5 ${
+                          active ? "bg-[#005c23]" : ""
+                        }`}
+                      >
+                        <Text
+                          className={`text-sm font-bold ${
+                            active ? "text-white" : "text-muted"
+                          }`}
+                        >
+                          {String(m).padStart(2, "0")}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+
+                <View className="flex-1 justify-center gap-1.5">
+                  {(["AM", "PM"] as const).map((period) => {
+                    const active = period === ampm;
+                    return (
+                      <Pressable
+                        key={period}
+                        onPress={() => setAmpm(period)}
+                        className={`items-center rounded-lg py-2.5 ${
+                          active ? "bg-[#005c23]" : "bg-background"
+                        }`}
+                      >
+                        <Text
+                          className={`text-sm font-bold ${
+                            active ? "text-white" : "text-foreground"
+                          }`}
+                        >
+                          {period}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+
+              <Text
+                className={`mt-2 text-xs font-semibold ${
+                  laterError ? "text-red-400" : "text-emerald-400"
+                }`}
+              >
+                {laterError
+                  ? laterError
+                  : `✓ ${formatDayChip(laterDate, now)}, ${laterDate.toLocaleDateString(
+                      undefined,
+                      { day: "numeric", month: "short", weekday: "short" }
+                    )} · ${laterDate.toLocaleTimeString(undefined, {
+                      hour: "numeric",
+                      minute: "2-digit",
+                    })}`}
+              </Text>
+            </View>
+          ) : null}
+
+          {/* How long? */}
+          <Text className="mb-2 mt-5 text-xs font-bold uppercase tracking-wider text-muted">
+            How long?
+          </Text>
+          <View className="flex-row rounded-lg border border-border/60 bg-surface p-1">
+            {(
+              [
+                { label: "By the hour", value: "hourly" as const },
+                { label: "Tournament", value: "tournament" as const },
+              ] as const
+            ).map((option) => {
+              const active = pkg === option.value;
+              return (
+                <Pressable
+                  key={option.value}
+                  onPress={() => setPkg(option.value)}
+                  className={`flex-1 items-center rounded-lg py-2.5 ${
+                    active ? "bg-[#005c23]" : ""
+                  }`}
+                >
+                  <Text
+                    className={`text-xs font-bold ${
+                      active ? "text-white" : "text-muted"
+                    }`}
+                  >
+                    {option.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          <View className="mt-2.5 flex-row items-center justify-between rounded-xl border border-border/60 bg-surface px-4 py-3">
+            <Pressable
+              accessibilityLabel="Decrease duration"
+              accessibilityRole="button"
+              onPress={() =>
+                pkg === "hourly"
+                  ? setHours((h) => Math.max(1, h - 1))
+                  : setBlocks((b) => Math.max(1, b - 1))
+              }
+              className="h-10 w-10 items-center justify-center rounded-lg bg-background"
+            >
+              <Text className="text-xl font-bold text-foreground">−</Text>
+            </Pressable>
+            <View className="items-center">
+              <Text className="text-base font-bold text-foreground">
+                {pkg === "hourly"
+                  ? `${hours} hour${hours === 1 ? "" : "s"}`
+                  : `${blocks * TOURNAMENT_BLOCK_HOURS}-hour block${blocks > 1 ? ` (${blocks}x)` : ""}`}
+              </Text>
+              <Text className="mt-0.5 text-xs text-muted">
+                {pkg === "hourly"
+                  ? `${formatMoney(CASTER_HOURLY_CENTS)} an hour · ${formatMoney(baseQuote.baseCents)}`
+                  : `${formatMoney(TOURNAMENT_BLOCK_CENTS)} per 4h block · ${formatMoney(baseQuote.baseCents)}`}
+              </Text>
+            </View>
+            <Pressable
+              accessibilityLabel="Increase duration"
+              accessibilityRole="button"
+              onPress={() =>
+                pkg === "hourly"
+                  ? setHours((h) => Math.min(CASTER_MAX_HOURS, h + 1))
+                  : setBlocks((b) => Math.min(TOURNAMENT_MAX_BLOCKS, b + 1))
+              }
+              className="h-10 w-10 items-center justify-center rounded-lg bg-background"
+            >
+              <Text className="text-xl font-bold text-foreground">+</Text>
+            </Pressable>
+          </View>
+          <Text className="mt-1.5 text-xs text-muted">
+            Running long? Your caster can add an hour on site, you approve it.
+          </Text>
+
+          {/* Suggested Tip: 15% / 20% (default) / 25% / Other */}
+          <Text className="mb-2 mt-5 text-xs font-bold uppercase tracking-wider text-muted">
+            Tip
+          </Text>
+          <View className="flex-row gap-2">
+            {TIP_PERCENTAGES.map((pct) => {
+              const active = tipChoice === pct;
+              const cents = suggestedTipCents(baseQuote.baseCents, pct);
+              return (
+                <Pressable
+                  key={pct}
+                  onPress={() => setTipChoice(pct)}
+                  className={`flex-1 items-center rounded-lg border py-2.5 ${
+                    active
+                      ? "border-[#005c23] bg-[#005c23]"
+                      : "border-border/60 bg-surface"
+                  }`}
+                >
+                  <Text
+                    className={`text-sm font-bold ${
+                      active ? "text-white" : "text-foreground"
+                    }`}
+                  >
+                    {pct}%
+                  </Text>
+                  <Text
+                    className={`text-[11px] ${
+                      active ? "text-gray-200" : "text-muted"
+                    }`}
+                  >
+                    {formatMoney(cents)}
+                  </Text>
+                </Pressable>
+              );
+            })}
+            <Pressable
+              onPress={() => setTipChoice("other")}
+              className={`flex-1 items-center justify-center rounded-lg border py-2.5 ${
+                tipChoice === "other"
+                  ? "border-[#005c23] bg-[#005c23]"
+                  : "border-border/60 bg-surface"
+              }`}
+            >
+              <Text
+                className={`text-sm font-bold ${
+                  tipChoice === "other" ? "text-white" : "text-foreground"
+                }`}
+              >
+                Other
+              </Text>
+            </Pressable>
+          </View>
+          {tipChoice === "other" ? (
+            <TextInput
+              keyboardType="decimal-pad"
+              onChangeText={setCustomTipText}
+              placeholder="Custom tip in USD (e.g. 15)"
+              placeholderTextColor="#71717a"
+              value={customTipText}
+              className="mt-2 rounded-lg border border-border/60 bg-surface px-3.5 py-2.5 text-sm text-foreground"
             />
-          ))}
-        </View>
+          ) : null}
+
+          {/* Summary card */}
+          <View className="mt-4 flex-row items-center justify-between rounded-xl border border-border/60 bg-surface p-4">
+            <View className="flex-1 pr-3">
+              <Text className="text-sm font-bold text-foreground">
+                {`${summaryCourt} · ${summaryMode} · ${summaryWhen}`}
+              </Text>
+              <Text className="mt-0.5 text-xs text-muted">
+                {`${place} · ${quote.hours} hr${quote.hours === 1 ? "" : "s"} · ${formatMoney(quote.baseCents)} + ${formatMoney(quote.tipCents)} tip`}
+              </Text>
+            </View>
+            <Text className="text-2xl font-black text-foreground">
+              {formatMoney(quote.totalCents)}
+            </Text>
+          </View>
+
+          {/* Closed notes accordion */}
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setNotesOpen((v) => !v)}
+            className="mt-3 flex-row items-center justify-between rounded-xl border border-border/60 bg-surface px-4 py-3"
+          >
+            <Text className="text-xs font-semibold text-foreground">
+              Notes for your caster (optional)
+            </Text>
+            <Ionicons
+              color="#9ca3af"
+              name={notesOpen ? "chevron-up" : "chevron-down"}
+              size={16}
+            />
+          </Pressable>
+          {notesOpen ? (
+            <TextInput
+              multiline
+              numberOfLines={3}
+              onChangeText={setNotes}
+              placeholder="Anything helpful (shirt color, court side, doubles partner)..."
+              placeholderTextColor="#71717a"
+              value={notes}
+              className="mt-2 min-h-20 rounded-lg border border-border/60 bg-surface px-3.5 py-2.5 text-sm text-foreground"
+            />
+          ) : null}
+
+          {/* Pay button */}
+          <Pressable
+            accessibilityRole="button"
+            disabled={paying || Boolean(laterError)}
+            onPress={() => void submit()}
+            className={`mt-5 h-12 flex-row items-center justify-center gap-2 rounded-lg bg-[#005c23] active:opacity-90 ${
+              paying || laterError ? "opacity-60" : ""
+            }`}
+          >
+            {paying ? (
+              <ActivityIndicator color="#ffffff" />
+            ) : (
+              <Text className="text-base font-bold text-white">
+                {`Pay ${formatMoney(quote.totalCents)}`}
+              </Text>
+            )}
+          </Pressable>
+          <Text className="mt-2 text-center text-[11px] text-muted">
+            Held until your video arrives · stay at the park until your caster arrives
+          </Text>
+        </ScrollView>
       )}
 
-      <SectionLabel>Where</SectionLabel>
-      <TextInput
-        accessibilityLabel="Park or facility"
-        value={placeValue}
-        onChangeText={setPlace}
-        placeholder="Park or facility"
-        placeholderTextColor="#888888"
-        className={inputClass}
-      />
-      <TextInput
-        accessibilityLabel="Court"
-        value={court}
-        onChangeText={setCourt}
-        placeholder="Court (optional)"
-        placeholderTextColor="#888888"
-        className={`${inputClass} mt-2`}
-      />
-
-      <SectionLabel>Tip for your caster</SectionLabel>
-      <View className="flex-row flex-wrap gap-2">
-        {TIP_OPTIONS_CENTS.map((tip) => (
-          <Chip
-            key={tip}
-            active={tip === tipCents}
-            label={tip === 0 ? "No tip" : formatMoney(tip)}
-            onPress={() => setTipCents(tip)}
-          />
-        ))}
-      </View>
-      <Text className="mt-1.5 text-[11px] text-muted">100% of tips go to your caster.</Text>
-
-      <SectionLabel>Notes</SectionLabel>
-      <TextInput
-        accessibilityLabel="Request notes"
-        value={notes}
-        onChangeText={setNotes}
-        multiline
-        maxLength={400}
-        placeholder="Angle, match type, anything the caster should know"
-        placeholderTextColor="#888888"
-        className={`${inputClass} min-h-20`}
-        textAlignVertical="top"
-      />
-
-      <View className="mt-6 rounded-xl border border-border/60 bg-surface p-4">
-        <View className="flex-row justify-between">
-          <Text className="text-xs text-muted">
-            {pkg === "tournament"
-              ? `Tournament block (${quote.hours} hrs)`
-              : `Casting (${quote.hours} hr${quote.hours === 1 ? "" : "s"} @ ${formatMoney(CASTER_HOURLY_CENTS)}/hr)`}
-          </Text>
-          <Text className="text-xs text-foreground">{formatMoney(quote.baseCents)}</Text>
-        </View>
-        {quote.tipCents > 0 ? (
-          <View className="mt-1.5 flex-row justify-between">
-            <Text className="text-xs text-emerald-400">Caster tip</Text>
-            <Text className="text-xs text-emerald-400">+{formatMoney(quote.tipCents)}</Text>
-          </View>
-        ) : null}
-        <View className="mt-3 flex-row justify-between border-t border-border/60 pt-3">
-          <Text className="text-sm font-bold text-foreground">Total</Text>
-          <Text className="text-sm font-bold text-foreground">{formatMoney(quote.totalCents)}</Text>
-        </View>
-        <Text className="mt-1 text-[11px] text-muted">
-          Paid now, held until the job is done. Taxes are added at checkout.
-        </Text>
-      </View>
-
-      <Pressable
-        accessibilityRole="button"
-        disabled={busy}
-        onPress={() => void submit()}
-        className={`mt-4 flex-row items-center justify-center gap-2 rounded-lg bg-[#005c23] py-3.5 active:opacity-90 ${busy ? "opacity-60" : ""}`}
+      {/* Park / Places search modal */}
+      <Modal
+        animationType="slide"
+        onRequestClose={() => setPlaceModalOpen(false)}
+        presentationStyle="pageSheet"
+        visible={placeModalOpen}
       >
-        {busy ? (
-          <ActivityIndicator color="#ffffff" />
-        ) : (
-          <Ionicons name="card-outline" size={18} color="#ffffff" />
-        )}
-        <Text className="text-sm font-bold text-white">
-          {busy ? "Opening checkout" : `Pay ${formatMoney(quote.totalCents)} and request`}
-        </Text>
-      </Pressable>
-    </ScrollView>
+        <View className="flex-1 bg-background p-4 pt-6">
+          <View className="mb-3 flex-row items-center justify-between">
+            <Text className="text-lg font-bold text-foreground">Select a park</Text>
+            <Pressable hitSlop={12} onPress={() => setPlaceModalOpen(false)}>
+              <Text className="text-sm font-semibold text-emerald-400">Done</Text>
+            </Pressable>
+          </View>
+          <TextInput
+            autoFocus
+            onChangeText={setPlaceQuery}
+            placeholder="Search parks or courts..."
+            placeholderTextColor="#71717a"
+            value={placeQuery}
+            className="rounded-lg border border-border/60 bg-surface px-3.5 py-2.5 text-sm text-foreground"
+          />
+          <ScrollView className="mt-3" keyboardShouldPersistTaps="handled">
+            {searchingPlaces ? <ActivityIndicator className="my-4" color="#10b981" /> : null}
+            {(searchResults?.venues ?? []).map((venue) => (
+              <Pressable
+                key={venue.id}
+                onPress={() => {
+                  setVenueId(venue.id);
+                  setPlace(venue.name);
+                  setPlaceModalOpen(false);
+                }}
+                className="flex-row items-center justify-between border-b border-border/40 py-3"
+              >
+                <View className="flex-1 pr-3">
+                  <Text className="text-sm font-semibold text-foreground">
+                    {venue.name}
+                  </Text>
+                  <Text className="text-xs text-muted">
+                    {[venue.city, venue.state].filter(Boolean).join(", ")}
+                  </Text>
+                </View>
+                <Ionicons color="#10b981" name="chevron-forward" size={16} />
+              </Pressable>
+            ))}
+            {placeQuery.trim().length > 1 ? (
+              <Pressable
+                onPress={() => {
+                  setVenueId(undefined);
+                  setPlace(placeQuery.trim());
+                  setPlaceModalOpen(false);
+                }}
+                className="mt-3 rounded-lg border border-border/60 bg-surface p-3"
+              >
+                <Text className="text-sm font-semibold text-foreground">
+                  Use "{placeQuery.trim()}"
+                </Text>
+              </Pressable>
+            ) : null}
+          </ScrollView>
+        </View>
+      </Modal>
+    </View>
   );
 }

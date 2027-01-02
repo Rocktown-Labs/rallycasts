@@ -201,9 +201,22 @@ const ActiveModeSheet = ({
                 ) : (
                   <AtThisPark data={data} go={go} />
                 )}
+                <View className="mt-3 flex-row gap-2">
+                  <QuickAction
+                    label="Park page"
+                    onPress={() => go(`/venues/${data.venue.id}`)}
+                  />
+                  <QuickAction
+                    label="Hide me today"
+                    onPress={() => {
+                      void mode.hideForToday();
+                      onClose();
+                    }}
+                  />
+                </View>
               </>
             ) : null}
-            {view === "home" ? (
+            {view === "home" && event ? (
               <Pressable
                 accessibilityRole="button"
                 className="mt-3 items-center rounded-lg py-2"

@@ -1,6 +1,5 @@
 const exactNativeRoutes = new Set([
   "/account",
-  "/casters",
   "/leagues",
   "/notifications",
   "/u/casts",
@@ -25,7 +24,6 @@ const exactNativeRoutes = new Set([
 ]);
 
 const nativeDetailPatterns = [
-  /^\/casters\/[^/]+$/u,
   /^\/comments\/[^/]+$/u,
   /^\/events\/[^/]+$/u,
   /^\/events\/[^/]+\/bracket$/u,
@@ -35,12 +33,14 @@ const nativeDetailPatterns = [
   /^\/live\/[^/]+$/u,
   /^\/messages\/[^/]+$/u,
   /^\/players\/[^/]+$/u,
+  /^\/u\/casts\/[^/]+$/u,
   /^\/u\/organizer\/leagues\/[^/]+$/u,
   /^\/u\/organizer\/leagues\/[^/]+\/(roster|schedule|check-in|matchups|standings|playoffs)$/u,
   /^\/u\/organizer\/tournaments\/[^/]+$/u,
   /^\/u\/studio\/videos\/[^/]+$/u,
   /^\/venues\/[^/]+$/u,
   /^\/videos\/[^/]+$/u,
+  /^\/videos\/[^/]+\/clips$/u,
 ];
 
 export const isNativeNotificationHref = (href: string): boolean => {

@@ -34,7 +34,8 @@ const offer = (priceCents: number): CasterOffer => ({
 
 describe("caster hub", () => {
   it("walks an on-site job forward one step at a time", () => {
-    expect(nextCasterStep("accepted")?.status).toBe("arrived");
+    expect(nextCasterStep("accepted")?.status).toBe("en_route");
+    expect(nextCasterStep("en_route")?.status).toBe("arrived");
     expect(nextCasterStep("arrived")?.status).toBe("recording");
     expect(nextCasterStep("recording")?.status).toBe("uploading");
     expect(nextCasterStep("uploading")?.status).toBe("completed");
@@ -44,8 +45,9 @@ describe("caster hub", () => {
 
   it("words job chips for the caster", () => {
     expect(casterJobLabel("accepted")).toBe("Booked");
+    expect(casterJobLabel("en_route")).toBe("On the way");
     expect(casterJobLabel("arrived")).toBe("On site");
-    expect(casterJobLabel("completed")).toBe("Completed");
+    expect(casterJobLabel("completed")).toBe("Delivered");
   });
 
   it("needs payouts before claiming a paid job", () => {

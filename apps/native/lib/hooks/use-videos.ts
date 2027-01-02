@@ -68,6 +68,7 @@ export function useClips() {
 
 export function useVideo(id: string) {
   return useQuery({
+    enabled: id.length > 0,
     queryKey: ["video", id],
     queryFn: async (): Promise<VideoData> => {
       try {

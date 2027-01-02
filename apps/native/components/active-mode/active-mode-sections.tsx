@@ -498,15 +498,23 @@ export const FindGameTile = ({
 
 export const CasterTile = ({
   data,
+  go,
   onOpen,
 }: {
   data: ActiveModeData;
+  go: (href: string) => void;
   onOpen: () => void;
 }) => (
   <Tile
     icon="videocam"
-    label={data.caster ? casterStatusLabel(data.caster) : "Request a caster"}
-    onPress={onOpen}
+    label={data.caster ? casterStatusLabel(data.caster) : "Get recorded"}
+    onPress={() => {
+      if (data.caster) {
+        go(`/u/casts/${data.caster.id}`);
+        return;
+      }
+      onOpen();
+    }}
     sub={data.caster ? "Tap for details" : casterTileSub(data.casterQuote)}
   />
 );
@@ -534,7 +542,7 @@ export const GoLiveTile = ({
   />
 );
 
-/** The four park actions: find a game, challenge, caster, go live. */
+/** Six equal park actions: find a game, challenge, get recorded, go live, log a match, upload video. */
 export const ParkTiles = ({
   data,
   go,
@@ -547,6 +555,7 @@ export const ParkTiles = ({
   onView: (view: SheetView) => void;
 }) => {
   const count = data.playersHere.length;
+  const requestHref = `/u/casts/new?venueId=${encodeURIComponent(data.venue.id)}&venueName=${encodeURIComponent(data.venue.name)}&atPark=1`;
   return (
     <View className="flex-row flex-wrap gap-2">
       <FindGameTile data={data} mode={mode} />
@@ -560,13 +569,25 @@ export const ParkTiles = ({
             : "Friends and players looking"
         }
       />
-      <CasterTile data={data} onOpen={() => onView("caster")} />
+      <CasterTile data={data} go={go} onOpen={() => go(requestHref)} />
       <GoLiveTile data={data} go={go} />
+      <Tile
+        icon="add-circle-outline"
+        label="Log a match"
+        onPress={() => go("/u/matches")}
+        sub="Score + who you played"
+      />
+      <Tile
+        icon="cloud-upload-outline"
+        label="Upload video"
+        onPress={() => go("/u/upload")}
+        sub="From your camera roll"
+      />
     </View>
   );
 };
 
-/** Tournament tiles: bracket, schedule (or find a game), caster, go live. */
+/** Tournament tiles: bracket, schedule (or find a game), get recorded, go live. */
 export const EventTiles = ({
   data,
   event,
@@ -597,7 +618,7 @@ export const EventTiles = ({
         sub="Courts and times"
       />
     )}
-    <CasterTile data={data} onOpen={() => onView("caster")} />
+    <CasterTile data={data} go={go} onOpen={() => onView("caster")} />
     <GoLiveTile data={data} go={go} />
   </View>
 );
@@ -937,9 +958,6 @@ export const AtThisPark = ({
           ))}
         </View>
       ) : null}
-      <View className="mt-2 flex-row">
-        <QuickAction label="Park page" onPress={() => go(`/venues/${data.venue.id}`)} />
-      </View>
     </View>
   );
 };

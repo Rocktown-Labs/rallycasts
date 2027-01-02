@@ -300,13 +300,13 @@ export default function YouScreen() {
                   </Pressable>
 
                   <Pressable
-                    onPress={() => navigateTo("/casters")}
+                    onPress={() => navigateTo("/u/casts/new")}
                     className="flex-1 min-w-[140px] flex-row items-center gap-2.5 rounded-2xl border border-[#005c23]/40 bg-[#005c23]/15 p-3.5 active:opacity-80"
                   >
                     <Ionicons name="videocam" size={20} color="#10b981" />
                     <View>
                       <Text className="text-xs font-bold text-foreground">
-                        Book Caster
+                        Get Recorded
                       </Text>
                       <Text className="text-[10px] text-muted">
                         Record next match
@@ -525,13 +525,13 @@ export default function YouScreen() {
                   </Pressable>
 
                   <Pressable
-                    onPress={() => navigateTo("/casters")}
+                    onPress={() => navigateTo("/u/casts/new")}
                     className="flex-1 min-w-[140px] flex-row items-center gap-2.5 rounded-2xl border border-border/60 bg-surface p-3.5 active:opacity-80"
                   >
                     <Ionicons name="videocam-outline" size={20} color="#f59e0b" />
                     <View>
                       <Text className="text-xs font-bold text-foreground">
-                        Caster Booking
+                        Request a Caster
                       </Text>
                       <Text className="text-[10px] text-muted">
                         Live stream event
@@ -748,13 +748,13 @@ export default function YouScreen() {
               </Pressable>
 
               <Pressable
-                onPress={() => navigateTo("/casters")}
+                onPress={() => navigateTo("/u/casts")}
                 className="flex-row items-center justify-between p-4 active:bg-surface-secondary"
               >
                 <View className="flex-row items-center gap-3">
                   <Ionicons name="videocam-outline" size={18} className="text-muted" />
                   <Text className="text-sm font-semibold text-foreground">
-                    Casters & Match Coverage
+                    Casting Orders
                   </Text>
                 </View>
                 <Ionicons name="chevron-forward" size={16} className="text-muted" />

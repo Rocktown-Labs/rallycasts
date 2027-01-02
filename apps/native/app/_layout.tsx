@@ -83,25 +83,25 @@ function StackLayout() {
         }}
       />
       <Stack.Screen
-        name="casters"
-        options={{
-          headerShown: false,
-        }}
-      />
-      <Stack.Screen
-        name="casters/[id]"
-        options={{
-          headerShown: false,
-        }}
-      />
-      <Stack.Screen
         name="u/casts"
         options={{
           headerShown: false,
         }}
       />
       <Stack.Screen
+        name="u/casts/[id]"
+        options={{
+          headerShown: false,
+        }}
+      />
+      <Stack.Screen
         name="u/casts/new"
+        options={{
+          headerShown: false,
+        }}
+      />
+      <Stack.Screen
+        name="videos/[id]/clips"
         options={{
           headerShown: false,
         }}
@@ -120,6 +120,12 @@ function StackLayout() {
       />
       <Stack.Screen
         name="u/caster"
+        options={{
+          headerShown: false,
+        }}
+      />
+      <Stack.Screen
+        name="u/caster/[id]"
         options={{
           headerShown: false,
         }}
